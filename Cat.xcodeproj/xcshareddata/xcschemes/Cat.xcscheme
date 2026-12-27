@@ -6,6 +6,24 @@
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
       buildArchitectures = "Automatic">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Unregister the built Cat.app from Launch Services"
+               scriptText = "unset SWIFT_DEBUG_INFORMATION_FORMAT SWIFT_DEBUG_INFORMATION_VERSION&#10;/usr/bin/python3 &quot;$SRCROOT/scripts/clean-extension-records.py&quot; --built-app &quot;$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME&quot;&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "5C8A28D92F83D65900FE687C"
+                     BuildableName = "Cat.app"
+                     BlueprintName = "Cat"
+                     ReferencedContainer = "container:Cat.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
@@ -38,6 +56,24 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "NO"
       shouldAutocreateTestPlan = "YES">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Unregister the built Cat.app from Launch Services"
+               scriptText = "unset SWIFT_DEBUG_INFORMATION_FORMAT SWIFT_DEBUG_INFORMATION_VERSION&#10;/usr/bin/python3 &quot;$SRCROOT/scripts/clean-extension-records.py&quot; --built-app &quot;$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME&quot;&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "5C8A28D92F83D65900FE687C"
+                     BuildableName = "Cat.app"
+                     BlueprintName = "Cat"
+                     ReferencedContainer = "container:Cat.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "CAT_TESTING"
@@ -70,6 +106,24 @@
       debugServiceExtension = "internal"
       allowLocationSimulation = "YES"
       queueDebuggingEnableBacktraceRecording = "Yes">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Unregister the built Cat.app from Launch Services"
+               scriptText = "unset SWIFT_DEBUG_INFORMATION_FORMAT SWIFT_DEBUG_INFORMATION_VERSION&#10;/usr/bin/python3 &quot;$SRCROOT/scripts/clean-extension-records.py&quot; --built-app &quot;$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME&quot;&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "5C8A28D92F83D65900FE687C"
+                     BuildableName = "Cat.app"
+                     BlueprintName = "Cat"
+                     ReferencedContainer = "container:Cat.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
       <BuildableProductRunnable
          runnableDebuggingMode = "0">
          <BuildableReference

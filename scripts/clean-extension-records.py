@@ -29,6 +29,45 @@ def is_missing(path):
     return False
 
 
+def unregister_build_app(app, dry_run):
+    # Scheme post-actions also run on incremental builds and after testing.
+    # Only touch the actual product, never an install location or a symlink to it.
+    if not app.is_absolute() or app.name != "Cat.app" or app.is_symlink():
+        return
+    app = app.resolve()
+    if app.parent.parent.parts[-2:] != ("Build", "Products"):
+        return
+    info = app / "Contents/Info.plist"
+    if not info.is_file():
+        return
+    metadata = plistlib.loads(info.read_bytes())
+    if not isinstance(metadata, dict) or metadata.get("CFBundleIdentifier") != "iuxt.cat":
+        return
+    if dry_run:
+        print(f"Would unregister {app}")
+        return
+
+    # Removing the containing app unregisters its embedded Finder extension too.
+    # kLSApplicationNotFoundErr means that an earlier action already removed it.
+    result = subprocess.run([LSREGISTER, "-u", app], capture_output=True)
+    if result.returncode and b": -10814\n" not in result.stderr:
+        result.check_returncode()
+
+    # Only remove a separate PlugInKit record if it points to this exact extension.
+    # The user election is shared with the installed app and must not change.
+    extension = app / "Contents/PlugIns/FinderSyncExt.appex"
+    if extension.is_dir() and extension.resolve() == extension:
+        matches = subprocess.check_output(
+            ["/usr/bin/pluginkit", "-m", "-A", "-D", "-v", "-i", "iuxt.cat.FinderSyncExt"],
+            text=True, errors="surrogateescape",
+        )
+        for line in matches.splitlines():
+            path = Path(line.split("\t")[-1])
+            if path.is_absolute() and path.resolve() == extension:
+                subprocess.run(["/usr/bin/pluginkit", "-r", path], check=True)
+                break
+
+
 def is_project_build(app, installed_app):
     # Xcode puts info.plist beside Build/Products/<configuration>/Cat.app.
     if app.parent.parent.parts[-2:] != ("Build", "Products"):
@@ -80,11 +119,17 @@ def registered_app_paths():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="List app paths without unregistering them")
-    parser.add_argument("--keep-installed", type=Path, metavar="APP",
-                        help="Unregister Xcode builds of this checkout, preserving the installed app at APP")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--keep-installed", type=Path, metavar="APP",
+                      help="Unregister Xcode builds of this checkout, preserving the installed app at APP")
+    mode.add_argument("--built-app", type=Path, metavar="APP",
+                      help="Unregister only this Cat build product, without scanning other registrations")
     args = parser.parse_args()
 
     try:
+        if args.built_app is not None:
+            unregister_build_app(args.built_app, args.dry_run)
+            return
         installed_app = args.keep_installed.resolve(strict=True) if args.keep_installed else None
 
         def matches(app):
@@ -110,7 +155,7 @@ def main():
                 parser.exit(1, f"Registrations remain:\n{details}\n")
             if installed_app is None:
                 print("No stale Cat or RClick extension registrations remain.")
-    except (OSError, subprocess.CalledProcessError) as error:
+    except (OSError, plistlib.InvalidFileException, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Could not clean extension registrations: {error}\n")
 
 

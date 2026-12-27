@@ -18,11 +18,30 @@
 /usr/bin/pluginkit -e use -i iuxt.cat.FinderSyncExt
 ```
 
-本地开发时，日常使用建议固定从 `/Applications/Cat.app` 启动，用 `./build.sh` 更新。脚本会检查安装后的登记路径和启用状态。遇到同名条目或路径指向其他构建时，可以按下面的步骤清理旧登记。
+## 本地构建如何避免重复登记
+
+日常使用建议固定从 `/Applications/Cat.app` 启动，用 `./build.sh` 更新。脚本会登记安装版并检查扩展路径和启用状态。仅编译时，在 Xcode 选择项目自带的 `Cat` 或 `FinderSyncExt` 方案，命令行也请使用 `-scheme`。
+
+```sh
+xcodebuild -project Cat.xcodeproj -scheme Cat -configuration Debug -destination 'platform=macOS' build
+```
+
+Xcode 会在构建末尾将应用登记到 Launch Services。[Swift Build 的应用登记逻辑](https://github.com/swiftlang/swift-build/blob/main/Sources/SWBTaskConstruction/TaskProducers/OtherTaskProducers/ProductPostprocessingTaskProducer.swift#L654-L680)
+
+两个共享方案都在构建结束后调用[清理脚本](../scripts/clean-extension-records.py)，仅撤销本次 `Build/Products/<配置>/Cat.app` 的登记。测试和调试启动 Cat 时，macOS 可能再次登记这个副本。两个方案都会在停止运行后再次清理，`Cat` 方案也会在测试结束后清理。脚本保留构建文件和访达扩展开关。[Xcode 方案的后置操作](https://developer.apple.com/documentation/xcode/customizing-the-build-schemes-for-a-project)
+
+直接用 `-target` 构建、手动打开其他副本或挂载安装镜像不会触发方案的后置操作。自定义输出目录不符合上述路径结构、构建被强制中断时也可能留下记录。若有旧登记，在项目根目录先预览以下两条命令，确认路径后去掉 `--dry-run` 执行。
+
+```sh
+# 已失效的 Cat 或 RClick 路径
+python3 scripts/clean-extension-records.py --dry-run
+# 当前项目的 Xcode 构建副本，保留日常使用的安装版
+python3 scripts/clean-extension-records.py --dry-run --keep-installed /Applications/Cat.app
+```
 
 ## 查找重复登记
 
-在 macOS「系统设置 → 通用 → 登录项 → 扩展」中选择「按 App」，有时会看到多条名为 Cat 的「文件提供程序」记录。Xcode 会把不同目录里的构建副本分别登记到 Launch Services。同一台 Mac 上保留多份开发构建时，系统设置就可能列出多个同名条目。 [Swift Build 的应用登记逻辑](https://github.com/swiftlang/swift-build/blob/main/Sources/SWBTaskConstruction/TaskProducers/OtherTaskProducers/ProductPostprocessingTaskProducer.swift#L654-L680)
+在 macOS「系统设置 → 通用 → 登录项与扩展」中选择「按 App」，有时会看到多条名为 Cat 的「文件提供程序」记录。不同路径的应用副本可能各占一条。
 
 在同一个终端窗口执行以下步骤。先定义查询和撤销系统登记时用到的命令路径。
 
@@ -91,4 +110,4 @@ old_app="$HOME/路径/旧构建/Cat.app"
 "$CAT_LSREGISTER" -f "$old_app"
 ```
 
-通过 [build.sh](../build.sh) 安装时，脚本会撤销本次临时构建的登记，也会根据 DerivedData 中的项目信息撤销从当前源码目录构建的旧副本登记。旧副本仍保留在磁盘上。[发布打包脚本](../scripts/build.py) 也会在退出前撤销它生成的构建副本和扩展的登记。直接用 Xcode 在新目录构建、打开旧副本或重新挂载安装镜像，仍可能增加条目。
+通过 [build.sh](../build.sh) 安装时，脚本还会根据 DerivedData 中的项目信息撤销从当前源码目录构建的旧副本登记。安装脚本和[发布打包脚本](../scripts/build.py) 在退出前都会再次清理本次临时构建的登记，以应对构建中途失败的情况。

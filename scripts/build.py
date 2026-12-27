@@ -25,7 +25,6 @@ EXTENSION = "FinderSyncExt"
 ARCHITECTURES = {"arm64": ("arm64",), "x86_64": ("x86_64",), "universal": ("arm64", "x86_64")}
 DERIVED_DATA = Path("DerivedData")
 BUILT_APP = DERIVED_DATA / "Build/Products/Release" / f"{APP}.app"
-LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Support/lsregister"
 
 
 def script(name, *args):
@@ -110,18 +109,12 @@ def build_app(work_dir, log_path, version, arch="arm64"):
 
 
 def unregister_build_app(app):
-    # Xcode registers its build product even when it is only used for packaging.
-    extension = app / f"Contents/PlugIns/{EXTENSION}.appex"
-    for bundle, tool, option in (
-        (extension, "/usr/bin/pluginkit", "-r"),
-        (app, LSREGISTER, "-u"),
-    ):
-        if not bundle.is_dir():
-            continue
+    # Fall back here if Xcode did not reach the scheme post-action.
+    if app.is_dir():
         try:
-            run(tool, option, bundle)
+            run(*script("clean-extension-records.py", "--built-app", app))
         except (OSError, subprocess.CalledProcessError) as error:
-            print(f"Warning: Could not unregister {bundle}: {error}", file=sys.stderr)
+            print(f"Warning: Could not unregister {app}: {error}", file=sys.stderr)
 
 
 def homebrew_create_dmg():

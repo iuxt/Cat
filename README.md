@@ -81,7 +81,7 @@ open Cat.xcodeproj
 
 - Requires **Xcode 27+**, **macOS 27+**, and **Go 1.26+** to build the bundled OpenPGP engine
 - Select the **Cat** scheme, then **Product → Build** (⌘B)
-- The FinderSync extension will be automatically registered
+- The shared schemes unregister the temporary Cat.app after building so repeated builds do not add Finder extensions to System Settings. See [how this works](docs/cat-extension-records.md).
 
 To build, install to `/Applications/Cat.app`, and launch in one step:
 

@@ -43,9 +43,10 @@ cleanup() {
     local status=$?
     trap - EXIT
     if [[ -n "$WORK_DIR" ]]; then
-        # Xcode may register the build product even if installation fails.
+        # A failed or interrupted build may not run the scheme post-action.
         if [[ -d "$APP_PATH" && ! "$APP_PATH" -ef "$TARGET_APP" ]]; then
-            "$LSREGISTER" -u "$APP_PATH" || printf '提示：撤销 Cat 构建产物的系统登记失败。\n' >&2
+            python3 "$ROOT_DIR/scripts/clean-extension-records.py" --built-app "$APP_PATH" ||
+                printf '提示：撤销 Cat 构建产物的系统登记失败。\n' >&2
         fi
         if [[ -f "$WORK_DIR/build.log" ]]; then
             mv -fh "$WORK_DIR/build.log" "$BUILD_DIR/build.log" ||
