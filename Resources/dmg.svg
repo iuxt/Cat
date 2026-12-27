@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="400" viewBox="0 0 660 400">
+  <rect width="660" height="400" fill="#F1F1F5"/>
+  <!-- Outline of ❯, aligned with the two icons without relying on a font. -->
+  <path fill="#4E5969" d="M342 180l-14 18h-10l14-18-14-18h10z"/>
+</svg>

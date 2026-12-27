@@ -23,6 +23,11 @@ jobs:
           python3 scripts/version.py check
           python3 scripts/test-version.py
 
+      - name: Test DMG Layout
+        run: |
+          brew list --versions create-dmg >/dev/null || brew install create-dmg || echo "::warning::Testing the hdiutil fallback"
+          python3 scripts/test-dmg.py
+
       - name: Set Up Go
         uses: actions/setup-go@v7
         with:

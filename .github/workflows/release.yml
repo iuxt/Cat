@@ -63,7 +63,9 @@ jobs:
 
       - name: Build and Package
         if: steps.release.outputs.publish == 'true'
-        run: bash scripts/build.py
+        run: |
+          brew list --versions create-dmg >/dev/null || brew install create-dmg || echo "::warning::Using the hdiutil fallback"
+          bash scripts/build.py
 
       - name: Sign Sparkle Appcast and Verify Release Assets
         if: steps.release.outputs.publish == 'true'

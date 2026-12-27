@@ -23,7 +23,7 @@
 bash scripts/build.py
 ```
 
-打包需要 Xcode 27 和 Go 1.26 或更新版本。脚本构建 macOS 27+ 的 Apple Silicon（arm64）版本，嵌入 OpenPGP 引擎，并使用 ad-hoc 签名。产物默认放在 `.build/release/packages/`，可用 `--build-dir` 指定构建目录。默认先校验版本一致性，`--no-check` 可跳过这一步。以 `3.0.1` 为例，产物包括：
+打包需要 Xcode 27 和 Go 1.26 或更新版本。脚本默认构建 macOS 27+ 的 Apple Silicon（arm64）版本，嵌入 OpenPGP 引擎，并使用 ad-hoc 签名。产物默认放在 `.build/release/packages/`，可用 `--build-dir` 指定构建目录。默认先校验版本一致性，`--no-check` 可跳过这一步。以 `3.0.1` 为例，产物包括：
 
 ```text
 Cat-v3.0.1.dmg
@@ -35,6 +35,25 @@ Cat-v3.0.1.app.zip.sha256
 GitHub 工作流通过 `scripts/deploy.py` 判断是否需要发布、验证这些文件的校验和，并生成发布参数。GitHub 使用工作流的 `contents: write` 权限创建 Release、上传附件并生成更新说明。构建和打包日志在 Actions 中保留 14 天。
 
 打包退出时会清理本次的 Xcode 构建目录和签名中间文件。发布包、校验和及日志保留在输出目录。
+
+也可以指定 Intel 或 Universal 架构。不同架构的文件名相同，分别指定构建目录可以保留各自的产物。最低系统版本仍为 macOS 27。
+
+```bash
+bash scripts/build.py --arch x86_64 --build-dir .build/release-intel
+bash scripts/build.py --arch universal --build-dir .build/release-universal
+```
+
+### DMG 布局和校验
+
+本地和 GitHub Actions 共用 `scripts/build.py`。优先使用 `brew install create-dmg` 安装的工具，缺少时自动使用系统的 `hdiutil`。两条路径均无需启动 Finder 或安装 Python 第三方包。
+
+镜像卷名使用 `Cat-v<版本号>`。打包时将 `Resources/dmg.svg` 复制为卷内的 `.background/install.svg`，并在 `Resources/dmg.DS_Store` 模板的副本中更新背景 Alias。修改版本号无需重新制作模板。模板仅包含一个叶节点，保存窗口、图标视图和两个图标的位置。若要更换模板，请同步检查 `scripts/dmg.py` 中的记录结构和布局校验。
+
+生成镜像后，脚本将其只读挂载到临时目录，检查卷名、应用版本、Applications 软链接、SVG、Finder 布局和背景引用。只有校验并卸载成功后才会将本次产物和 SHA256 文件移入 `packages/`。运行以下命令可用临时镜像测试版本变化、备用打包和错误布局拦截。
+
+```bash
+python3 scripts/test-dmg.py
+```
 
 ## Sparkle 应用内更新
 
