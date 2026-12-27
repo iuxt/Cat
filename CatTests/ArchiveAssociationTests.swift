@@ -1,5 +1,6 @@
-import Foundation
+import AppKit
 import Testing
+import UniformTypeIdentifiers
 @testable import Cat
 
 struct ArchiveAssociationTests {
@@ -12,8 +13,42 @@ struct ArchiveAssociationTests {
         let imported = try #require(Bundle.main.infoDictionary?["UTImportedTypeDeclarations"] as? [[String: Any]])
         for format in FileAssociationFormat.archives where format.id != "ZIP" {
             let declaration = try #require(imported.first { $0["UTTypeIdentifier"] as? String == format.typeID })
+            let parents = try #require(declaration["UTTypeConformsTo"] as? [String])
+            #expect(parents.contains(UTType.data.identifier))
+            #expect(parents.contains(UTType.archive.identifier))
             let tags = try #require(declaration["UTTypeTagSpecification"] as? [String: Any])
             #expect((tags["public.filename-extension"] as? [String])?.contains(format.id.lowercased()) == true)
+        }
+    }
+
+    @MainActor
+    @Test func rarAssociationUsesTheEffectiveRegularFileType() async throws {
+        let format = try #require(FileAssociationFormat.archives.first { $0.id == "RAR" })
+        let fileManager = FileManager.default
+        let folder = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? fileManager.removeItem(at: folder) }
+        let bundleID = try #require(Bundle.main.bundleIdentifier)
+        let declared = try #require(UTType(format.typeID))
+        let workspace = NSWorkspace.shared
+        let registered = workspace.urlsForApplications(toOpen: declared).contains { Bundle(url: $0)?.bundleIdentifier == bundleID }
+        for (name, data) in EncryptedRARFixtures.archives {
+            let file = folder.appendingPathComponent(name)
+            try data.write(to: file)
+            let type = try #require(file.resourceValues(forKeys: [.contentTypeKey]).contentType)
+            // An older installed Cat can own the system declaration even while
+            // this test host's Info.plist already contains the corrected type.
+            if type.isDynamic {
+                #expect(!declared.conforms(to: .data))
+                #expect(format.contentTypes.isEmpty)
+                #expect(await FileAssociationFormat.associatedFormats([format], bundleID: bundleID).isEmpty)
+                continue
+            }
+            #expect(format.contentTypes == [type])
+            if registered, type == declared {
+                let candidates = workspace.urlsForApplications(toOpen: file)
+                #expect(candidates.contains { Bundle(url: $0)?.bundleIdentifier == bundleID })
+            }
         }
     }
 

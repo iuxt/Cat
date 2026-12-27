@@ -1,6 +1,24 @@
 import Foundation
 import Darwin
 
+/// The archive tools use blocking pipe reads and waitUntilExit. Keep these
+/// off Swift's cooperative pool, including when many windows start work at
+/// once. A task executor keeps the caller's cancellation and task locals.
+private nonisolated final class ArchiveExecutor: TaskExecutor {
+    static let shared = ArchiveExecutor()
+    private let queue = OperationQueue()
+
+    private init() {
+        queue.name = "Cat.Archive"
+        queue.maxConcurrentOperationCount = 4
+    }
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.addOperation { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+}
+
 /// System bsdtar handles TAR compression and extraction; the bundled
 /// 7-Zip helper handles ZIP/7Z creation and ZIP/7Z/RAR extraction. Neither is
 /// invoked through a shell. Passwords travel only through a private stdin pipe.
@@ -11,6 +29,13 @@ nonisolated enum ArchiveService {
     static func perform(_ request: ArchiveRequest, password: String? = nil,
                         settings: ArchiveCompressionSettings = ArchiveCompressionSettings(),
                         progress: ArchiveProgress = ArchiveProgress()) async throws -> URL {
+        try await withTaskExecutorPreference(ArchiveExecutor.shared) {
+            try await performOnWorker(request, password: password, settings: settings, progress: progress)
+        }
+    }
+
+    private static func performOnWorker(_ request: ArchiveRequest, password: String?,
+                                        settings: ArchiveCompressionSettings, progress: ArchiveProgress) async throws -> URL {
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let (first, parent) = try validate(request, password: password)

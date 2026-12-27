@@ -65,7 +65,7 @@ extension FinderSyncExt {
            !FinderActionTargets.canDelete(trigger: trigger, hasSelection: !selectedItems.isEmpty) { return }
         let itemPaths = FinderActionTargets.resolve(
             trigger: trigger, selected: selectedItems,
-            container: FIFinderSyncController.default().targetedURL()
+            container: FIFinderSyncController.default().targetedURL(), actionID: action.id
         )
         finderLogger.info("[Action] selectedItemURLs 返回 \(selectedItems.count) 个文件: \(itemPaths)")
 

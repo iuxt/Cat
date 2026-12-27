@@ -76,12 +76,15 @@ nonisolated enum ArchiveDragExtraction {
             try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             defer { try? fm.removeItem(at: staging) }
             let contents = staging.appendingPathComponent("contents", isDirectory: true)
-            try fm.createDirectory(at: contents, withIntermediateDirectories: false)
-            if encoding == .automatic && ArchiveService.usesSevenZip(for: archive) {
-                try ArchiveService.extractEntries(at: archive, paths: roots.map(\.path), to: contents,
-                                                  password: password, progress: progress)
-            } else {
+            try ArchiveBrowserService.readEntries(at: archive, paths: roots.map(\.path), encoding: encoding) {
+                try fm.createDirectory(at: contents, withIntermediateDirectories: false)
                 try SystemArchiveReader.extract(archive, entries: selected, to: contents, encoding: encoding, password: password)
+            } sevenZip: { paths in
+                // A codec fallback can happen after writing earlier entries.
+                if fm.fileExists(atPath: contents.path) { try fm.removeItem(at: contents) }
+                try fm.createDirectory(at: contents, withIntermediateDirectories: false)
+                try ArchiveService.extractEntries(at: archive, paths: paths, to: contents,
+                                                  password: password, progress: progress)
             }
             try Task.checkCancellation()
             try validateOutput(contents, roots: roots, selected: selected)

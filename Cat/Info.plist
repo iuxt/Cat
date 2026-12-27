@@ -131,6 +131,7 @@
 			<string>7-Zip Archive</string>
 			<key>UTTypeConformsTo</key>
 			<array>
+			<string>public.data</string>
 				<string>public.archive</string>
 			</array>
 			<key>UTTypeTagSpecification</key>
@@ -148,6 +149,7 @@
 			<string>RAR Archive</string>
 			<key>UTTypeConformsTo</key>
 			<array>
+			<string>public.data</string>
 				<string>public.archive</string>
 			</array>
 			<key>UTTypeTagSpecification</key>
@@ -165,6 +167,7 @@
 			<string>Gzip TAR Archive</string>
 			<key>UTTypeConformsTo</key>
 			<array>
+			<string>public.data</string>
 				<string>public.archive</string>
 			</array>
 			<key>UTTypeTagSpecification</key>
@@ -182,6 +185,7 @@
 			<string>TAR Archive</string>
 			<key>UTTypeConformsTo</key>
 			<array>
+			<string>public.data</string>
 				<string>public.archive</string>
 			</array>
 			<key>UTTypeTagSpecification</key>

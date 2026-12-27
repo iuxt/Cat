@@ -113,6 +113,50 @@ struct InputMethodServiceTests {
         #expect(service.configuration.rememberedSources["editor"] == "english")
     }
 
+    @Test(.timeLimit(.minutes(1))) func delayedSelectionIsNotRememberedByNextAppWithoutATarget() async throws {
+        let name = "cat-input-late-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let provider = FakeInputMethods()
+        provider.delayed = true
+        let service = InputMethodService(defaults: defaults, provider: provider, secureInputEnabled: { false })
+        defer { service.stop() }
+        service.update {
+            $0.enabled = true
+            $0.remember = true
+            $0.setRule(InputMethodRule(bundleID: "editor", name: "Editor", sourceID: "chinese"))
+        }
+        service.activate(bundleID: "editor")
+        await provider.waitForSelection()
+        service.activate(bundleID: "chat")
+        provider.current = "chinese"
+        service.sourceChanged(frontmostBundleID: "chat")
+        #expect(service.configuration.target(for: "chat") == nil)
+        provider.current = "english"
+        service.sourceChanged(frontmostBundleID: "chat")
+        #expect(service.configuration.rememberedSources["chat"] == "english")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func manualSelectionDuringRetryWinsAndIsRemembered() async throws {
+        let name = "cat-input-interrupt-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let provider = FakeInputMethods()
+        provider.delayed = true
+        let service = InputMethodService(defaults: defaults, provider: provider, secureInputEnabled: { false })
+        defer { service.stop() }
+        service.update { $0.enabled = true; $0.remember = true; $0.defaultSourceID = "chinese" }
+        service.activate(bundleID: "editor")
+        await provider.waitForSelection()
+        provider.current = "japanese"
+        provider.delayed = false
+        service.sourceChanged(frontmostBundleID: "editor")
+        #expect(service.configuration.rememberedSources["editor"] == "japanese")
+        try await Task.sleep(for: .milliseconds(380))
+        #expect(provider.selected == ["chinese"])
+        #expect(provider.current == "japanese")
+    }
+
     @Test(.timeLimit(.minutes(1))) func cancelledRetryCannotClearNextAppsSwitchState() async throws {
         let name = "cat-input-retry-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: name))

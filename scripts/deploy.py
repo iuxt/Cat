@@ -14,7 +14,8 @@ import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 from build import DEFAULT_BUILD_DIR, ROOT, checksum, current_version, package_names, script
-from release_history import REPOSITORY, release_changelog
+from release_history import REPOSITORY, release_changelog, stable_tags
+from version import version_parts
 
 
 INSTALL_NOTES = """Apple Silicon (arm64), macOS 27 or later.
@@ -38,12 +39,22 @@ def plan(before):
         raise ValueError("--before must be the push event's previous commit SHA.")
     subprocess.run(script("version.py", "check"), cwd=ROOT, check=True)
     version = current_version()
+    current = version_parts(version, "VERSION")
     tag = f"v{version}"
     if before != "0" * 40 and git("ls-tree", "--name-only", before, "--", "VERSION"):
-        if git("show", f"{before}:VERSION") == version:
-            print("VERSION is unchanged.", file=sys.stderr)
+        previous = git("show", f"{before}:VERSION")
+        if current <= version_parts(previous, "previous VERSION"):
+            print(f"VERSION did not increase ({previous} to {version}).", file=sys.stderr)
             print("publish=false")
             return
+
+    # An earlier push may itself have rolled back VERSION. Never publish
+    # below an existing stable release, even on a branch's first push.
+    latest = next(stable_tags(ROOT), None)
+    if latest and current < latest[1]:
+        print(f"{tag} is older than {latest[0]}.", file=sys.stderr)
+        print("publish=false")
+        return
 
     if git("tag", "--list", tag) and git("rev-parse", f"refs/tags/{tag}^{{commit}}") != git("rev-parse", "HEAD"):
         print(f"Tag {tag} already records a different commit. Use a new version for another release.", file=sys.stderr)

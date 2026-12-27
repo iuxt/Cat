@@ -32,8 +32,8 @@ This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.
 
 | Tool | Version |
 |------|---------|
-| **macOS** | 15.6 (Sequoia) or later |
-| **Xcode** | 26 or later |
+| **macOS** | 27.0 or later |
+| **Xcode** | 27 or later with the macOS 27 SDK or later |
 | **Swift** | 6.2 or later |
 | **Go** | 1.26 or later, to build the bundled OpenPGP engine |
 
@@ -167,7 +167,7 @@ These are **hard constraints** from the project constitution:
 1. **Swift 6.2 syntax only** — no older Swift patterns.
 2. **SwiftUI for all UI** — no AppKit UI components.
 3. **AppKit limited to system integration** — `NSWorkspace`, `NSPasteboard`, file operations, etc.
-4. **Target macOS 15 Sequoia and above only** — no backward compatibility hacks.
+4. **Target macOS 27.0 or later.** Keep the app and Finder extension deployment targets aligned.
 
 **Dual-Process Communication:**
 - The main app and Finder Sync extension use an [authenticated Unix domain socket](docs/ipc-security.md).

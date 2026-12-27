@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 nonisolated extension FileActionWorker {
@@ -18,15 +19,48 @@ nonisolated extension FileActionWorker {
                     guard relation == .other else { throw CocoaError(.fileWriteInvalidFileName) }
                 }
                 if move && input.directory.path == destination.path { continue }
-                _ = try withAvailableName(source, directory: directory, in: destination) { output in
-                    if move { try fm.moveItem(at: source, to: output) }
-                    else { try fm.copyItem(at: source, to: output) }
+                if move {
+                    do {
+                        try renameExclusively(source, directory: directory, into: destination)
+                    } catch let error as POSIXError where error.code == .EXDEV {
+                        try moveAcrossVolumes(source, directory: directory, into: destination)
+                    }
+                } else {
+                    _ = try withAvailableName(source, directory: directory, in: destination) {
+                        try fm.copyItem(at: source, to: $0)
+                    }
                 }
             } catch {
                 failures.append(Failure(url: source, message: error.localizedDescription))
             }
         }
         return failures
+    }
+
+    /// FileManager.moveItem can overwrite another concurrent move between
+    /// checking availability and renaming. Reserve the name in the rename itself.
+    private static func renameExclusively(_ source: URL, directory: Bool, into destination: URL) throws {
+        _ = try withAvailableName(source, directory: directory, in: destination) { output in
+            guard renamex_np(source.path, output.path, UInt32(RENAME_EXCL)) == 0 else {
+                let code = errno
+                if code == EEXIST { throw CocoaError(.fileWriteFileExists) }
+                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+        }
+    }
+
+    /// Copy into a private directory on the destination volume, publish with
+    /// an exclusive rename, then remove only sources unchanged since the copy began.
+    static func moveAcrossVolumes(_ source: URL, directory: Bool, into destination: URL) throws {
+        let fm = FileManager.default
+        let snapshot = try FileDeletionSnapshot([source])
+        let staging = destination.appendingPathComponent(".cat-move-\(UUID())", isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: staging) }
+        let copy = staging.appendingPathComponent(source.lastPathComponent, isDirectory: directory)
+        try fm.copyItem(at: source, to: copy)
+        try renameExclusively(copy, directory: directory, into: destination)
+        try snapshot.removeUnchanged()
     }
 
     /// Retry only a name collision. The operation must refuse to replace an existing item.

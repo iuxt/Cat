@@ -82,6 +82,17 @@ nonisolated enum FileActionWorker {
     }
 
     @concurrent
+    static func prepareDeletion(_ urls: [URL]) async throws -> FileDeletionSnapshot {
+        try FileDeletionSnapshot(urls)
+    }
+
+    @concurrent
+    static func removeUnchanged(_ snapshot: FileDeletionSnapshot) async throws {
+        try snapshot.removeUnchanged()
+    }
+
+    /// Cleanup of app-owned temporary copies. Finder deletions use a snapshot.
+    @concurrent
     static func remove(_ paths: [String]) async -> [Failure] {
         var failures: [Failure] = []
         for path in paths {

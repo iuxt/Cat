@@ -77,6 +77,30 @@ nonisolated extension ArchiveService {
         ["zip", "zip.001", "zipx", "7z", "7z.001", "rar", "jar", "war", "apk", "ipa", "xpi"].contains(ArchiveFormat.suffix(for: url) ?? "")
     }
 
+    /// Process converts arguments to the filesystem's decomposed spelling.
+    /// Send names that would change through a private, literal UTF-8 list.
+    static func withSevenZipSelection<T>(_ paths: [String],
+                                          run: ([String], [String]) throws -> T) throws -> T {
+        var literal: [String] = []
+        var listed: [String] = []
+        for path in paths {
+            if path.utf8.elementsEqual(path.decomposedStringWithCanonicalMapping.utf8) {
+                literal.append(path)
+            } else {
+                guard !path.utf8.contains(10), !path.utf8.contains(13) else { throw ArchiveBrowserError.entryUnavailable }
+                listed.append(path)
+            }
+        }
+        guard !listed.isEmpty else { return try run([], literal) }
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory.appendingPathComponent("cat-selection-\(UUID())", isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("names")
+        try Data(listed.joined(separator: "\n").utf8).write(to: file, options: .withoutOverwriting)
+        return try run(["-scsUTF-8", "-i@" + file.path], literal)
+    }
+
     /// The caller validates the selected subtree and supplies a private directory.
     static func extractEntries(at archive: URL, paths: [String], to directory: URL, password: String?, progress: ArchiveProgress) throws {
         // Bound each argument vector even when the entire outline is selected.
@@ -84,9 +108,11 @@ nonisolated extension ArchiveService {
         var bytes = 0
         func runBatch() throws {
             try Task.checkCancellation()
-            try run(executable: sevenZipURL(),
-                arguments: ["x", "-y", "-spd", "-ssc", "-bsp1", "-bb0", "-sccUTF-8", "-snld0", "-o" + directory.path, "--", archive.path] + batch,
-                directory: archive.deletingLastPathComponent(), password: password, progress: progress)
+            try withSevenZipSelection(batch) { options, names in
+                let arguments = ["x", "-y", "-spd", "-ssc", "-bsp1", "-bb0", "-sccUTF-8", "-snld0", "-o" + directory.path]
+                try run(executable: sevenZipURL(), arguments: arguments + options + ["--", archive.path] + names,
+                        directory: archive.deletingLastPathComponent(), password: password, progress: progress)
+            }
         }
         for path in paths {
             if bytes >= 64 * 1024 {
@@ -101,13 +127,13 @@ nonisolated extension ArchiveService {
     }
 
     /// pigz 2.8 writes a standard single-entry DEFLATE ZIP, but not ZIP64 or
-    /// Unix mode metadata. Keep the parallel path deliberately narrow and use
+    /// Unix mode metadata or the ZIP UTF-8 filename flag. Keep the parallel path narrow and use
     /// 7-Zip for every input whose behaviour could differ.
     static func shouldUseParallelZIP(_ request: ArchiveRequest, settings: ArchiveCompressionSettings) -> Bool {
         guard request.operation == .zip, request.urls.count == 1,
               request.compressionLevel != .store, request.volumeSize == nil,
               settings.exclusionPatterns.isEmpty, (try? pigzURL()) != nil,
-              let source = request.urls.first else { return false }
+              let source = request.urls.first, source.lastPathComponent.utf8.allSatisfy({ $0 < 128 }) else { return false }
         var info = stat()
         guard lstat(source.path, &info) == 0,
               info.st_mode & S_IFMT == S_IFREG,

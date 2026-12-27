@@ -18,61 +18,17 @@ nonisolated struct ArchiveSourceSnapshot {
         }
     }
 
-    private struct Fingerprint: Equatable {
-        let device: dev_t
-        let inode: ino_t
-        let mode: mode_t
-        let size: off_t
-        let modifiedSeconds: Int
-        let modifiedNanoseconds: Int
-        let changedSeconds: Int
-        let changedNanoseconds: Int
-
-        init(_ url: URL) throws {
-            var value = stat()
-            guard lstat(url.path, &value) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-            device = value.st_dev; inode = value.st_ino; mode = value.st_mode; size = value.st_size
-            modifiedSeconds = value.st_mtimespec.tv_sec
-            modifiedNanoseconds = value.st_mtimespec.tv_nsec
-            changedSeconds = value.st_ctimespec.tv_sec
-            changedNanoseconds = value.st_ctimespec.tv_nsec
-        }
-
-        var isDirectory: Bool { mode & S_IFMT == S_IFDIR }
-        var isLink: Bool { mode & S_IFMT == S_IFLNK }
-        func hasSameIdentity(as other: Self) -> Bool {
-            device == other.device && inode == other.inode && mode == other.mode
-        }
-    }
-
-    private let sources: [URL]
-    private let nodes: [URL: Fingerprint]
+    private let snapshot: FileDeletionSnapshot
 
     init(_ sources: [URL]) throws {
-        self.sources = sources
-        var nodes: [URL: Fingerprint] = [:]
-        var pending = sources
-        var pathBytes = 0
-        while let url = pending.popLast() {
-            try Task.checkCancellation()
-            guard nodes[url] == nil else { continue }
-            let info = try Fingerprint(url)
-            pathBytes += url.path.utf8.count
-            guard nodes.count < 100_000, pathBytes <= 32 * 1_024 * 1_024,
-                  info.isDirectory || info.isLink || info.mode & S_IFMT == S_IFREG else {
-                throw Failure.notArchived
-            }
-            nodes[url] = info
-            if info.isDirectory {
-                // The URL-based enumerator can silently change /var to
-                // /private/var. Keep names relative to the selected spelling.
-                pending.append(contentsOf: try FileManager.default.contentsOfDirectory(atPath: url.path)
-                    .map { url.appendingPathComponent($0) })
-            }
+        do {
+            snapshot = try FileDeletionSnapshot(sources, maximumCount: 100_000, maximumPathBytes: 32 * 1_024 * 1_024)
+        } catch FileDeletionSnapshot.Failure.tooLarge {
+            throw Failure.notArchived
         }
-        self.nodes = nodes
+        guard snapshot.nodes.values.allSatisfy({ $0.isDirectory || $0.isLink || $0.isRegularFile }) else {
+            throw Failure.notArchived
+        }
     }
 
     func requireCoverage(in entries: [ArchiveEntry], relativeTo parent: URL) throws {
@@ -81,7 +37,7 @@ nonisolated struct ArchiveSourceSnapshot {
             guard archived.updateValue(entry, forKey: entry.normalizedPath) == nil else { throw Failure.notArchived }
         }
         let prefix = parent.path == "/" ? "/" : parent.path + "/"
-        for (url, info) in nodes {
+        for (url, info) in snapshot.nodes {
             try Task.checkCancellation()
             guard url.path.hasPrefix(prefix),
                   let entry = archived[String(url.path.dropFirst(prefix.count))],
@@ -93,14 +49,15 @@ nonisolated struct ArchiveSourceSnapshot {
     static func requireExtractedCoverage(of entries: [ArchiveEntry], in directory: URL) throws {
         let output = try Self([directory])
         let prefix = directory.path + "/"
-        var extracted: [String: Fingerprint] = [:]
-        for (url, info) in output.nodes where url != directory {
+        var extracted: [String: FileDeletionSnapshot.Fingerprint] = [:]
+        for (url, info) in output.snapshot.nodes where url != directory {
             guard url.path.hasPrefix(prefix) else { throw Failure.incompleteExtraction }
             extracted[String(url.path.dropFirst(prefix.count))] = info
         }
         var seen: Set<String> = []
         for entry in entries {
             try Task.checkCancellation()
+            guard !entry.hasResourceFork else { throw Failure.incompleteExtraction }
             let path = entry.normalizedPath
             let parts = path.split(separator: "/", omittingEmptySubsequences: false)
             if entry.isDirectory && (path == "." || (path.isEmpty && entry.path.hasPrefix("./"))) { continue }
@@ -111,39 +68,27 @@ nonisolated struct ArchiveSourceSnapshot {
             if entry.isLink {
                 // Listings can mark a hard link as a link even though lstat
                 // reports the extracted directory entry as a regular file.
-                guard actual.isLink || actual.mode & S_IFMT == S_IFREG else { throw Failure.incompleteExtraction }
+                guard actual.isLink || actual.isRegularFile else { throw Failure.incompleteExtraction }
             } else if !entry.isDirectory {
-                guard actual.mode & S_IFMT == S_IFREG, actual.size == entry.size else { throw Failure.incompleteExtraction }
+                guard actual.isRegularFile, actual.size == entry.size else { throw Failure.incompleteExtraction }
             }
         }
     }
 
     func removeUnchanged(protectedPaths: Set<[String]> = Utils.protectedPaths()) throws {
-        // Check every root before unlinking even one child. Removing a parent
-        // would also remove any protected directory nested inside that tree.
-        for source in sources {
-            let path = source.standardizedFileURL.resolvingSymlinksInPath().pathComponents
-            if let protected = protectedPaths.first(where: { $0.starts(with: path) }) {
-                throw ArchiveError.protectedDirectory(NSString.path(withComponents: protected))
-            }
-        }
-
-        // Check the complete selection before deleting any of it. ctime also
-        // catches edits whose modification time has subsequently been restored.
-        guard try Self(sources).nodes == nodes else { throw Failure.changed }
-        let deepestFirst = nodes.keys.sorted { $0.pathComponents.count > $1.pathComponents.count }
-        for url in deepestFirst {
+        // st_size covers only the data fork. Do not unlink any member of the
+        // selection if a resource fork could be lost or cannot be inspected.
+        for (url, info) in snapshot.nodes where info.isRegularFile {
             try Task.checkCancellation()
-            guard let expected = nodes[url] else { continue }
-            let current = try Fingerprint(url)
-            // Removing our own children changes directory times and sizes.
-            guard expected.isDirectory ? expected.hasSameIdentity(as: current) : expected == current else {
-                throw Failure.changed
-            }
-            // rmdir refuses newly added, unrecorded children, including changes
-            // after the complete pre-deletion check. unlink never follows links.
-            let status = expected.isDirectory ? rmdir(url.path) : unlink(url.path)
-            guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let length = getxattr(url.path, "com.apple.ResourceFork", nil, 0, 0, XATTR_NOFOLLOW)
+            guard length == 0 || (length == -1 && errno == ENOATTR) else { throw Failure.notArchived }
+        }
+        do {
+            try snapshot.removeUnchanged(protectedPaths: protectedPaths)
+        } catch FileDeletionSnapshot.Failure.changed {
+            throw Failure.changed
+        } catch FileDeletionSnapshot.Failure.protectedDirectory(let path) {
+            throw ArchiveError.protectedDirectory(path)
         }
     }
 }

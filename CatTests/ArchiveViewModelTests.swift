@@ -4,6 +4,7 @@ import Testing
 @testable import Cat
 
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct ArchiveViewModelTests {
     @Test(arguments: [ArchiveCompressionFormat.zip, .sevenZip, .dmg])
     func passwordFieldsMustBeEmptyOrMatch(format: ArchiveCompressionFormat) {
@@ -164,15 +165,15 @@ struct ArchiveViewModelTests {
         })
         defer { model.cancel() }
         model.start()
-        try await waitForStartedCount(2, gate: gate)
+        try await gate.waitForStartedCount(2)
         #expect(await gate.started.count == 2)
         #expect(model.rows.filter(\.isRunning).count == 2)
         await gate.complete(requests[0].urls[0])
-        try await waitForStartedCount(3, gate: gate)
+        try await gate.waitForStartedCount(3)
         #expect(await gate.started.count == 3)
         #expect(model.rows.filter(\.isRunning).count == 2)
         await gate.complete(requests[1].urls[0])
-        try await waitForStartedCount(4, gate: gate)
+        try await gate.waitForStartedCount(4)
         await gate.complete(requests[2].urls[0])
         await gate.complete(requests[3].urls[0])
         try await waitUntilIdle(model)
@@ -185,8 +186,9 @@ struct ArchiveViewModelTests {
         let model = ArchiveViewModel(requests: (0..<4).map {
             ArchiveRequest(operation: .extract, urls: [URL(fileURLWithPath: "/tmp/cancel-\($0).zip")])
         }, performArchive: { request, _, _, _ in try await gate.perform(request) })
+        defer { model.cancel() }
         model.start()
-        try await waitForStartedCount(2, gate: gate)
+        try await gate.waitForStartedCount(2)
         model.cancel()
         try await waitUntilIdle(model)
         #expect(await gate.started.count == 2)
@@ -205,7 +207,7 @@ struct ArchiveViewModelTests {
         defer { model.cancel() }
         model.start()
         for count in 1...3 {
-            try await waitForStartedCount(count, gate: gate)
+            try await gate.waitForStartedCount(count)
             #expect(await gate.started == requests.prefix(count).map { $0.urls[0] })
             #expect(model.rows.filter(\.isRunning).count == 1)
             await gate.complete(requests[count - 1].urls[0])
@@ -214,12 +216,15 @@ struct ArchiveViewModelTests {
         #expect(model.shouldCloseAutomatically)
     }
 
-    private func waitForStartedCount(_ count: Int, gate: ArchiveBatchGate) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while await gate.started.count < count && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        try #require(await gate.started.count >= count)
+    @Test func completedArchiveCanBeObservedAfterTheWorkerReturns() async throws {
+        let url = URL(fileURLWithPath: "/tmp/already-finished.zip")
+        let model = ArchiveViewModel(requests: [.init(operation: .extract, urls: [url])],
+                                     performArchive: { _, _, _, _ in url })
+        model.start()
+        try await waitUntilIdle(model)
+        // Observers that subscribe after completion must see the current state too.
+        try await waitUntilIdle(model)
+        #expect(model.rows.first?.output == url)
     }
 
     @Test func volumePresetsAndCustomSizeValidation() {
@@ -352,11 +357,8 @@ struct ArchiveViewModelTests {
     }
 
     private func waitUntilIdle(_ model: ArchiveViewModel) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while model.isRunning && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(!model.isRunning)
+        for await running in model.$isRunning.values where !running { return }
+        throw CancellationError()
     }
 
     @Test(arguments: [ArchiveOperation.encryptedZip, .encryptedSevenZip])
@@ -464,15 +466,25 @@ struct ArchiveViewModelTests {
 /// depend on helper speed or the contents of the disk cache.
 private actor ArchiveBatchGate {
     private(set) var started: [URL] = []
+    private let starts = AsyncStream<Int>.makeStream(bufferingPolicy: .bufferingNewest(1))
     private var pending: [URL: CheckedContinuation<URL, any Error>] = [:]
     var pendingCount: Int { pending.count }
+
+    func waitForStartedCount(_ count: Int) async throws {
+        if started.count >= count { return }
+        for await value in starts.stream where value >= count { return }
+        throw CancellationError()
+    }
 
     func perform(_ request: ArchiveRequest) async throws -> URL {
         let url = request.urls[0]
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             started.append(url)
-            return try await withCheckedThrowingContinuation { pending[url] = $0 }
+            return try await withCheckedThrowingContinuation {
+                pending[url] = $0
+                starts.continuation.yield(started.count)
+            }
         } onCancel: {
             Task { await self.cancel(url) }
         }

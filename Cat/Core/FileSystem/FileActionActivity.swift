@@ -7,7 +7,13 @@ final class FileActionActivity {
     private var window: NSWindow?
     private var pending: Task<Void, Never>?
 
-    init() {
+    static func perform<Result>(_ work: @MainActor () async throws -> Result) async rethrows -> Result {
+        let activity = FileActionActivity()
+        defer { activity.finish() }
+        return try await work()
+    }
+
+    private init() {
         pending = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
             guard let self else { return }
@@ -29,7 +35,7 @@ final class FileActionActivity {
         }
     }
 
-    func finish() {
+    private func finish() {
         pending?.cancel()
         pending = nil
         window?.close()

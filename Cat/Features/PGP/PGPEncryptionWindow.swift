@@ -66,6 +66,30 @@ final class PGPEncryptionWindowPresenter: NSObject, PGPEncryptionPresenting, NSW
     }
 }
 
+/// Rows share the same immutable plan as the output controls.
+struct PGPOutputPreview: View {
+    let jobs: [PGPEncryptionJob]
+    let signsOnly: Bool
+
+    var body: some View {
+        CatPanel {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(jobs, id: \.files) { job in
+                        Label(job.destination.path, systemImage: signsOnly ? "signature" : "lock.doc")
+                            .lineLimit(1).truncationMode(.middle)
+                            .help(job.destination.path)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: CGFloat(12 + 20 * min(jobs.count, 3)))
+        }
+    }
+}
+
 private struct PGPEncryptionView: View {
     private struct Result: Identifiable {
         let input: URL
@@ -133,7 +157,7 @@ private struct PGPEncryptionView: View {
     }
 
     private var canStart: Bool {
-        guard !jobs.isEmpty, sign || encrypts else { return false }
+        guard !files.isEmpty, sign || encrypts else { return false }
         if sign {
             guard !loading, signingKeys.contains(where: { $0.id == signerID }),
                   signingPassphrase.isEmpty || PGPService.acceptsDecryptionPassphrase(signingPassphrase) else { return false }
@@ -406,7 +430,8 @@ private struct PGPEncryptionView: View {
     }
 
     private var outputOptions: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let jobs = self.jobs
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(appLocalized: jobs.count == 1 ? "Output File" : "Output Files").font(.headline)
                 Spacer()
@@ -415,25 +440,10 @@ private struct PGPEncryptionView: View {
                         if jobs.count == 1 { outputFile = nil } else { outputDirectory = nil }
                     }
                 }
-                Button(AppLocalization.localized("Choose Output…"), action: chooseOutput)
+                Button(AppLocalization.localized("Choose Output…")) { chooseOutput(for: jobs) }
                     .disabled(jobs.isEmpty)
             }
-            CatPanel {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(jobs.indices, id: \.self) { index in
-                            let job = jobs[index]
-                            Label(job.destination.path, systemImage: signsOnly ? "signature" : "lock.doc")
-                                .lineLimit(1).truncationMode(.middle)
-                                .help(job.destination.path)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(height: CGFloat(12 + 20 * min(jobs.count, 3)))
-            }
+            PGPOutputPreview(jobs: jobs, signsOnly: signsOnly)
             if signsOnly {
                 Text(appLocalized: "A detached signature is created for each file.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -452,7 +462,7 @@ private struct PGPEncryptionView: View {
         }
     }
 
-    private func chooseOutput() {
+    private func chooseOutput(for jobs: [PGPEncryptionJob]) {
         guard let first = jobs.first?.destination, let window = NSApp.keyWindow else { return }
         if jobs.count == 1 {
             let panel = NSSavePanel()

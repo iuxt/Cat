@@ -1,6 +1,6 @@
 # 自动打包与发布
 
-`main` 的 `VERSION` 发生版本号变动后，[GitHub 工作流](../.github/workflows/release.yml)自动构建并发布 Release。工作流为发布提交创建 `vX.Y.Z` 标签。已经记录到其他提交的版本标签会保留原样。分支策略将正式发布限定在 `main`。
+`main` 的 `VERSION` 递增后，[GitHub 工作流](../.github/workflows/release.yml)自动构建并发布 Release。版本号未增加或低于当前分支历史中的最高稳定版标签时，工作流跳过发布。工作流为发布提交创建 `vX.Y.Z` 标签，允许同一提交重试，保留其他提交已有的标签。分支策略将正式发布限定在 `main`。
 
 ## 版本命令
 

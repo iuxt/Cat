@@ -24,8 +24,9 @@ imported = {
     declaration.get("UTTypeIdentifier")
     for declaration in info.get("UTImportedTypeDeclarations", [])
     if declaration.get("UTTypeTagSpecification", {}).get("public.filename-extension")
+    and {"public.data", "public.archive"}.issubset(declaration.get("UTTypeConformsTo", []))
 }
 missing = (expected - {"public.zip-archive"}) - imported
 if missing:
-    sys.exit("Archive type extensions missing; installation cancelled: " + ", ".join(sorted(missing)))
-print("PASS: archive document types and filename extensions included in app bundle")
+    sys.exit("Missing archive extensions or file type conformance for " + ", ".join(sorted(missing)))
+print("PASS: archive document types, file type conformances and filename extensions included in app bundle")

@@ -220,6 +220,55 @@ struct SettingsManagementTests {
         }
     }
 
+    @Test func templatePermissionsSurviveBackupAndCreation() async throws {
+        try await withFixture { root, _, _, service in
+            let fm = FileManager.default
+            let script = root.appendingPathComponent("Tool.command")
+            let package = root.appendingPathComponent("Document.package")
+            let helper = package.appendingPathComponent("Contents/helper")
+            try fm.createDirectory(at: helper.deletingLastPathComponent(), withIntermediateDirectories: true)
+            for (url, mode) in [(script, 0o755), (helper, 0o700)] {
+                try Data("#!/bin/sh\n".utf8).write(to: url)
+                try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
+            }
+            var plain = NewFile(ext: ".command", name: "Tool", idx: 0)
+            plain.template = script
+            var packaged = NewFile(ext: ".package", name: "Document", idx: 1)
+            packaged.template = package
+            let backup = root.appendingPathComponent("templates.plist")
+            try await service.export(AppConfigData(newFiles: [plain, packaged]), to: backup)
+            let restored = try await service.restore(from: backup)
+            for file in restored.newFiles {
+                let template = try #require(file.template)
+                let created = try await FileActionWorker.create(in: root, extension: file.ext, template: template, baseName: "New")
+                let isScript = file.id == plain.id
+                let executable = isScript ? created : created.appendingPathComponent("Contents/helper")
+                let attributes = try fm.attributesOfItem(atPath: executable.path)
+                #expect(attributes[.posixPermissions] as? Int == (isScript ? 0o755 : 0o700))
+            }
+            #expect(restored.newFiles.count == 2)
+        }
+    }
+
+    @Test func legacyTemplatePermissionsAreOptionalAndSpecialModesAreRejected() async throws {
+        try await withFixture { root, _, _, _ in
+            let file = root.appendingPathComponent("legacy.plist")
+            var backup = SettingsBackup(configuration: Data())
+            let bytes = Data("ordinary file".utf8)
+            backup.templates["old"] = .init(isDirectory: false, directories: [], files: ["": bytes])
+            try PropertyListEncoder().encode(backup).write(to: file)
+            let legacy = try await SettingsBackupIO.read(file)
+            let restored = try await SettingsBackupIO.restoreTemplates(legacy.templates, in: root.appendingPathComponent("staging"))
+            let url = try #require(restored["old"])
+            #expect(try Data(contentsOf: url) == bytes)
+            #expect(!FileManager.default.isExecutableFile(atPath: url.path))
+
+            backup.templates["old"]?.permissions = ["": 0o4755]
+            try PropertyListEncoder().encode(backup).write(to: file)
+            await #expect(throws: SettingsBackupError.self) { try await SettingsBackupIO.read(file) }
+        }
+    }
+
     @Test func repeatedRestoreAndResetReclaimOnlyUnreferencedTemplateCopies() async throws {
         try await withFixture { root, config, defaults, service in
             let fm = FileManager.default

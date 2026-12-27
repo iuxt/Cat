@@ -18,24 +18,28 @@ VERSION_ONLY = re.compile(
 )
 
 
-def release_history(root, tag):
-    """Return the preceding stable tag and up to 100 newest non-version subjects."""
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=root, encoding="utf-8", errors="replace")
-
-    # A retry can already have the release tag. Ignore unrelated branches and
-    # compare numeric components so v1.10.0 comes after v1.9.0.
-    current = version_parts(tag[1:], "release tag")
-    previous = None
-    tags = git("tag", "--merged", "HEAD", "--sort=-version:refname", "--list", "v*")
+def stable_tags(root):
+    """Yield reachable stable releases, newest version first."""
+    tags = subprocess.check_output(
+        ["git", "tag", "--merged", "HEAD", "--sort=-version:refname", "--list", "v*"],
+        cwd=root, encoding="utf-8", errors="replace",
+    )
     for name in tags.splitlines():
         try:
             parts = version_parts(name[1:], "tag")
         except ValueError:
             continue  # Prerelease or invalid tag.
-        if parts < current:
-            previous = name
-            break
+        yield name, parts
+
+
+def release_history(root, tag):
+    """Return the preceding stable tag and up to 100 newest non-version subjects."""
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root, encoding="utf-8", errors="replace")
+
+    # A retry can already have the release tag.
+    current = version_parts(tag[1:], "release tag")
+    previous = next((name for name, parts in stable_tags(root) if parts < current), None)
 
     revision = f"refs/tags/{previous}..HEAD" if previous else "HEAD"
     log = git("log", "--no-merges", "--format=%ct %s", "-z", revision, "--")

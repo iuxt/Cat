@@ -21,6 +21,7 @@ nonisolated struct ArchiveEntry: Identifiable, Equatable, Sendable {
     let isDirectory: Bool
     var isLink = false
     var encrypted = false
+    var hasResourceFork = false
     var modifiedDate: Date? = nil
     var createdDate: Date? = nil
 
@@ -44,6 +45,30 @@ nonisolated struct ArchiveEntry: Identifiable, Equatable, Sendable {
 
 nonisolated enum ArchiveBrowserService {
     static let previewLimit = 64 * 1_024 * 1_024
+
+    // Use the same reader for listing and selecting individual entries.
+    // libarchive can decompose ZIP names that 7-Zip matches byte for byte.
+    private static func usesSevenZipForEntries(_ url: URL) -> Bool {
+        ["7z", "7z.001", "zip.001", "rar"].contains(ArchiveFormat.suffix(for: url) ?? "")
+    }
+
+    static func readEntries<T>(at url: URL, paths: [String], encoding: ArchiveNameEncoding,
+                               system: () throws -> T, sevenZip: ([String]) throws -> T) throws -> T {
+        if usesSevenZipForEntries(url) { return try sevenZip(paths) }
+        do {
+            return try system()
+        } catch ArchiveError.failed(let detail) where encoding == .automatic && ArchiveService.usesSevenZip(for: url)
+            && detail.contains("Unsupported ZIP compression method") {
+            // macOS libarchive lists Deflate64 entries but cannot decode them.
+            // Supply both literal spellings to 7-Zip, since their original
+            // normalization is no longer available from the ZIP listing.
+            try Task.checkCancellation()
+            return try sevenZip(paths.flatMap { path in
+                let composed = path.precomposedStringWithCanonicalMapping
+                return path.utf8.elementsEqual(composed.utf8) ? [path] : [path, composed]
+            })
+        }
+    }
 
     @concurrent
     static func verify(_ url: URL, password: String? = nil,
@@ -112,7 +137,7 @@ nonisolated enum ArchiveBrowserService {
         try await withTaskCancellationHandler {
             try validate(url, password: password)
             let entries: [ArchiveEntry]
-            if ["7z", "7z.001", "zip.001", "rar"].contains(ArchiveFormat.suffix(for: url) ?? "") {
+            if usesSevenZipForEntries(url) {
                 let data = try capture(url: url, arguments: ["l", "-slt", "-ba", "-sccUTF-8", "-bd", "--", url.path],
                                        password: password, limit: 32 * 1_024 * 1_024, progress: progress)
                 entries = try parseSevenZipListing(String(decoding: data, as: UTF8.self))
@@ -131,13 +156,18 @@ nonisolated enum ArchiveBrowserService {
             try validate(url, password: password)
             guard entry.canPreview else { throw ArchiveBrowserError.entryUnavailable }
             guard entry.size <= previewLimit else { throw ArchiveBrowserError.previewTooLarge }
-            if encoding == .automatic && ArchiveService.usesSevenZip(for: url) {
+            return try readEntries(at: url, paths: [entry.path], encoding: encoding) {
+                try SystemArchiveReader.read(url, entry: entry, limit: previewLimit, encoding: encoding, password: password)
+            } sevenZip: { paths in
                 // stdout only: archive paths never become filesystem destinations.
                 // -spd disables wildcard expansion, so a literal '*' selects one entry.
-                return try capture(url: url, arguments: ["x", "-so", "-spd", "-bd", "-bb0", "--", url.path, entry.path],
-                                   password: password, limit: previewLimit, progress: progress)
+                let data = try ArchiveService.withSevenZipSelection(paths) { options, names in
+                    let arguments = ["x", "-so", "-spd", "-ssc", "-bd", "-bb0"] + options + ["--", url.path] + names
+                    return try capture(url: url, arguments: arguments, password: password, limit: previewLimit, progress: progress)
+                }
+                guard data.count == entry.size else { throw ArchiveBrowserError.entryUnavailable }
+                return data
             }
-            return try SystemArchiveReader.read(url, entry: entry, limit: previewLimit, encoding: encoding, password: password)
         } onCancel: { progress.cancel() }
     }
 
@@ -182,7 +212,7 @@ nonisolated enum ArchiveBrowserService {
             guard entries.count < 100_000 else { throw ArchiveBrowserError.listingTooLarge }
             entries.append(ArchiveEntry(path: path, size: size,
                                         isDirectory: fields["Folder"] == "+" || fields["Attributes"]?.hasPrefix("D") == true,
-                                        isLink: fields["Symbolic Link"] != nil || fields["Hard Link"] != nil
+                                        isLink: fields["Symbolic Link"]?.isEmpty == false || fields["Hard Link"]?.isEmpty == false
                                             || fields["Attributes"]?.contains("lrwx") == true,
                                         encrypted: fields["Encrypted"] == "+",
                                         modifiedDate: date(fields["Modified"]),

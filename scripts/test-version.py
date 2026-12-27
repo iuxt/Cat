@@ -2,9 +2,12 @@
 """Exercise version commands in an isolated project copy."""
 
 from pathlib import Path
+import plistlib
+import re
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -13,6 +16,36 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class ReleaseGuidanceTests(unittest.TestCase):
+    def test_archive_build_check_rejects_rar_without_regular_file_conformance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            info = Path(directory) / "Contents/Info.plist"
+            info.parent.mkdir()
+            shutil.copyfile(ROOT / "Cat/Info.plist", info)
+            command = [sys.executable, ROOT / "scripts/verify-archive-document-types.py", directory]
+            subprocess.run(command, check=True, capture_output=True)
+            plist = plistlib.loads(info.read_bytes())
+            rar = next(item for item in plist["UTImportedTypeDeclarations"]
+                       if item["UTTypeIdentifier"] == "com.rarlab.rar-archive")
+            rar["UTTypeConformsTo"].remove("public.data")
+            info.write_bytes(plistlib.dumps(plist))
+            result = subprocess.run(command, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("com.rarlab.rar-archive", result.stderr)
+
+    def test_contributing_matches_deployment_target_and_build_requirements(self):
+        project = (ROOT / "Cat.xcodeproj/project.pbxproj").read_text()
+        targets = set(re.findall(r"MACOSX_DEPLOYMENT_TARGET = ([0-9.]+);", project))
+        self.assertEqual(len(targets), 1)
+        target = targets.pop()
+        major = target.split(".")[0]
+        build = (ROOT / "build.sh").read_text()
+        for variable in ("SYSTEM_VERSION", "SDK_VERSION"):
+            self.assertIn(f'"${{{variable}%%.*}}" -ge {major}', build)
+        guide = (ROOT / "CONTRIBUTING.md").read_text()
+        self.assertIn(f"| **macOS** | {target} or later", guide)
+        self.assertIn(f"Target macOS {target} or later", guide)
+        self.assertIn(f"| **Xcode** | {major} or later with the macOS {major} SDK", guide)
+
     def test_upgrade_guidance_covers_last_rclick_release(self):
         # v3.0.1 still used RClickDatabase.sqlite. CI may have a shallow checkout.
         for name, cutoff in (("README.md", "v3.0.1 or earlier"),

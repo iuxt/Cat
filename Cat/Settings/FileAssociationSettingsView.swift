@@ -6,7 +6,14 @@ import UniformTypeIdentifiers
 nonisolated struct FileAssociationFormat: Identifiable, Sendable {
     let id: String
     let typeID: String
-    var filenameExtensions: Set<String> = []
+    let filenameExtensions: Set<String>
+
+    init(id: String, typeID: String, filenameExtensions: Set<String>? = nil) {
+        self.id = id
+        self.typeID = typeID
+        self.filenameExtensions = filenameExtensions ?? [id.lowercased()]
+    }
+
     static let archives: [Self] = [
         Self(id: "ZIP", typeID: "public.zip-archive"),
         Self(id: "7Z", typeID: "org.7-zip.7-zip-archive"),
@@ -19,12 +26,14 @@ nonisolated struct FileAssociationFormat: Identifiable, Sendable {
     ]
 
     var contentTypes: Set<UTType> {
-        guard let declared = UTType(typeID) else { return [] }
-        guard !filenameExtensions.isEmpty else { return [declared] }
-        return Set(filenameExtensions.map { ext in
-            if let type = UTType(filenameExtension: ext), !type.isDynamic { return type }
-            return declared
-        })
+        // A declared archive type can exist without matching regular files.
+        // Use Finder's effective type for both assignment and verification.
+        var types: Set<UTType> = []
+        for ext in filenameExtensions {
+            guard let type = UTType(filenameExtension: ext, conformingTo: .data), !type.isDynamic else { return [] }
+            types.insert(type)
+        }
+        return types
     }
 
     @concurrent

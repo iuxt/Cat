@@ -17,6 +17,10 @@ nonisolated private struct SystemArchiveAPI: @unchecked Sendable {
     let filetype: @convention(c) (OpaquePointer) -> UInt32
     let permissions: @convention(c) (OpaquePointer) -> UInt16
     let hardlink: @convention(c) (OpaquePointer) -> UnsafePointer<CChar>?
+    let macMetadata: @convention(c) (OpaquePointer, UnsafeMutablePointer<Int>) -> UnsafeRawPointer?
+    let resetAttributes: @convention(c) (OpaquePointer) -> Int32
+    let nextAttribute: @convention(c) (OpaquePointer, UnsafeMutablePointer<UnsafePointer<CChar>?>,
+                                      UnsafeMutablePointer<UnsafeRawPointer?>, UnsafeMutablePointer<Int>) -> Int32
     let mtimeIsSet: @convention(c) (OpaquePointer) -> Int32
     let mtime: @convention(c) (OpaquePointer) -> Int
     let mtimeNanoseconds: @convention(c) (OpaquePointer) -> Int
@@ -47,6 +51,9 @@ nonisolated private struct SystemArchiveAPI: @unchecked Sendable {
         filetype = try symbol("archive_entry_filetype", as: type(of: filetype))
         permissions = try symbol("archive_entry_perm", as: type(of: permissions))
         hardlink = try symbol("archive_entry_hardlink", as: type(of: hardlink))
+        macMetadata = try symbol("archive_entry_mac_metadata", as: type(of: macMetadata))
+        resetAttributes = try symbol("archive_entry_xattr_reset", as: type(of: resetAttributes))
+        nextAttribute = try symbol("archive_entry_xattr_next", as: type(of: nextAttribute))
         mtimeIsSet = try symbol("archive_entry_mtime_is_set", as: type(of: mtimeIsSet))
         mtime = try symbol("archive_entry_mtime", as: type(of: mtime))
         mtimeNanoseconds = try symbol("archive_entry_mtime_nsec", as: type(of: mtimeNanoseconds))
@@ -108,6 +115,35 @@ nonisolated enum SystemArchiveReader {
         return .failed(message)
     }
 
+    // The same fork can be stored as a PAX xattr, an AppleDouble record folded
+    // into the next entry by libarchive, or both. Unknown metadata must keep
+    // the source archive. The extraction command deliberately skips xattrs.
+    private static func hasResourceFork(_ api: SystemArchiveAPI, _ entry: OpaquePointer) -> Bool {
+        let attributes = api.resetAttributes(entry)
+        guard attributes >= 0 else { return true }
+        for _ in 0..<attributes {
+            var name: UnsafePointer<CChar>?
+            var value: UnsafeRawPointer?
+            var size = 0
+            guard api.nextAttribute(entry, &name, &value, &size) == 0, let name else { return true }
+            if size > 0 && strcmp(name, "com.apple.ResourceFork") == 0 { return true }
+        }
+        var size = 0
+        guard let metadata = api.macMetadata(entry, &size) else { return size != 0 }
+        // AppleDouble uses a 26-byte header followed by big-endian triples
+        // of (entry ID, offset, length). ID 2 contains the resource fork.
+        guard size >= 26,
+              metadata.loadUnaligned(as: UInt32.self).bigEndian == 0x00051607 else { return true }
+        let count = Int(metadata.loadUnaligned(fromByteOffset: 24, as: UInt16.self).bigEndian)
+        guard count <= (size - 26) / 12 else { return true }
+        for index in 0..<count {
+            let offset = 26 + 12 * index
+            if metadata.loadUnaligned(fromByteOffset: offset, as: UInt32.self).bigEndian == 2,
+               metadata.loadUnaligned(fromByteOffset: offset + 8, as: UInt32.self) != 0 { return true }
+        }
+        return false
+    }
+
     static func list(_ url: URL, encoding: ArchiveNameEncoding = .automatic) throws -> [ArchiveEntry] {
         try withReader(url: url, encoding: encoding) { api, reader in
             var entries: [ArchiveEntry] = []
@@ -129,6 +165,7 @@ nonisolated enum SystemArchiveReader {
                 entries.append(ArchiveEntry(path: name, size: max(0, api.size(entry)),
                                             isDirectory: type == 0o040000,
                                             isLink: type != 0o040000 && type != 0o100000 || api.hardlink(entry) != nil,
+                                            hasResourceFork: hasResourceFork(api, entry),
                                             modifiedDate: modified, createdDate: created))
                 guard api.skip(reader) >= 0 else { throw failure(api, reader) }
             }
@@ -156,7 +193,10 @@ nonisolated enum SystemArchiveReader {
                 while true {
                     try Task.checkCancellation()
                     let count = api.read(reader, &buffer, buffer.count)
-                    if count == 0 { return output }
+                    if count == 0 {
+                        guard output.count == selected.size else { throw ArchiveBrowserError.entryUnavailable }
+                        return output
+                    }
                     guard count > 0 else { throw failure(api, reader) }
                     guard output.count + count <= limit else { throw ArchiveBrowserError.previewTooLarge }
                     output.append(contentsOf: buffer.prefix(count))
@@ -187,7 +227,8 @@ nonisolated enum SystemArchiveReader {
                     guard api.skip(reader) >= 0 else { throw failure(api, reader) }
                     continue
                 }
-                guard api.filetype(entry) == 0o100000, api.hardlink(entry) == nil else { throw ArchiveBrowserError.extractionUnavailable }
+                guard api.filetype(entry) == 0o100000, api.hardlink(entry) == nil,
+                      api.size(entry) == selected.size else { throw ArchiveBrowserError.extractionUnavailable }
                 let output = directory.appendingPathComponent(selected.normalizedPath)
                 try fm.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try Data().write(to: output, options: .withoutOverwriting)

@@ -27,8 +27,12 @@ new files appearing during deletion are not recursively removed. If a selected
 folder is protected or contains a protected folder, Cat keeps the entire
 selection and reports why deletion was skipped.
 
-Select archives
-and choose **Extract Here** to extract each into its own folder beside the archive.
+Some Mac files store additional data in a resource fork. Cat keeps the originals
+when it detects a nonempty resource fork during compression. When extracting,
+Cat also keeps the archive if it detects a resource fork that it cannot verify
+in the extracted files. A file that appears empty can still have a resource fork.
+
+Select archives and choose **Extract Here** to extract each into its own folder beside the archive.
 Choose **Auto Extract** to skip that extra folder when the archive contains just
 one top-level file or folder. Archives with multiple top-level items still get
 their own folder. The original archive is kept and existing items are not replaced.
@@ -72,8 +76,9 @@ off; the initial list contains `.DS_Store` and `__MACOSX`. Disabling exclusions
 retains the list. Extraction always restores the full archive contents.
 
 **Compression CPU Threads** defaults to **Automatic**. It uses up to four
-threads for eligible single-file ZIP archives created with pigz. For other
-compression paths, it uses the available logical CPU count. An explicit setting
+threads for eligible single-file ZIP archives created with pigz. Files with
+non-ASCII names use 7-Zip so other readers can identify UTF-8 filenames.
+For other compression paths, Cat uses the available logical CPU count. An explicit setting
 from one to the available logical CPU count applies to all these paths. Actual
 CPU use depends on the codec and input.
 Both settings apply to **Compress…** and the direct compression shortcuts.
@@ -176,10 +181,12 @@ are shown in settings. To change back, use Finder's Get Info → Open with →
 Change All. macOS may classify `.tar.gz` as GZIP rather than TGZ; use
 **Open Archive…** or Finder's Open With for these files.
 
-7Z/RAR and split-volume listings use bundled 7-Zip. ZIP, TAR filters and other
-libarchive formats use the macOS libarchive directory reader, preserving Unicode
-and embedded newlines in names. ZIP/7Z/RAR previews use 7-Zip; other previews use
-libarchive. Listings are bounded to 100,000 entries and 32 MiB
+Bundled 7-Zip handles 7Z, RAR and split volumes. The macOS libarchive reader
+lists, previews and extracts selected entries from ordinary ZIP, TAR and other
+supported formats, preserving Unicode and embedded newlines in names. With
+automatic filename encoding, the browser falls back to 7-Zip for ZIP compression
+methods that libarchive cannot decode, such as Deflate64.
+Listings are bounded to 100,000 entries and 32 MiB
 of names/listing output. Missing folder records are synthesized. Encrypted
 headers prompt before listing; encrypted contents prompt when previewing.
 Passwords stay in window memory and clear when the window closes.

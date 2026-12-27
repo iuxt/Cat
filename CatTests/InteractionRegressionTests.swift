@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Testing
 @testable import Cat
@@ -125,7 +126,7 @@ struct InteractionRegressionTests {
         #expect(try fm.contentsOfDirectory(atPath: destination.path).count == 2)
     }
 
-    @Test func checksumGroupsKeepRowIdentityAndReflectResultsAndCancellation() async throws {
+    @Test(.timeLimit(.minutes(1))) func checksumGroupsKeepRowIdentityAndReflectResultsAndCancellation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("cat-checksum-ui-\(UUID())")
         try Data("abc".utf8).write(to: root)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -133,9 +134,8 @@ struct InteractionRegressionTests {
         let first = try #require(model.fileGroups.first?.rows.first)
         #expect(!model.hasResults)
         model.start()
-        let deadline = ContinuousClock.now + .seconds(10)
-        while model.isRunning && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(!model.isRunning)
+        for await running in model.$isRunning.values where !running { break }
+        try #require(!model.isRunning)
         #expect(model.fileGroups.first?.rows.first === first)
         #expect(first.digest == "900150983cd24fb0d6963f7d28e17f72")
         #expect(model.hasResults)

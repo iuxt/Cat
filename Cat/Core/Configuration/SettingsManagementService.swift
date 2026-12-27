@@ -15,6 +15,8 @@ nonisolated struct SettingsBackup: Codable, Sendable {
         let isDirectory: Bool
         let directories: [String]
         let files: [String: Data]
+        // Older version 1 backups contain only the file contents.
+        var permissions: [String: Int]?
     }
 }
 
@@ -155,14 +157,17 @@ nonisolated enum SettingsBackupIO {
             let values = try source.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard values.isSymbolicLink != true else { throw SettingsBackupError.invalidBackup }
             var files: [String: Data] = [:]
+            var permissions: [String: Int] = [:]
             var directories: [String] = []
             func readFile(_ file: URL, path: String) throws {
-                let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-                guard values.isRegularFile == true else { throw SettingsBackupError.invalidBackup }
-                guard (values.fileSize ?? 0) <= dataLimit - usage.bytes else { throw SettingsBackupError.tooLarge }
+                let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular,
+                      let mode = attributes[.posixPermissions] as? Int else { throw SettingsBackupError.invalidBackup }
+                guard (attributes[.size] as? Int ?? 0) <= dataLimit - usage.bytes else { throw SettingsBackupError.tooLarge }
                 let data = try Data(contentsOf: file)
                 try usage.add(bytes: data.count)
                 files[path] = data
+                permissions[path] = mode & 0o777
             }
             if values.isDirectory == true {
                 let canonicalSource = source.resolvingSymlinksInPath()
@@ -188,7 +193,8 @@ nonisolated enum SettingsBackupIO {
                 }
                 if let enumerationError { throw enumerationError }
             } else { try readFile(source, path: "") }
-            backup.templates[id] = SettingsBackup.Template(isDirectory: values.isDirectory == true, directories: directories, files: files)
+            backup.templates[id] = SettingsBackup.Template(isDirectory: values.isDirectory == true, directories: directories,
+                                                          files: files, permissions: permissions)
         }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -208,6 +214,11 @@ nonisolated enum SettingsBackupIO {
         for template in backup.templates.values {
             try usage.add(bytes: template.files.values.reduce(0) { $0 + $1.count },
                           entries: template.files.count + template.directories.count)
+            if let permissions = template.permissions {
+                guard permissions.allSatisfy({ template.files[$0.key] != nil && (0...0o777).contains($0.value) }) else {
+                    throw SettingsBackupError.invalidBackup
+                }
+            }
             if template.isDirectory {
                 guard (Array(template.files.keys) + template.directories).allSatisfy(safePath) else { throw SettingsBackupError.invalidBackup }
             } else {
@@ -229,6 +240,12 @@ nonisolated enum SettingsBackupIO {
         var restored: [String: URL] = [:]
         for (id, template) in templates {
             let destination = root.appendingPathComponent(UUID().uuidString)
+            func write(_ data: Data, path: String, to file: URL) throws {
+                try data.write(to: file, options: .withoutOverwriting)
+                if let mode = template.permissions?[path] {
+                    try FileManager.default.setAttributes([.posixPermissions: mode & 0o777], ofItemAtPath: file.path)
+                }
+            }
             if template.isDirectory {
                 try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
                 for path in template.directories {
@@ -237,11 +254,11 @@ nonisolated enum SettingsBackupIO {
                 for (path, data) in template.files {
                     let file = destination.appendingPathComponent(path)
                     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try data.write(to: file, options: .withoutOverwriting)
+                    try write(data, path: path, to: file)
                 }
             } else {
                 guard let data = template.files[""] else { throw SettingsBackupError.invalidBackup }
-                try data.write(to: destination, options: .withoutOverwriting)
+                try write(data, path: "", to: destination)
             }
             restored[id] = destination
         }

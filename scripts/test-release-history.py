@@ -3,7 +3,9 @@
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -28,6 +30,49 @@ class ReleaseHistoryTests(unittest.TestCase):
     def commit(self, title, second=0):
         self.git("commit", "--allow-empty", "-m", title,
                  GIT_COMMITTER_DATE=f"2026-01-01T00:00:{second:02d}Z")
+
+    def commit_version(self, version):
+        (self.root / "VERSION").write_text(version + "\n")
+        self.git("add", "VERSION")
+        self.commit(version)
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
+
+    def release_plan(self, before):
+        # Run the CLI with real version validation and isolated local Git refs.
+        source = Path(__file__).resolve().parent.parent
+        for file in ("scripts/deploy.py", "scripts/build.py", "scripts/dmg.py", "scripts/release_history.py",
+                     "scripts/version.py", "Cat.xcodeproj/project.pbxproj", "Cat/Info.plist", "FinderSyncExt/Info.plist"):
+            target = self.root / file
+            target.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(source / file, target)
+        subprocess.run([sys.executable, "scripts/version.py", "sync"], cwd=self.root, check=True,
+                       stdout=subprocess.DEVNULL)
+        result = subprocess.run([sys.executable, "scripts/deploy.py", "plan", "--before", before],
+                                cwd=self.root, text=True, capture_output=True, check=True)
+        return result.stdout.splitlines()
+
+    def test_plan_allows_first_release_numeric_upgrade_and_retry(self):
+        before = self.commit_version("1.9.9")
+        self.assertEqual(self.release_plan("0" * 40), ["publish=true", "tag=v1.9.9"])
+        self.git("tag", "v1.9.9")
+        self.commit_version("1.10.0")
+        self.git("tag", "v2.0.0-rc.1")
+        expected = ["publish=true", "tag=v1.10.0"]
+        self.assertEqual(self.release_plan(before), expected)
+        self.git("tag", "-a", "v1.10.0", "-m", "Stable")
+        self.assertEqual(self.release_plan(before), expected)
+        self.commit("Different commit")
+        self.assertEqual(self.release_plan(before), ["publish=false"])
+
+    def test_plan_blocks_untagged_downgrade_and_rebound_below_release(self):
+        before = self.commit_version("3.2.3")
+        self.assertEqual(self.release_plan(before), ["publish=false"])
+        rollback = self.commit_version("3.1.9")
+        self.assertEqual(self.release_plan(before), ["publish=false"])
+        self.git("tag", "v3.2.3", before)
+        self.commit_version("3.1.10")
+        self.assertEqual(self.release_plan(rollback), ["publish=false"])
+        self.assertEqual(self.release_plan("0" * 40), ["publish=false"])
 
     def test_previous_release_and_retry(self):
         self.commit("Old change")

@@ -26,9 +26,10 @@ nonisolated enum FinderActionTargets {
         return values.joined(separator: "\n")
     }
 
-    static func resolve(trigger: MenuTrigger, selected: [URL], container: URL?) -> [String] {
+    static func resolve(trigger: MenuTrigger, selected: [URL], container: URL?, actionID: String? = nil) -> [String] {
         // Finder can keep an unrelated window selection while targeting the sidebar.
-        if trigger == .contextualContainer || trigger == .contextualSidebar {
+        if trigger == .contextualContainer || trigger == .contextualSidebar
+            || (trigger == .toolbar && selected.isEmpty && actionID == "copy-path") {
             return container.map { [$0.path] } ?? []
         }
         return selected.map(\.path)

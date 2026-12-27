@@ -1,8 +1,31 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Cat
 
 struct PGPServiceTests {
+    @MainActor
+    @Test(arguments: [100, 400])
+    func batchPreviewUsesOnePlanAndRefreshesWhenOptionsChange(count: Int) {
+        let files = (0..<count).map { URL(fileURLWithPath: "/tmp/batch/report-\($0).txt") }
+        var plans = 0
+        func plan(separately: Bool, format: PGPOutputFormat) -> [PGPEncryptionJob] {
+            plans += 1
+            return PGPEncryptionJob.make(files: files, separately: separately, format: format)
+        }
+        let preview = PGPOutputPreview(jobs: plan(separately: true, format: .pgp), signsOnly: false)
+        let host = NSHostingView(rootView: preview)
+        let batchHeight = host.fittingSize.height
+        #expect(batchHeight > 0 && batchHeight < 100)
+        #expect(preview.jobs.map(\.destination.lastPathComponent) == files.map { $0.lastPathComponent + ".pgp" })
+        #expect(plans == 1)
+
+        host.rootView = PGPOutputPreview(jobs: plan(separately: false, format: .asc), signsOnly: false)
+        #expect(host.fittingSize.height < batchHeight)
+        #expect(host.rootView.jobs.map(\.destination.lastPathComponent) == ["report-0.txt.zip.asc"])
+        #expect(plans == 2)
+    }
+
     @Test func outputPlanningPreservesOriginalNamesAndDirectory() throws {
         let files = [URL(fileURLWithPath: "/tmp/pgp-test-a/report.txt"), URL(fileURLWithPath: "/tmp/pgp-test-b/表格.csv")]
         let separate = PGPEncryptionJob.make(files: files + files, separately: true)

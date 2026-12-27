@@ -49,6 +49,7 @@ final class ActionServiceTests {
         var result = true
         var confirmCalls: [[String]] = []
         var callLog: CallLog?
+        var duringConfirmation: (() throws -> Void)?
 
         func confirmArchiveDeletion(urls: [URL], extracting: Bool) -> Bool {
             confirmPermanentDelete(paths: urls.map(\.path))
@@ -57,6 +58,12 @@ final class ActionServiceTests {
         func confirmPermanentDelete(paths: [String]) -> Bool {
             confirmCalls.append(paths)
             callLog?.steps.append("confirmation")
+            do {
+                try duringConfirmation?()
+            } catch {
+                Issue.record("Could not change the selection during confirmation: \(error)")
+                return false
+            }
             return result
         }
     }
@@ -583,6 +590,66 @@ final class ActionServiceTests {
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(confirmation.confirmCalls.count == 1)
         #expect(confirmation.confirmCalls[0] == [file.path])
+    }
+
+    @Test(arguments: [false, true])
+    func changedSelectionDuringConfirmationStopsTheEntireDeletion(addChild: Bool) async throws {
+        let fm = FileManager.default
+        let (dir, unchanged) = try makeTempFile()
+        defer { try? fm.removeItem(at: dir) }
+        let folder = dir.appendingPathComponent("folder", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        let original = folder.appendingPathComponent("report.txt")
+        let old = dir.appendingPathComponent("previous.txt")
+        let new = addChild ? folder.appendingPathComponent("new.txt") : original
+        try Data("old".utf8).write(to: original)
+        let confirmation = MockConfirmation()
+        confirmation.duringConfirmation = {
+            if !addChild { try fm.moveItem(at: original, to: old) }
+            try Data("new".utf8).write(to: new)
+        }
+        var errors: [String] = []
+        let service = ActionService(state: MockState(), permission: PermissionService(), confirmation: confirmation,
+                                    showFileFailureAlert: { errors.append($0) })
+        let paths = [unchanged.path, addChild ? folder.path : original.path]
+        await service.deleteFoldorFile(paths, "ctx-items")
+
+        #expect(confirmation.confirmCalls == [paths])
+        #expect(errors == [FileDeletionSnapshot.Failure.changed.localizedDescription])
+        #expect(try Data(contentsOf: unchanged) == Data("x".utf8))
+        #expect(try Data(contentsOf: addChild ? original : old) == Data("old".utf8))
+        #expect(try Data(contentsOf: new) == Data("new".utf8))
+    }
+
+    @Test func deleteFolderRemovesRecordedLinksAndLeavesTheirExternalTargets() async throws {
+        let fm = FileManager.default
+        let (dir, external) = try makeTempFile()
+        defer { try? fm.removeItem(at: dir) }
+        let folder = dir.appendingPathComponent("folder", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        try fm.createSymbolicLink(at: folder.appendingPathComponent("sym"), withDestinationURL: external)
+        for name in ["first", "second"] {
+            try fm.linkItem(at: external, to: folder.appendingPathComponent(name))
+        }
+        let confirmation = MockConfirmation()
+        let service = ActionService(state: MockState(), permission: PermissionService(), confirmation: confirmation,
+                                    showFileFailureAlert: { Issue.record("Unexpected deletion failure: \($0)") })
+        await service.deleteFoldorFile([folder.path], "ctx-items")
+        #expect(!fm.fileExists(atPath: folder.path))
+        #expect(try Data(contentsOf: external) == Data("x".utf8))
+    }
+
+    @Test func missingItemStopsDeletionBeforeConfirmation() async throws {
+        let (dir, file) = try makeTempFile()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let confirmation = MockConfirmation()
+        var errors: [String] = []
+        let service = ActionService(state: MockState(), permission: PermissionService(), confirmation: confirmation,
+                                    showFileFailureAlert: { errors.append($0) })
+        await service.deleteFoldorFile([file.path, dir.appendingPathComponent("missing").path], "ctx-items")
+        #expect(confirmation.confirmCalls.isEmpty)
+        #expect(errors.count == 1)
+        #expect(try Data(contentsOf: file) == Data("x".utf8))
     }
 
     @Test func deleteProceedsWhenUserConfirms() async throws {

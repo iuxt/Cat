@@ -22,6 +22,7 @@ final class ActionService {
     private let checksums: ChecksumPresenting
     private let archives: ArchivePresenting
     private let pgp: PGPEncryptionPresenting
+    private let showFileFailureAlert: @MainActor (String) -> Void
     private let openCreatedFile: @MainActor (URL, URL) async throws -> Void
 
     init(state: ActionStateProviding, permission: PermissionProviding, confirmation: DeleteConfirmationProviding,
@@ -29,6 +30,7 @@ final class ActionService {
          checksums: ChecksumPresenting = ChecksumWindowPresenter(),
          archives: ArchivePresenting = ArchiveWindowPresenter(),
          pgp: PGPEncryptionPresenting = PGPEncryptionWindowPresenter(),
+         showFileFailureAlert: @escaping @MainActor (String) -> Void = ActionService.presentFileFailureAlert,
          openCreatedFile: @escaping @MainActor (URL, URL) async throws -> Void = { file, application in
              _ = try await NSWorkspace.shared.open([file], withApplicationAt: application,
                                                   configuration: NSWorkspace.OpenConfiguration())
@@ -40,6 +42,7 @@ final class ActionService {
         self.checksums = checksums
         self.archives = archives
         self.pgp = pgp
+        self.showFileFailureAlert = showFileFailureAlert
         self.openCreatedFile = openCreatedFile
     }
 
@@ -165,9 +168,9 @@ final class ActionService {
         for input in inputs {
             guard await authorize(input.directory, decisions: &decisions) else { return }
         }
-        let activity = FileActionActivity()
-        let failures = await FileActionWorker.transfer(inputs, to: folder, move: move)
-        activity.finish()
+        let failures = await FileActionActivity.perform {
+            await FileActionWorker.transfer(inputs, to: folder, move: move)
+        }
         showFileFailures(failures)
     }
 
@@ -320,9 +323,9 @@ final class ActionService {
             if await authorize(target.directory, decisions: &decisions) { authorized.append(target.url) }
         }
         guard !authorized.isEmpty else { return }
-        let activity = FileActionActivity()
-        let failures = await FileActionWorker.setHidden(hidden, urls: authorized, contentsOfDirectories: container)
-        activity.finish()
+        let failures = await FileActionActivity.perform {
+            await FileActionWorker.setHidden(hidden, urls: authorized, contentsOfDirectories: container)
+        }
         showFileFailures(failures)
     }
 
@@ -333,7 +336,7 @@ final class ActionService {
               FinderActionTargets.canDelete(trigger: source, hasSelection: !target.isEmpty) else { return }
 
         let targets = await FileActionWorker.inspect(target, checkProtection: true)
-        var authorized: [String] = []
+        var authorized: [URL] = []
         var decisions: [URL: Bool] = [:]
         for target in targets {
             if target.isProtected {
@@ -346,23 +349,28 @@ final class ActionService {
                 continue
             }
             // Finish authorization before confirmation, and only include granted paths.
-            if await authorize(target.directory, decisions: &decisions) { authorized.append(target.url.path) }
+            if await authorize(target.directory, decisions: &decisions) { authorized.append(target.url) }
         }
 
         guard !authorized.isEmpty else { return }
 
-        // 绕过废纸篓的删除默认必须确认；按住 Option 点击是唯一跳过确认的方式。
-        if !optionKeyPressed {
-            guard confirmation.confirmPermanentDelete(paths: authorized) else {
+        do {
+            // Bind confirmation to the selected entries, including all children
+            // of a directory. A sync or an editor save can replace a path.
+            let snapshot = try await FileActionActivity.perform {
+                try await FileActionWorker.prepareDeletion(authorized)
+            }
+            guard optionKeyPressed || confirmation.confirmPermanentDelete(paths: authorized.map(\.path)) else {
                 logger.info("用户取消了删除确认，共 \(authorized.count) 项未删除")
                 return
             }
+            try await FileActionActivity.perform {
+                try await FileActionWorker.removeUnchanged(snapshot)
+            }
+        } catch {
+            logger.error("Permanent deletion stopped: \(error.localizedDescription)")
+            showFileFailureAlert(error.localizedDescription)
         }
-
-        let activity = FileActionActivity()
-        let failures = await FileActionWorker.remove(authorized)
-        activity.finish()
-        showFileFailures(failures)
     }
 
     // MARK: - NewFileActions
@@ -396,18 +404,17 @@ final class ActionService {
             template = item.template
             openApp = item.openApp
         }
-        let activity = FileActionActivity()
         do {
-            let fileURL = try await FileActionWorker.create(in: dirURL, extension: ext, template: template,
-                                                          baseName: AppLocalization.localized("Untitled"))
-            activity.finish()
+            let fileURL = try await FileActionActivity.perform {
+                try await FileActionWorker.create(in: dirURL, extension: ext, template: template,
+                                                  baseName: AppLocalization.localized("Untitled"))
+            }
             if let openApp {
                 try await openCreatedFile(fileURL, openApp)
             } else {
                 NSWorkspace.shared.activateFileViewerSelecting([fileURL])
             }
         } catch {
-            activity.finish()
             showFileFailures([FileActionWorker.Failure(url: dirURL, message: error.localizedDescription)])
         }
     }
@@ -415,9 +422,13 @@ final class ActionService {
     private func showFileFailures(_ failures: [FileActionWorker.Failure]) {
         guard !failures.isEmpty else { return }
         for failure in failures { logger.error("File operation failed: \(failure.url.path) — \(failure.message)") }
+        showFileFailureAlert(failures.prefix(5).map { "\($0.url.lastPathComponent): \($0.message)" }.joined(separator: "\n"))
+    }
+
+    private static func presentFileFailureAlert(_ message: String) {
         let alert = NSAlert()
         alert.messageText = AppLocalization.localized("Some files could not be processed")
-        alert.informativeText = failures.prefix(5).map { "\($0.url.lastPathComponent): \($0.message)" }.joined(separator: "\n")
+        alert.informativeText = message
         alert.addButton(withTitle: AppLocalization.localized("OK"))
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
