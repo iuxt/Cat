@@ -170,6 +170,12 @@ checksums, signed Sparkle appcast, and generated release notes. The release job
 requires the `SPARKLE_PRIVATE_KEY` Actions secret. Tags that record a different
 commit are preserved.
 
+Run `python3 scripts/deploy.py notes` to preview the release body. To add
+highlights, put them under the matching `## [X.Y.Z]` heading in
+[CHANGELOG.md](CHANGELOG.md). The update window shows up to 100 commit
+titles and a link to the full history. It falls back to the signed appcast
+if GitHub release notes are unavailable.
+
 Run `bash scripts/build.py` to build the same packages locally in
 `.build/release/packages/`.
 

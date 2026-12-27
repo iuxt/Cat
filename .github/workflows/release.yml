@@ -82,7 +82,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Cat ${{ steps.release.outputs.tag }}
           body_path: ${{ steps.assets.outputs.notes }}
-          generate_release_notes: true
+          generate_release_notes: false
           fail_on_unmatched_files: true
           files: ${{ steps.assets.outputs.files }}
         env:

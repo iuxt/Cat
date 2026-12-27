@@ -21,8 +21,10 @@ struct AboutSettingsTabView: View {
                     Text(appLocalized: "A home for the tools that make everyday work on your Mac easier.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button(AppLocalization.localized("Check for Updates"), action: updateManager.checkForUpdates)
-                        .disabled(!updateManager.canCheckForUpdates)
+                    Button(action: updateManager.checkForUpdates) {
+                        Text(appLocalized: updateManager.isLoadingNotes ? "Checking for updates..." : "Check for Updates")
+                    }
+                    .disabled(!updateManager.canCheckForUpdates)
                 }
                 Spacer(minLength: 0)
             }

@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 from build import DEFAULT_BUILD_DIR, ROOT, checksum, current_version, package_names, script
+from release_history import REPOSITORY, release_changelog
 
 
 INSTALL_NOTES = """Apple Silicon (arm64), macOS 27 or later.
@@ -52,11 +53,15 @@ def plan(before):
     print(f"publish=true\ntag={tag}")
 
 
-RELEASES = "https://github.com/iuxt/Cat/releases"
+RELEASES = f"{REPOSITORY}/releases"
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 
 
-def generate_appcast(package, version, tools, private_key):
+def release_body(changelog):
+    return f"{changelog}\n\n## Installation\n\n{INSTALL_NOTES}"
+
+
+def generate_appcast(package, version, tools, private_key, changelog):
     with ZipFile(package) as archive:
         info = plistlib.loads(archive.read("Cat.app/Contents/Info.plist"))
     source = plistlib.loads((ROOT / "Cat/Info.plist").read_bytes())
@@ -74,13 +79,13 @@ def generate_appcast(package, version, tools, private_key):
     with tempfile.TemporaryDirectory(dir=package.parent, prefix=".appcast-") as directory:
         staging = Path(directory)
         shutil.copyfile(package, staging / package.name)
-        (staging / package.with_suffix(".html").name).write_text(
-            f'<a href="{release_url}">Cat v{version} · GitHub Release Notes</a>', encoding="utf-8"
-        )
+        # Embed the notes before signing. No separate Markdown asset is published.
+        markdown = changelog.replace("]]>", "]]&gt;")
+        (staging / package.with_suffix(".md").name).write_text(markdown, encoding="utf-8")
         feed = staging / "appcast.xml"
         subprocess.run([
             tools / "generate_appcast", "--ed-key-file", "-", "--download-url-prefix", prefix,
-            "--link", release_url, "--full-release-notes-url", release_url, staging,
+            "--link", release_url, "--full-release-notes-url", release_url, "--embed-release-notes", staging,
         ], input=private_key, stdout=sys.stderr, check=True)
 
         channel = ET.parse(feed).find("channel")
@@ -89,6 +94,8 @@ def generate_appcast(package, version, tools, private_key):
         if (enclosure is None or len(channel.findall("item")) != 1
                 or channel.findtext(SPARKLE + "bundleIdentifier") != info["CFBundleIdentifier"]
                 or item.findtext(SPARKLE + "version") != version
+                or item.findtext("description") != markdown
+                or item.find("description").get(SPARKLE + "format") != "markdown"
                 or enclosure.get("url") != prefix + package.name
                 or enclosure.get("length") != str(package.stat().st_size)
                 or not enclosure.get(SPARKLE + "edSignature")):
@@ -108,6 +115,7 @@ def assets(build_dir, key_file):
     if not private_key:
         raise ValueError("Provide --ed-key-file or set the SPARKLE_PRIVATE_KEY Actions secret.")
     version = current_version()
+    changelog = release_changelog(ROOT, f"v{version}")
     tools = build_dir / "SourcePackages/artifacts/sparkle/Sparkle/bin"
     files = []
     for name in package_names(version):
@@ -117,9 +125,9 @@ def assets(build_dir, key_file):
             raise ValueError(f"SHA-256 mismatch for {package}.")
         files.extend((package, digest))
         if name.endswith(".app.zip"):
-            files.append(generate_appcast(package, version, tools, private_key))
+            files.append(generate_appcast(package, version, tools, private_key, changelog))
     notes = build_dir / "release-notes.md"
-    notes.write_text(INSTALL_NOTES, encoding="utf-8")
+    notes.write_text(release_body(changelog), encoding="utf-8")
     print(f"notes={notes}\nfiles<<EOF")
     for file in files:
         print(file)
@@ -131,6 +139,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     planner = commands.add_parser("plan", help="Determine whether a push needs a release")
     planner.add_argument("--before", required=True, help="Commit before the push")
+    commands.add_parser("notes", help="Preview the GitHub Release body without building or signing")
     verifier = commands.add_parser("assets", help="Verify packages and emit outputs for GitHub Actions")
     verifier.add_argument("--build-dir", type=Path, default=DEFAULT_BUILD_DIR)
     verifier.add_argument("--ed-key-file", type=Path, help="Sparkle private key file for local signing")
@@ -138,6 +147,8 @@ def main():
     try:
         if args.command == "plan":
             plan(args.before)
+        elif args.command == "notes":
+            print(release_body(release_changelog(ROOT, f"v{current_version()}")), end="")
         else:
             assets(args.build_dir.resolve(), args.ed_key_file)
     except subprocess.CalledProcessError as error:

@@ -32,7 +32,7 @@ Cat-v3.0.1.app.zip
 Cat-v3.0.1.app.zip.sha256
 ```
 
-GitHub 工作流通过 `scripts/deploy.py` 判断是否需要发布、验证这些文件的校验和，并生成发布参数。GitHub 使用工作流的 `contents: write` 权限创建 Release、上传附件并生成更新说明。构建和打包日志在 Actions 中保留 14 天。
+GitHub 工作流通过 `scripts/deploy.py` 判断是否需要发布、验证这些文件的校验和，并生成发布参数和 Release 正文。工作流使用 `contents: write` 权限创建 Release 并上传附件。构建和打包日志在 Actions 中保留 14 天。
 
 打包退出时会清理本次的 Xcode 构建目录和签名中间文件。发布包、校验和及日志保留在输出目录。
 
@@ -55,9 +55,27 @@ bash scripts/build.py --arch universal --build-dir .build/release-universal
 python3 scripts/test-dmg.py
 ```
 
+## 更新日志
+
+在包含完整历史和标签的仓库中运行 `python3 scripts/deploy.py notes` 即可预览 GitHub Release 正文，无需打包或签名。发布时，`assets` 将同一份正文写入构建目录的 `release-notes.md`，由工作流直接上传。
+
+脚本在当前提交可达的 `vX.Y.Z` 正式标签中选择低于待发布版本的最高版本，跳过预发布标签和重试时已存在的本版标签。从该标签之后到 `HEAD`，按提交时间倒序列出最多 100 条原始标题。合并提交和仅变更版本号的标题不计入上限。完整提交记录链接指向两个标签的 GitHub 对比页。首次发布从全部历史生成，链接指向本次标签的提交列表。
+
+如需手写补充，在 [CHANGELOG.md](../CHANGELOG.md) 中按现有格式添加对应版本的二级标题。该节内容会放在自动列表之前，安装说明保留在正文末尾。`[Unreleased]` 和其他版本的说明不会带入本次发布。例如，发布 `3.2.3` 时可写成以下形式。
+
+```markdown
+## [3.2.3]
+
+### Highlights
+
+首次使用新功能时，请在设置中启用它。
+```
+
 ## Sparkle 应用内更新
 
 在「设置 → 关于 → 检查更新」手动启动 Sparkle。应用读取 GitHub 最新正式 Release 的 [appcast.xml](https://github.com/iuxt/Cat/releases/latest/download/appcast.xml)，检查签名和应用标识，再根据 `CFBundleVersion` 判断是否有更新。主应用和扩展的构建版本均跟随 `VERSION`，发布新版时需递增。应用默认不在后台检查或安装。
+
+手动检查时，应用会先通过 GitHub Releases API 读取最新正式版正文，最多等待 3 秒。更新窗口仅使用标签与 Sparkle 检出的版本一致的正文，显示补充说明、更新日志和完整提交记录链接。发布时，脚本也会将不含安装说明的 Markdown 嵌入签名清单。API 限流、超时、正文缺失或版本不一致时，窗口使用清单中的日志。旧版 HTML 清单仍由 Sparkle 按原方式显示。
 
 Release 工作流仅在生成更新清单时读取 GitHub Actions 仓库密钥 `SPARKLE_PRIVATE_KEY`。值为 Sparkle 导出的 Base64 格式 Ed25519 私钥。对应公钥保存在主应用 `Info.plist` 的 `SUPublicEDKey`。私钥应保存在仓库外并妥善备份。Sparkle 签名和 Apple 代码签名相互独立。
 
