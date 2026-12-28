@@ -491,7 +491,8 @@ internal class HeaderView: NSStackView {
         settings.isBordered = false
         settings.action = #selector(self.openSettings)
         settings.target = self
-        settings.toolTip = localizedString("Open module")
+        settings.toolTip = localizedString("Open module settings")
+        settings.setAccessibilityLabel(settings.toolTip)
         settings.focusRingType = .none
 
         self.addArrangedSubview(activity)

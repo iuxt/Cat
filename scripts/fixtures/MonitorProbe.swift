@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Kit
 import GPU
 import Sensors
@@ -63,6 +64,7 @@ struct MonitorProbe {
         for _ in 0..<60 where preview.summary(hours: 0, at: Date())?.reading == nil {
             wait(0.05)
         }
+        precondition(PreviewHistoryControl.ranges == [0, 1, 6, 12, 24])
         for hours in PreviewHistoryControl.ranges {
             guard let summary = preview.summary(hours: hours, at: Date()) else {
                 let unavailable = (module as? Sensors)?.readings.isEmpty == true ||
@@ -87,6 +89,25 @@ struct MonitorProbe {
             fatalError("Missing \(action) in \(panel.title)")
         }
         return button
+    }
+
+    static func checkSettingsButton(_ panel: PopupWindow, kind: ResourceMonitorKind,
+                                    service: ResourceMonitorService, pinned: Bool = false) {
+        var requests: [ResourceMonitorKind?] = []
+        let subscription = NotificationCenter.default.publisher(for: .openSettingsRequested)
+            .sink { _ in requests.append(service.requestedSettings) }
+        defer { subscription.cancel() }
+        precondition(service.requestedSettings == nil && panel.isVisible)
+        let command = button(panel, "openSettings")
+        precondition(command.accessibilityLabel() == localizedString("Open module settings"))
+        command.performClick(nil)
+        wait()
+        precondition(requests == [kind] && service.requestedSettings == kind)
+        precondition(panel.isVisible == pinned)
+        // The probe hasn't presented the Cat settings page yet.
+        precondition(!NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) },
+                     "Unexpected intermediate window for \(kind)")
+        service.requestedSettings = nil
     }
 
     static func checkPopupShortcut(_ view: NSView, in host: NSWindow) {
@@ -259,6 +280,7 @@ struct MonitorProbe {
         host.isReleasedWhenClosed = false
         host.contentView = view
         host.center()
+        NSApp.activate()
         host.makeKeyAndOrderFront(nil)
         defer { host.close() }
         wait()
@@ -314,6 +336,31 @@ struct MonitorProbe {
         wait()
         precondition(moduleControls.window === host)
         precondition(moduleSwitchFrame() == disabledFrame, "Enabling \(kind) moved the module switch")
+
+        // Click the SwiftUI Details toggle next to the module switch, inside this window only.
+        let point = view.convert(NSPoint(x: disabledFrame.minX - 34, y: disabledFrame.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
+                                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            NSApp.sendEvent(event)
+        }
+        wait()
+        let preview = module.previewView as! PreviewWrapper
+        precondition(preview.contentLoaded && preview.window === host && moduleControls.window === host)
+        precondition(moduleSwitchFrame() == disabledFrame && abs(preview.fittingSize.height - preview.bounds.height) < 2)
+        let ranges = preview.descendants.compactMap { $0 as? PreviewHistoryControl }.first!
+        for segment in [1, 4, 0] {
+            ranges.selectedSegment = segment
+            ranges.sendAction(ranges.action, to: ranges.target)
+            wait(0.05)
+        }
+        if kind == .cpu {
+            service.requestSettings(for: kind)
+            wait()
+            service.requestedSettings = nil
+            precondition(!preview.contentLoaded && preview.window == nil && moduleControls.window === host)
+        }
     }
 
     static func checkCPUInteractions(_ panel: PopupWindow) {
@@ -436,26 +483,11 @@ struct MonitorProbe {
             click(kind)
             precondition(panels.isEmpty, "Second click must close \(module.name)")
             click(kind)
-            button(panel, "openSettings").performClick(nil)
-            wait()
-            let window = service.monitorWindow!
-            precondition(panels.isEmpty && window.selected == kind && window.isVisible)
-            precondition(module.preview.contentLoaded && module.preview.window === window)
-            let ranges = module.preview.descendants.compactMap { $0 as? PreviewHistoryControl }.first!
-            for segment in [1, 4, 0] {
-                ranges.selectedSegment = segment
-                ranges.sendAction(ranges.action, to: ranges.target)
-                wait(0.05)
-            }
-            let gear = window.toolbar!.items.compactMap { $0.view as? NSButton }.first!
-            gear.performClick(nil)
-            wait()
-            precondition(service.requestedSettings == kind)
-            service.requestedSettings = nil
-            precondition(!module.preview.contentLoaded && !window.isVisible)
+            checkSettingsButton(panel, kind: kind, service: service)
+            precondition(panels.isEmpty && !module.preview.contentLoaded && module.preview.window == nil)
             checkSettings(kind, service: service)
             precondition(!module.preview.contentLoaded)
-            print("PASS \(module.name) chart, \(panel.frame.size) popup, toggle and settings tabs")
+            print("PASS \(module.name) chart, \(panel.frame.size) popup, toggle, direct Cat settings and tabs")
         }
 
         click(.cpu)
@@ -463,6 +495,7 @@ struct MonitorProbe {
         precondition(panels.map(\.title) == ["RAM"])
         let ram = panels.first!
         ram.windowWillMove(Notification(name: NSWindow.willMoveNotification, object: ram))
+        checkSettingsButton(ram, kind: .memory, service: service, pinned: true)
         click(.disk)
         precondition(panels.count == 2)
         button(ram, "closePopup").performClick(nil)

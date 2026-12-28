@@ -63,12 +63,13 @@ struct SettingsNavigationTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let modules = Dictionary(uniqueKeysWithValues: ResourceMonitorKind.allCases.map { ($0, MonitorSpy()) })
-        let monitors = ResourceMonitorService(defaults: defaults, center: NotificationCenter()) { modules[$0]! }
+        let center = NotificationCenter()
+        let monitors = ResourceMonitorService(defaults: defaults, center: center) { modules[$0]! }
         monitors.start()
         defer { monitors.stop() }
 
-        // A gear request can arrive before the settings scene exists.
-        monitors.requestSettings(for: .cpu)
+        // A popup request can arrive before the settings scene exists.
+        center.post(name: .toggleSettings, object: nil, userInfo: ["module": "CPU"])
         let content = SettingsView(initialTab: .monitorDisk, decryption: PGPDecryptionWindowPresenter())
             .environmentObject(monitors)
             .environmentObject(AppState(menuDefaults: defaults))
@@ -93,7 +94,7 @@ struct SettingsNavigationTests {
         try await checkMounted(.cpu)
         for kind in [ResourceMonitorKind.memory, .disk, .network, .gpu, .sensors, .cpu] {
             monitors.setEnabled(true, for: kind)
-            monitors.requestSettings(for: kind)
+            center.post(name: .toggleSettings, object: nil, userInfo: ["module": kind.rawValue])
             try await checkMounted(kind)
         }
         monitors.setEnabled(false, for: .cpu)
@@ -101,38 +102,6 @@ struct SettingsNavigationTests {
         monitors.setEnabled(true, for: .cpu)
         try await checkMounted(.cpu)
         #expect(modules.values.allSatisfy { !$0.previewVisible })
-    }
-
-    @Test func monitorPreviewGearRequestsTheMatchingSettingsPage() async throws {
-        let suite = "cat-monitor-window-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let center = NotificationCenter()
-        let requests = SettingsWindowRequests(center: center)
-        let monitors = ResourceMonitorService(defaults: defaults, center: center) { _ in MonitorSpy() }
-        monitors.start()
-        defer { monitors.stop() }
-
-        for (index, kind) in ResourceMonitorKind.allCases.enumerated() {
-            monitors.setEnabled(true, for: kind)
-            monitors.openModule(kind)
-            let window = try #require(monitors.monitorWindow)
-            let module = try #require(monitors.module(for: kind))
-            #expect(module.previewView.window === window)
-            monitors.setEnabled(false, for: kind)
-            #expect(module.previewView.window == nil)
-            monitors.setEnabled(true, for: kind)
-            #expect(module.previewView.window === window)
-            window.openSettings()
-            #expect(!window.isVisible)
-            #expect(module.previewView.window == nil)
-            #expect(monitors.requestedSettings == kind)
-            for _ in 0..<50 {
-                if requests.generation == index + 1 { break }
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            #expect(requests.generation == index + 1)
-        }
     }
 
     @Test func settingsTabsAreGroupedByFeatureModule() {

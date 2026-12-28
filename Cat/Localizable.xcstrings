@@ -201,16 +201,6 @@
         "fr": {"stringUnit": {"state": "translated", "value": "Réglages du moniteur"}}
       }
     },
-    "Open in Cat Settings": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {"stringUnit": {"state": "translated", "value": "Open in Cat Settings"}},
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在 Cat 设置中打开"}},
-        "ja": {"stringUnit": {"state": "translated", "value": "Cat の設定で開く"}},
-        "es": {"stringUnit": {"state": "translated", "value": "Abrir en los ajustes de Cat"}},
-        "fr": {"stringUnit": {"state": "translated", "value": "Ouvrir dans les réglages de Cat"}}
-      }
-    },
     "Usage history": {
       "extractionState": "manual",
       "localizations": {

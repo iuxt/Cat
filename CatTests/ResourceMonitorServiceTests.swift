@@ -97,27 +97,30 @@ struct ResourceMonitorServiceTests {
         }
     }
 
-    @Test func popupOpensTheMatchingLiveModuleAndSharesOneWindow() throws {
-        try withService { service, center, _, modules in
+    @Test func popupRequestsCatSettingsDirectlyForEnabledModulesOnly() throws {
+        try withService { service, center, defaults, modules in
+            defaults.set(false, forKey: Key.showMenuBarExtra)
+            var requests: [ResourceMonitorKind?] = []
+            let subscription = center.publisher(for: .openSettingsRequested)
+                .sink { _ in requests.append(service.requestedSettings) }
+            defer { subscription.cancel() }
+
             service.start()
             for kind in ResourceMonitorKind.allCases {
                 service.setEnabled(true, for: kind)
                 center.post(name: .toggleSettings, object: nil, userInfo: ["module": kind.rawValue])
-                let window = try #require(service.monitorWindow)
-                #expect(window.selected == kind)
-                #expect(service.requestedSettings == nil)
-                #expect(modules.filter { $0.value.previewVisible }.map(\.key) == [kind])
+                #expect(service.requestedSettings == kind)
+                #expect(modules.values.allSatisfy { !$0.previewVisible && $0.previewView.window == nil })
+                service.requestedSettings = nil
             }
-            let window = try #require(service.monitorWindow)
             center.post(name: .toggleSettings, object: nil, userInfo: ["module": "unrelated"])
-            #expect(window.selected == .sensors)
             service.setEnabled(false, for: .cpu)
             center.post(name: .toggleSettings, object: nil, userInfo: ["module": "CPU"])
-            #expect(window.selected == .sensors)
+            #expect(service.requestedSettings == nil)
             service.stop()
             center.post(name: .toggleSettings, object: nil, userInfo: ["module": "RAM"])
-            #expect(service.monitorWindow == nil)
-            #expect(!window.isVisible)
+            #expect(service.requestedSettings == nil)
+            #expect(requests == ResourceMonitorKind.allCases)
         }
     }
 

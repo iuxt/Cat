@@ -93,7 +93,6 @@ final class ResourceMonitorService: ObservableObject {
     private var settingsRequests: AnyCancellable?
     @Published private var enabledKinds: Set<ResourceMonitorKind>
     @Published var requestedSettings: ResourceMonitorKind?
-    private(set) var monitorWindow: ResourceMonitorWindow?
 
     @Published var publicIPEnabled: Bool {
         didSet {
@@ -124,10 +123,7 @@ final class ResourceMonitorService: ObservableObject {
             .compactMap { ($0.userInfo?["module"] as? String).flatMap(ResourceMonitorKind.init(rawValue:)) }
             .sink { [weak self] kind in
                 // Stats posts synchronously from the popup's AppKit button action.
-                MainActor.assumeIsolated {
-                    guard let self, self.isEnabled(kind) else { return }
-                    self.openModule(kind)
-                }
+                MainActor.assumeIsolated { self?.requestSettings(for: kind) }
             }
         // macOS normally inserts new items to the left of the previous one.
         for kind in ResourceMonitorKind.allCases.reversed() where isEnabled(kind) { enable(kind) }
@@ -136,8 +132,6 @@ final class ResourceMonitorService: ObservableObject {
     func stop() {
         settingsRequests = nil
         requestedSettings = nil
-        monitorWindow?.close()
-        monitorWindow = nil
         for module in modules.values { module.terminate() }
         modules.removeAll()
     }
@@ -155,7 +149,6 @@ final class ResourceMonitorService: ObservableObject {
             if requestedSettings == kind { requestedSettings = nil }
             modules[kind]?.disable()
         }
-        monitorWindow?.updateEnabledState(for: kind)
     }
 
     private func enable(_ kind: ResourceMonitorKind) {
@@ -180,14 +173,7 @@ final class ResourceMonitorService: ObservableObject {
         isEnabled(kind) ? modules[kind]?.chartPreview : nil
     }
 
-    func openModule(_ kind: ResourceMonitorKind) {
-        guard isEnabled(kind), modules[kind] != nil else { return }
-        let window = monitorWindow ?? ResourceMonitorWindow(monitors: self)
-        monitorWindow = window
-        window.open(kind)
-    }
-
-    // The settings scene can be closed or still mounting when the gear is clicked.
+    // Keep the popup's destination until Cat Settings is ready to select it.
     func requestSettings(for kind: ResourceMonitorKind) {
         guard module(for: kind) != nil else { return }
         requestedSettings = kind

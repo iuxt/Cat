@@ -40,7 +40,6 @@ def main():
             "xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-default-isolation", "MainActor",
             "-F", products, "-Xlinker", "-rpath", "-Xlinker", frameworks,
             "Cat/Features/ResourceMonitor/ResourceMonitorService.swift",
-            "Cat/Features/ResourceMonitor/ResourceMonitorWindow.swift",
             "Shared/AppLocalization.swift", "Cat/Shared/CatPanels.swift",
             "Cat/Settings/SettingsComponents.swift", "Cat/Settings/ResourceMonitorPreview.swift",
             "Cat/Settings/ResourceMonitorSettingsView.swift",

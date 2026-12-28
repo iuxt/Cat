@@ -2,8 +2,7 @@ import AppKit
 import Kit
 import SwiftUI
 
-/// A read-only view of Stats' existing samples. The full preview remains in
-/// its own window, so showing settings never starts the detail readers.
+/// The compact preview uses existing samples without starting the detail readers.
 struct ResourceMonitorPreview: View {
     let kind: ResourceMonitorKind
     let module: any ResourceMonitorModule

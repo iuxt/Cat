@@ -111,6 +111,7 @@ enum MonitorSettingsPane: Int, CaseIterable {
 struct ResourceMonitorSettingsView: View {
     let kind: ResourceMonitorKind
     @Binding var pane: MonitorSettingsPane
+    @State private var showsDetails = false
     @EnvironmentObject private var monitors: ResourceMonitorService
     @Environment(\.isSettingsPageActive) private var isActive
 
@@ -129,12 +130,26 @@ struct ResourceMonitorSettingsView: View {
             ) {
                 SettingsRow {
                     menuBarPreview
-                    SettingsSwitch(kind.menuBarTitle, isOn: isEnabled)
+                    Text(appLocalized: kind.menuBarTitle).accessibilityHidden(true)
+                    Spacer(minLength: 8)
+                    if module != nil {
+                        Toggle(isOn: $showsDetails) {
+                            Label(Kit.localizedString("Details"), systemImage: showsDetails ? "chevron.up" : "chevron.down")
+                        }
+                        .toggleStyle(.button)
+                        .controlSize(.small)
+                    }
+                    Toggle(AppLocalization.localized(kind.menuBarTitle), isOn: isEnabled)
+                        .labelsHidden()
                 }
                 if let module {
-                    ResourceMonitorPreview(kind: kind, module: module)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 18)
+                    if showsDetails {
+                        detailedPreview(module)
+                    } else {
+                        ResourceMonitorPreview(kind: kind, module: module)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 18)
+                    }
                 }
             }
             if let module {
@@ -156,6 +171,32 @@ struct ResourceMonitorSettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func detailedPreview(_ module: any ResourceMonitorModule) -> some View {
+        MonitorNativeControls(controls: module.previewView)
+            .id(ObjectIdentifier(module))
+            .padding(12)
+            .onAppear { module.setPreviewVisible(true) }
+            .onDisappear {
+                module.setPreviewVisible(false)
+                showsDetails = false
+            }
+            // A second ⌘ click on the current module should reveal its settings again.
+            .onReceive(monitors.$requestedSettings) { destination in
+                if destination == kind { showsDetails = false }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
+                guard event.object as? NSWindow === module.previewView.window else { return }
+                module.setPreviewVisible(false)
+                showsDetails = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { event in
+                if event.object as? NSWindow === module.previewView.window { module.setPreviewVisible(false) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { event in
+                if event.object as? NSWindow === module.previewView.window { module.setPreviewVisible(true) }
+            }
     }
 
     private var panePicker: some View {
