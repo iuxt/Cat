@@ -135,6 +135,8 @@ struct SettingsManagementTests {
             let backup = root.appendingPathComponent("monitor.plist")
             let monitors = ResourceMonitorService(defaults: defaults, center: NotificationCenter()) { _ in MonitorSpy() }
             monitors.setEnabled(false, for: .memory)
+            monitors.setEnabled(true, for: .gpu)
+            monitors.setEnabled(true, for: .sensors)
             monitors.publicIPEnabled = true
             monitors.connectivityEnabled = true
             try await manager.export(AppConfigData(), to: backup)
@@ -142,11 +144,15 @@ struct SettingsManagementTests {
             _ = try manager.reset()
             monitors.resetConfiguration {}
             #expect(monitors.isEnabled(.memory))
+            #expect(!monitors.isEnabled(.gpu))
+            #expect(!monitors.isEnabled(.sensors))
             _ = try await manager.restore(from: backup)
             monitors.reloadConfiguration()
             let restored = ResourceMonitorService(defaults: defaults, center: NotificationCenter())
             for service in [monitors, restored] {
                 #expect(!service.isEnabled(.memory))
+                #expect(service.isEnabled(.gpu))
+                #expect(service.isEnabled(.sensors))
                 #expect(!service.publicIPEnabled)
                 #expect(!service.connectivityEnabled)
             }

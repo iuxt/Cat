@@ -44,8 +44,13 @@ struct ResourceMonitorServiceTests {
             defaults.set(false, forKey: Key.showMenuBarExtra)
             service.start()
             service.start()
-            #expect(modules.count == 4)
-            #expect(modules.values.allSatisfy { $0.events == ["enable"] })
+            #expect(modules.count == 6)
+            let enabled = Set(modules.filter { $0.value.events == ["enable"] }.keys)
+            #expect(enabled == [.cpu, .memory, .disk, .network])
+            for kind in [ResourceMonitorKind.gpu, .sensors] {
+                #expect(!service.isEnabled(kind))
+                #expect(modules[kind]?.events == [])
+            }
             let network = try #require(modules[.network])
             #expect(network.requests == [[false, false]])
             service.publicIPEnabled = true
@@ -96,6 +101,7 @@ struct ResourceMonitorServiceTests {
         try withService { service, center, _, modules in
             service.start()
             for kind in ResourceMonitorKind.allCases {
+                service.setEnabled(true, for: kind)
                 center.post(name: .toggleSettings, object: nil, userInfo: ["module": kind.rawValue])
                 let window = try #require(service.monitorWindow)
                 #expect(window.selected == kind)
@@ -104,10 +110,10 @@ struct ResourceMonitorServiceTests {
             }
             let window = try #require(service.monitorWindow)
             center.post(name: .toggleSettings, object: nil, userInfo: ["module": "unrelated"])
-            #expect(window.selected == .disk)
+            #expect(window.selected == .sensors)
             service.setEnabled(false, for: .cpu)
             center.post(name: .toggleSettings, object: nil, userInfo: ["module": "CPU"])
-            #expect(window.selected == .disk)
+            #expect(window.selected == .sensors)
             service.stop()
             center.post(name: .toggleSettings, object: nil, userInfo: ["module": "RAM"])
             #expect(service.monitorWindow == nil)
@@ -145,7 +151,7 @@ struct ResourceMonitorServiceTests {
         }
     }
 
-    @Test func appEmbedsTheFourChartConfigurationsAndLocalizedResources() throws {
+    @Test func appEmbedsAllChartConfigurationsAndLocalizedResources() throws {
         let frameworks = try #require(Bundle.main.privateFrameworksURL)
         for kind in ResourceMonitorKind.allCases {
             let product = kind == .network ? "Net" : kind.rawValue
@@ -156,11 +162,17 @@ struct ResourceMonitorServiceTests {
             let widgets = try #require(config["Widgets"] as? NSDictionary)
             let key = switch kind {
             case .cpu: "line_chart"
-            case .memory: "mini"
+            case .memory, .gpu, .sensors: "mini"
             case .network: "speed"
             case .disk: "network_chart"
             }
             #expect(widgets[key] != nil)
+            if kind == .gpu || kind == .sensors {
+                let types: Set<String> = kind == .gpu
+                    ? ["mini", "line_chart", "label", "bar_chart", "icon", "tachometer", "text"]
+                    : ["mini", "sensors", "label", "bar_chart", "icon"]
+                #expect(Set(widgets.allKeys.compactMap { $0 as? String }) == types)
+            }
         }
         let kit = try #require(Bundle(url: frameworks.appendingPathComponent("Kit.framework")))
         for language in ["en", "es", "fr", "ja", "zh-Hans"] {

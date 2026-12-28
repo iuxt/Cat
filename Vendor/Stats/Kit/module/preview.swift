@@ -141,6 +141,7 @@ public struct PreviewSummary {
     public enum Reading {
         case usage(Double, [Portion])
         case traffic(upload: Rate, download: Rate)
+        case sensors([(label: String, value: String)])
     }
 
     public let reading: Reading?

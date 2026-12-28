@@ -33,7 +33,8 @@ struct SettingsNavigationTests {
 
     @Test func resourceMonitorSearchFindsMenuLabelsAndLocalizedControls() {
         let monitors = SettingsModule.resourceMonitor.tabs
-        for (label, tab) in [("CPU", Tabs.monitorCPU), ("ram", .monitorMemory), (" SSD ", .monitorDisk), ("net", .monitorNetwork)] {
+        for (label, tab) in [("CPU", Tabs.monitorCPU), ("ram", .monitorMemory), (" SSD ", .monitorDisk), ("net", .monitorNetwork),
+                              ("GPU", .monitorGPU), ("Sensors", .monitorSensors)] {
             #expect(monitors.filter { $0.matches(label) } == [tab])
             #expect(tab.matches(AppLocalization.localized(tab.titleKey)))
             #expect(tab.monitorKind?.settingsTab == tab)
@@ -46,6 +47,11 @@ struct SettingsNavigationTests {
             #expect(kind.settingsPane(matching: Kit.localizedString("Keyboard shortcut")) == .popup)
             #expect(kind.settingsPane(matching: AppLocalization.localized("Widgets")) == .widgets)
         }
+        #expect(ResourceMonitorKind.gpu.settingsPane(matching: Kit.localizedString("GPU to show")) == .module)
+        #expect(ResourceMonitorKind.gpu.settingsPane(matching: "Tachometer") == .widgets)
+        #expect(ResourceMonitorKind.sensors.settingsPane(matching: Kit.localizedString("HID sensors")) == .module)
+        #expect(ResourceMonitorKind.sensors.settingsPane(matching: Kit.localizedString("Temperature units")) == .module)
+        #expect(ResourceMonitorKind.sensors.settingsPane(matching: "Stack widget") == .widgets)
         #expect(ResourceMonitorKind.cpu.settingsPane(matching: "Line chart widget") == .widgets)
         #expect(ResourceMonitorKind.memory.settingsPane(matching: Kit.localizedString("Show RAM label")) == .widgets)
         #expect(ResourceMonitorKind.disk.settingsPane(matching: "SMART") == .module)
@@ -85,7 +91,8 @@ struct SettingsNavigationTests {
             Issue.record("Unexpected native settings controls for \(String(describing: kind))")
         }
         try await checkMounted(.cpu)
-        for kind in [ResourceMonitorKind.memory, .disk, .network, .cpu] {
+        for kind in [ResourceMonitorKind.memory, .disk, .network, .gpu, .sensors, .cpu] {
+            monitors.setEnabled(true, for: kind)
             monitors.requestSettings(for: kind)
             try await checkMounted(kind)
         }
@@ -107,6 +114,7 @@ struct SettingsNavigationTests {
         defer { monitors.stop() }
 
         for (index, kind) in ResourceMonitorKind.allCases.enumerated() {
+            monitors.setEnabled(true, for: kind)
             monitors.openModule(kind)
             let window = try #require(monitors.monitorWindow)
             let module = try #require(monitors.module(for: kind))
@@ -133,7 +141,7 @@ struct SettingsNavigationTests {
         #expect(groupedTabs.count == Tabs.allCases.count)
         #expect(Set(groupedTabs) == Set(Tabs.allCases))
         #expect(SettingsModule.rightClickTools.tabs == [.actions, .apps, .newFile, .cdirs])
-        #expect(SettingsModule.resourceMonitor.tabs == [.monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork])
+        #expect(SettingsModule.resourceMonitor.tabs == [.monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors])
         #expect(SettingsModule.general.tabs == [.general, .management, .about])
         #expect(SettingsModule.archives.tabs == [.archives, .archiveMenu, .archiveAssociations])
         #expect(SettingsModule.openPGP.tabs == [.pgpPreferences, .pgpKeys, .pgpAssociations])

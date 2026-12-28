@@ -6,6 +6,8 @@ extension ResourceMonitorKind {
     var menuBarTitle: String {
         switch self {
         case .cpu: "Show CPU in menu bar"
+        case .gpu: "Show GPU in menu bar"
+        case .sensors: "Show sensors in menu bar"
         case .memory: "Show memory in menu bar"
         case .disk: "Show disk in menu bar"
         case .network: "Show network in menu bar"
@@ -16,7 +18,7 @@ extension ResourceMonitorKind {
     @MainActor func settingsPane(matching search: String) -> MonitorSettingsPane? {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return nil }
-        let abbreviations: [String: Self] = ["CPU": .cpu, "RAM": .memory, "SSD": .disk, "NET": .network]
+        let abbreviations: [String: Self] = ["CPU": .cpu, "GPU": .gpu, "RAM": .memory, "SSD": .disk, "NET": .network]
         if let kind = abbreviations[query.uppercased()] {
             return self == kind ? .module : nil
         }
@@ -37,12 +39,19 @@ extension ResourceMonitorKind {
         case .module:
             var keys = ["Top processes", "Processes to show"]
             switch self {
+            case .gpu:
+                keys += ["Data collection", "GPU to show", "Show GPU type", "GPU utilization", "ANE utilization",
+                         "FPS", "Update interval", "Process update interval"]
+            case .sensors:
+                return ["Data collection", "Update interval", "Sensor to show", "Temperature units", "HID sensors",
+                        "Show unknown sensors", "Fan value", "Fans", "Power", "Voltage", "Current", "Energy", "RPM",
+                        "Celsius", "Fahrenheit", "Average CPU", "Average GPU", "System Total", "GPU Power", "CPU Power"]
             case .cpu, .memory:
                 keys += ["Data collection", "Process update interval"]
                 keys += self == .cpu ? ["CPU usage update interval"]
                     : ["RAM", "Memory usage update interval", "Combine processes from the same app"]
             case .disk:
-                keys += ["SSD", "Disk monitoring", "Disk to monitor", "Show removable disks", "Read/write update interval",
+                keys += ["SSD", "Disk monitoring", "Disk to monitor", "Show removable disks", "Capacity update interval",
                          "Disk health", "Read SMART data", "Update interval", "ATA SMART"]
             case .network:
                 keys += ["Network Access", "Look up public IP address", "Check Internet connectivity",
@@ -55,6 +64,12 @@ extension ResourceMonitorKind {
             let chart = ["Show vertical label", "Show background", "Show border", "Gradient fill",
                          "Chart range", "Sample count", "Scaling"]
             switch self {
+            case .gpu, .sensors:
+                let common = ["Mini widget", "Bar chart widget", "Display mode", "Label", "Value color", "Icon",
+                              "Alignment", "Monospaced font", "Static width"]
+                return common + (self == .gpu
+                    ? chart + ["Line chart widget", "Tachometer widget", "Text widget value"]
+                    : ["Stack widget", "Animate icon"])
             case .cpu: return chart + ["Line chart widget", "Line color", "Show CPU usage", "Colorize value"]
             case .memory: return ["Memory percentage", "Show RAM label", "Value color", "Alignment"]
             case .disk: return chart + ["Read/write chart", "Swap reads and writes", "Read color", "Write color"]
@@ -67,6 +82,8 @@ extension ResourceMonitorKind {
             var keys = ["Open popup", "Keyboard shortcut", "Chart history settings", "Chart history", "Colors"]
             if self != .disk { keys += ["Main chart scaling", "Scale value"] }
             switch self {
+            case .gpu: return ["Open popup", "Keyboard shortcut"]
+            case .sensors: return ["Open popup", "Keyboard shortcut", "Fan value"]
             case .cpu:
                 keys += ["Chart color", "System color", "User color", "Idle color", "Core colors",
                          "Efficiency cores color", "Performance cores color", "Super cores color"]
@@ -159,7 +176,11 @@ struct ResourceMonitorSettingsView: View {
             if monitors.module(for: kind) != nil {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     if let image = monitors.chartPreview(for: kind) {
-                        Image(nsImage: image).interpolation(.high)
+                        Image(nsImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFit()
+                            .frame(width: min(160, image.size.width), height: image.size.height)
                     } else {
                         Image(systemName: kind.symbol).foregroundStyle(.secondary)
                     }

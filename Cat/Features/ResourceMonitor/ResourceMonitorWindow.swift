@@ -75,7 +75,7 @@ final class ResourceMonitorWindow: NSWindow, NSToolbarDelegate, NSWindowDelegate
             stack.trailingAnchor.constraint(equalTo: sidebar.trailingAnchor, constant: -8),
             stack.topAnchor.constraint(equalTo: sidebar.safeAreaLayoutGuide.topAnchor, constant: 10)
         ])
-        for kind in [ResourceMonitorKind.cpu, .memory, .disk, .network] {
+        for kind in ResourceMonitorKind.sidebarOrder {
             let icon = NSImage(systemSymbolName: kind.symbol, accessibilityDescription: nil) ?? NSImage()
             let button = NSButton(title: localizedString(kind.rawValue), image: icon, target: self, action: #selector(selectModule))
             button.imagePosition = .imageLeading

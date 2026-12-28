@@ -136,6 +136,17 @@ internal let SpeedWidgetMode: [KeyValue_t] = [
     KeyValue_t(key: "twoRows", value: "Two rows")
 ]
 
+internal enum StackMode: String {
+    case auto = "automatic"
+    case oneRow
+    case twoRows
+}
+
+internal let SensorsWidgetMode: [KeyValue_t] = [
+    KeyValue_t(key: StackMode.auto.rawValue, value: "Automatic"),
+    KeyValue_t(key: "separator", value: "separator")
+] + SpeedWidgetMode
+
 internal let SpeedPictogram: [KeyValue_t] = [
     KeyValue_t(key: "none", value: "None"),
     KeyValue_t(key: "separator", value: "separator"),

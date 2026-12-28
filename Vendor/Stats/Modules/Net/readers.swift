@@ -99,6 +99,72 @@ extension CWChannel {
     }
 }
 
+struct NetworkBandwidthSample {
+    struct ProcessID: Hashable {
+        let pid: Int32
+        let name: String
+    }
+
+    enum Counters {
+        case interface(Bandwidth)
+        case processes([ProcessID: Bandwidth])
+    }
+
+    let counters: Counters
+    let uptime: TimeInterval
+
+    static func processCounters(_ output: String) -> [ProcessID: Bandwidth]? {
+        var values: [ProcessID: Bandwidth] = [:]
+        output.enumerateLines { line, _ in
+            // nettop -P emits name.pid,bytes_in,bytes_out, with a header.
+            // Parse from the right because process names may contain dots or commas.
+            let row = line.last == "," ? line.dropLast() : line[...]
+            guard let last = row.lastIndex(of: ","), let upload = Int64(row[row.index(after: last)...]), upload >= 0,
+                  let second = row[..<last].lastIndex(of: ","),
+                  let download = Int64(row[row.index(after: second)..<last]), download >= 0,
+                  let dot = row[..<second].lastIndex(of: "."),
+                  let pid = Int32(row[row.index(after: dot)..<second]), pid >= 0 else { return }
+            let process = ProcessID(pid: pid, name: String(row[..<dot]))
+            values[process] = Bandwidth(upload: upload, download: download)
+        }
+        return values.isEmpty ? nil : values
+    }
+
+    // Totals count transferred bytes. Only the displayed rates are normalized
+    // by elapsed time and adjusted for VPN accounting.
+    func changes(since previous: Self?, interval: TimeInterval, adjustForVPN: Bool) -> (bytes: Bandwidth, rate: Bandwidth) {
+        guard let previous else { return (Bandwidth(), Bandwidth()) }
+        let elapsed = uptime - previous.uptime
+        let maxDelta = 12_500_000_000 * interval // Reject counter jumps over 100 Gbps.
+        func delta(_ current: Int64, _ old: Int64) -> Int64 {
+            guard old >= 0, current >= old, Double(current - old) <= maxDelta else { return 0 }
+            return current - old
+        }
+        var bytes = Bandwidth()
+        func add(_ current: Bandwidth, _ old: Bandwidth) {
+            bytes.upload += delta(current.upload, old.upload)
+            bytes.download += delta(current.download, old.download)
+        }
+        switch (counters, previous.counters) {
+        case let (.interface(current), .interface(old)):
+            add(current, old)
+        case let (.processes(current), .processes(old)):
+            // Differencing the sum of all live counters loses unrelated
+            // traffic when a process exits and spikes when one first appears.
+            for (process, counters) in current {
+                if let prior = old[process] { add(counters, prior) }
+            }
+        default: return (Bandwidth(), Bandwidth())
+        }
+        guard elapsed > 0, elapsed <= 3 * interval else { return (bytes, Bandwidth()) }
+        func rate(_ bytes: Int64) -> Int64 {
+            let value = Double(bytes) / elapsed / (adjustForVPN ? 2 : 1)
+            return value >= Double(Int64.max) ? Int64.max : Int64(value)
+        }
+        return (bytes, Bandwidth(upload: rate(bytes.upload), download: rate(bytes.download)))
+    }
+}
+
 internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationManagerDelegate {
     private let reachability = Reachability()
     private let variablesQueue = DispatchQueue(label: "eu.exelban.NetworkUsageReader")
@@ -128,7 +194,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     private let readLock = NSLock()
     private var lastInterfaceID: String = ""
     private var lastReader: String?
-    private var previousCounters: Bandwidth?
+    private var previousCounters: NetworkBandwidthSample?
 
     private func isVirtualInterface(_ name: String) -> Bool {
         return self.virtualInterfacePrefixes.contains(where: { name.hasPrefix($0) })
@@ -308,34 +374,24 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
 
         self.requestDetails(force: interfaceChanged)
 
-        let current: Bandwidth?
+        let current: NetworkBandwidthSample.Counters?
         if reader == "interface" {
-            current = self.readInterfaceBandwidth()
+            current = self.readInterfaceBandwidth().map { .interface($0) }
         } else {
             self.readInterfaceStatus()
-            current = self.readProcessBandwidth()
+            current = nettop().flatMap(NetworkBandwidthSample.processCounters).map { .processes($0) }
         }
 
-        // drop one-shot counter jumps (e.g. on reconnect) without relying on the reported link rate
+        let sample = current.map { NetworkBandwidthSample(counters: $0, uptime: ProcessInfo.processInfo.systemUptime) }
         let interval = self.interval ?? 1
-        let maxDelta = Int64(12_500_000_000 * interval) // 100 Gbps
         let adjustForVPN = self.vpnConnection && self.VPNMode
         let usage = self.variablesQueue.sync {
-            var delta = Bandwidth()
-            if !sourceChanged, let previous = self.previousCounters, let current {
-                delta.upload = max(0, current.upload - previous.upload)
-                delta.download = max(0, current.download - previous.download)
-                if delta.upload > maxDelta { delta.upload = 0 }
-                if delta.download > maxDelta { delta.download = 0 }
-            }
-            self.previousCounters = current
-            self._usage.total.upload += delta.upload
-            self._usage.total.download += delta.download
-            if adjustForVPN {
-                delta.upload /= 2
-                delta.download /= 2
-            }
-            self._usage.bandwidth = delta
+            let changes = sample?.changes(since: sourceChanged ? nil : self.previousCounters,
+                                          interval: interval, adjustForVPN: adjustForVPN)
+            self.previousCounters = sample
+            self._usage.total.upload += changes?.bytes.upload ?? 0
+            self._usage.total.download += changes?.bytes.download ?? 0
+            self._usage.bandwidth = changes?.rate ?? Bandwidth()
             if Date().timeIntervalSince(self.lastTotalsSave) >= 60 { self.saveTotals() }
             return self._usage
         }
@@ -432,31 +488,6 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         }
 
         return nil
-    }
-
-    private func readProcessBandwidth() -> Bandwidth? {
-        guard let output = nettop() else { return nil }
-
-        var totalUpload: Int64 = 0
-        var totalDownload: Int64 = 0
-        var foundCounters = false
-        var firstLine = false
-        output.enumerateLines { (line, _) in
-            if !firstLine {
-                firstLine = true
-                return
-            }
-
-            let parsedLine = line.split(separator: ",")
-            guard parsedLine.count >= 3,
-                  let download = Int64(parsedLine[1]),
-                  let upload = Int64(parsedLine[2]) else { return }
-            foundCounters = true
-            totalDownload += download
-            totalUpload += upload
-        }
-
-        return foundCounters ? Bandwidth(upload: totalUpload, download: totalDownload) : nil
     }
 
     // Serialize periodic reads, Wi-Fi notifications and path changes on the
@@ -891,43 +922,18 @@ public class ProcessReader: Reader<[Network_Process]> {
             return
         }
 
-        guard let output = nettop() else {
+        guard let counters = nettop().flatMap(NetworkBandwidthSample.processCounters) else {
             self.previous = nil
+            self.callback([])
             return
         }
 
         let uptime = ProcessInfo.processInfo.systemUptime
         let date = Date()
-        var list: [Network_Process] = []
-        var firstLine = false
-        output.enumerateLines { (line, _) in
-            if !firstLine {
-                firstLine = true
-                return
-            }
-
-            let parsedLine = line.split(separator: ",")
-            guard parsedLine.count >= 3,
-                  let download = Int(parsedLine[1]), download >= 0,
-                  let upload = Int(parsedLine[2]), upload >= 0 else { return }
-
-            var process = Network_Process(time: date, download: download, upload: upload)
-
-            let nameArray = parsedLine[0].split(separator: ".")
-            if let pid = nameArray.last {
-                process.pid = Int(pid) ?? 0
-            }
-            if let app = NSRunningApplication(processIdentifier: pid_t(process.pid) ) {
-                process.name = app.localizedName ?? nameArray.dropLast().joined(separator: ".")
-            } else {
-                process.name = nameArray.dropLast().joined(separator: ".")
-            }
-
-            if process.name.isEmpty {
-                process.name = "\(process.pid)"
-            }
-
-            list.append(process)
+        var list = counters.map { key, bytes in
+            let name = NSRunningApplication(processIdentifier: key.pid)?.localizedName ?? key.name
+            return Network_Process(pid: Int(key.pid), name: name.isEmpty ? String(key.pid) : name, time: date,
+                                   download: Int(bytes.download), upload: Int(bytes.upload))
         }
 
         let interval = self.interval ?? Double(self.defaultInterval)

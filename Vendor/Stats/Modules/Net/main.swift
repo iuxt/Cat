@@ -192,17 +192,11 @@ public class Network: Module {
             guard let self else { return }
             self.popupView.numberOfProcessesUpdated()
             self.previewView.numberOfProcessesUpdated()
-            guard self.processReader?.active == true else { return }
-            DispatchQueue.global(qos: .background).async { [weak self] in
-                self?.processReader?.read()
-            }
+            self.processReader?.refresh()
         }
 
         self.settingsView.callback = { [weak self] in
-            DispatchQueue.global(qos: .background).async { [weak self] in
-                guard let reader = self?.usageReader, reader.active else { return }
-                reader.read()
-            }
+            self?.usageReader?.refresh()
         }
         self.settingsView.usageResetCallback = { [weak self] in
             self?.setUsageReset()

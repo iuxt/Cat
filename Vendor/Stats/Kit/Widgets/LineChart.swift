@@ -22,14 +22,15 @@ public class LineChart: WidgetWrapper {
     private var historyCount: Int = 60
     private var scaleState: Scale = .none
 
-    private var chart: LineChartView = LineChartView(frame: NSRect(
+    private let history = LineChartData(capacity: 60)
+    private lazy var chart = LineChartView(frame: NSRect(
         x: 0,
         y: 0,
         width: 32,
         height: Constants.Widget.chartHeight
-    ), num: 60, animation: false)
+    ), animation: false, history: self.history)
     private var colors: [SColor] = SColor.allCases.filter({ $0 != SColor.cluster })
-    private var _value: Double = 0
+    private var _value: Double?
     private var _pressureLevel: RAMPressure = .normal
 
     private var historyNumbers: [KeyValue_p] = [
@@ -127,11 +128,11 @@ public class LineChart: WidgetWrapper {
 
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
-        var value: Double = 0
-        var pressureLevel: RAMPressure = .normal
-        self.queue.sync {
-            value = self._value
-            pressureLevel = self._pressureLevel
+        let (reading, pressureLevel) = self.queue.sync { (self._value, self._pressureLevel) }
+        guard let value = reading else {
+            let dash = NSAttributedString(string: "—", attributes: [.foregroundColor: NSColor.textColor])
+            dash.draw(at: NSPoint(x: self.bounds.midX - dash.size().width / 2, y: self.bounds.midY - dash.size().height / 2))
+            return
         }
 
         var width = self.width + (Constants.Widget.margin.x*2)
@@ -185,7 +186,7 @@ public class LineChart: WidgetWrapper {
             ]
 
             let rect = CGRect(x: x+2, y: boxSize.height-7, width: boxSize.width - 2, height: 7)
-            let str = NSAttributedString.init(string: "\(Int((value.rounded(toPlaces: 2)) * 100))%", attributes: stringAttributes)
+            let str = NSAttributedString.init(string: "\(Int((value * 100).rounded()))%", attributes: stringAttributes)
             str.draw(with: rect)
 
             boxSize.height = offset == 0.5 ? 10 : 9
@@ -231,11 +232,15 @@ public class LineChart: WidgetWrapper {
         self.setWidth(width)
     }
 
-    public func setValue(_ newValue: Double) {
-        self.queue.sync {
-            self._value = newValue
+    public func setValue(_ newValue: Double?) {
+        let value = newValue.flatMap { $0.isFinite ? min(1, max(0, $0)) : nil }
+        self.queue.sync { self._value = value }
+        if let value {
+            self.chart.addValue(value)
+        } else {
+            // A different GPU can become active between successive samples.
+            self.history.clear()
         }
-        self.chart.addValue(newValue)
         DispatchQueue.main.async(execute: {
             self.needsDisplay = true
         })
@@ -276,7 +281,7 @@ public class LineChart: WidgetWrapper {
                 action: #selector(self.toggleLabel),
                 state: self.labelState
             )),
-            PreferencesRow(localizedString("Show CPU usage"), component: self.switchView(
+            PreferencesRow(localizedString(self.title == "GPU" ? "GPU utilization" : "Show CPU usage"), component: self.switchView(
                 action: #selector(self.toggleValue),
                 state: self.valueState
             )),

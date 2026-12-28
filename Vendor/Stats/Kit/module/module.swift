@@ -11,20 +11,24 @@ import Cocoa
 
 public struct module_c {
     public let name: String
+    let icon: NSImage?
     let widget: widget_t
-    let widgetConfig: NSDictionary
+    let widgetConfigs: [String: NSDictionary]
 
     init(module: ModuleType, bundle: Bundle) {
         self.name = module.stringValue
         switch module {
         case .CPU: self.widget = .lineChart
-        case .RAM: self.widget = .mini
+        case .RAM, .GPU, .sensors: self.widget = .mini
         case .disk: self.widget = .networkChart
         case .network: self.widget = .speed
         }
         let config = bundle.url(forResource: "config", withExtension: "plist").flatMap { NSDictionary(contentsOf: $0) }
-        let widgets = config?["Widgets"] as? NSDictionary
-        self.widgetConfig = widgets?[self.widget.rawValue] as? NSDictionary ?? [:]
+        self.icon = ["Symbol", "AlternativeSymbol"].compactMap { key -> NSImage? in
+            guard let symbol = config?[key] as? String else { return nil }
+            return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }.first
+        self.widgetConfigs = config?["Widgets"] as? [String: NSDictionary] ?? [:]
     }
 }
 
@@ -64,7 +68,7 @@ open class Module {
     public func ensureSettingsWindow() -> Window? {
         guard self.available else { return nil }
         if let window = self.window { return window }
-        let window = Window(widgets: self.menuBar.widgets, moduleSettings: self.settingsView, popupSettings: self.popupView)
+        let window = Window(menuBar: self.menuBar, moduleSettings: self.settingsView, popupSettings: self.popupView)
         self.window = window
         return window
     }
@@ -149,12 +153,14 @@ open class Module {
         guard let popup = self.popup, let contentView = popup.contentView else { return }
 
         if !popup.isVisible {
+            let buttonPoint = NSPoint(x: buttonOrigin.x + buttonCenter, y: buttonOrigin.y)
+            let screen = NSScreen.screens.first(where: { $0.frame.contains(buttonPoint) }) ?? NSScreen.main
+            popup.prepare(on: screen)
             contentView.invalidateIntrinsicContentSize()
             let size = contentView.intrinsicContentSize
-            let buttonPoint = NSPoint(x: buttonOrigin.x + buttonCenter, y: buttonOrigin.y)
             var x = buttonPoint.x - size.width / 2
             let y = buttonOrigin.y - size.height - 3
-            if let screen = NSScreen.screens.first(where: { $0.frame.contains(buttonPoint) }) ?? NSScreen.main {
+            if let screen {
                 if x + size.width > screen.frame.maxX { x = screen.frame.maxX - size.width - 3 }
                 if x < screen.frame.minX { x = screen.frame.minX + 3 }
             }

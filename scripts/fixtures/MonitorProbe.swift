@@ -1,5 +1,7 @@
 import AppKit
 import Kit
+import GPU
+import Sensors
 import SwiftUI
 
 // Stand-ins for the Cat host. The monitor service and framework code are real.
@@ -45,11 +47,12 @@ struct MonitorProbe {
         NSApp.windows.compactMap { $0 as? PopupWindow }.filter(\.isVisible)
     }
 
-    static func checkChart(_ module: Kit.Module, width: CGFloat) {
+    static func checkChart(_ module: Kit.Module, width: CGFloat?) {
         let widget = module.menuBar.activeWidgets.first!
         let button = widget.menuBarItem!.button!
         let frame = widget.item.frame
-        precondition(frame.width == width && frame.height == NSStatusBar.system.thickness - 4)
+        if let width { precondition(frame.width == width) }
+        precondition(frame.width > 0 && frame.height == NSStatusBar.system.thickness - 4)
         precondition(button.bounds.contains(frame), "\(module.name) clipped: \(frame) inside \(button.bounds)")
         precondition(frame.midY == button.bounds.midY)
     }
@@ -57,8 +60,16 @@ struct MonitorProbe {
     static func checkSettingsPreview(_ module: Kit.Module, kind: ResourceMonitorKind) {
         let preview = module.preview
         precondition(!preview.contentLoaded && preview.window == nil)
+        for _ in 0..<60 where preview.summary(hours: 0, at: Date())?.reading == nil {
+            wait(0.05)
+        }
         for hours in PreviewHistoryControl.ranges {
-            let summary = preview.summary(hours: hours, at: Date())!
+            guard let summary = preview.summary(hours: hours, at: Date()) else {
+                let unavailable = (module as? Sensors)?.readings.isEmpty == true ||
+                    (module is GPU && (module as? GPU)?.selectedGPU == nil)
+                precondition(unavailable, "Unexpectedly unavailable \(kind)")
+                continue
+            }
             precondition(summary.reading != nil, "Missing \(kind) reading")
             let series = [summary.primary, summary.secondary].compactMap { $0 }
             precondition(series.count == (kind == .network || kind == .disk ? 2 : 1))
@@ -143,6 +154,103 @@ struct MonitorProbe {
         precondition(controls.bounds.height == expanded)
     }
 
+    static func checkWidgetSelection(_ controls: NSView, module: Kit.Module) {
+        let picker = controls.descendants.compactMap { $0 as? NSPopUpButton }.first {
+            $0.action.map(NSStringFromSelector) == "changeWidget:"
+        }!
+        let original = module.menuBar.activeWidgets.first!
+        let statusItem = original.menuBarItem!
+        precondition(picker.numberOfItems == module.menuBar.widgets.count)
+        for widget in module.menuBar.widgets.dropFirst() + [original] {
+            let key = widget.type.rawValue
+            picker.selectItem(at: picker.indexOfItem(withRepresentedObject: key))
+            picker.sendAction(picker.action, to: picker.target)
+            wait(0.15)
+            controls.window?.layoutIfNeeded()
+            precondition(module.menuBar.activeWidgets.count == 1 && widget.menuBarItem === statusItem)
+            precondition(Kit.Store.shared.string(key: "\(module.name)_widget", defaultValue: "") == key)
+            precondition(abs(controls.fittingSize.height - controls.bounds.height) < 2, "Clipped widget settings for \(key)")
+            checkChart(module, width: nil)
+        }
+    }
+
+    static func checkReadings(_ module: Kit.Module) {
+        if let gpu = module as? GPU, let device = gpu.selectedGPU {
+            precondition(!device.model.isEmpty && (0...1).contains(device.utilization))
+            precondition([device.renderUtilization, device.tilerUtilization, device.aneUtilization].compactMap { $0 }
+                .allSatisfy { (0...1).contains($0) })
+            let summary = gpu.preview.summary(hours: 0, at: Date())!
+            precondition(summary.primary.points.compactMap { $0 }.last?.value == device.utilization)
+            print("PASS \(device.model) utilization \(device.utilization), memory in bytes \(String(describing: device.memory)), FPS \(String(describing: device.fps))")
+        }
+        if let sensors = module as? Sensors {
+            let readings = sensors.readings
+            precondition(Set(readings.map(\.key)).count == readings.count)
+            precondition(readings.allSatisfy { $0.value.isFinite && !$0.formattedPopupValue.isEmpty })
+            for sensor in readings where sensor.type == .temperature {
+                precondition(sensor.value > 0 && sensor.value <= 120)
+            }
+            for sensor in readings where sensor.type == .fan {
+                precondition(sensor.value >= 0)
+            }
+            for name in ["CPU", "GPU"] {
+                if let mean = readings.first(where: { $0.key == "Average " + name }),
+                   let peak = readings.first(where: { $0.key == "Hottest " + name }) {
+                    precondition(mean.value <= peak.value + 0.0001)
+                }
+            }
+            print("PASS \(readings.count) sensors", readings.filter {
+                ["PSTR", "Average CPU", "Average GPU", "F0Ac", "F1Ac"].contains($0.key)
+            }.map { "\($0.key) \($0.formattedPopupValue)" })
+        }
+    }
+
+    static func checkDeviceOptions(_ controls: NSView, module: any ResourceMonitorModule) {
+        func picker(_ action: String) -> NSPopUpButton {
+            controls.descendants.compactMap { $0 as? NSPopUpButton }.first {
+                $0.action.map(NSStringFromSelector) == action
+            }!
+        }
+        func select(_ action: String, _ key: String, storedAs setting: String) {
+            let button = picker(action)
+            let index = button.indexOfItem(withRepresentedObject: key)
+            precondition(index >= 0)
+            button.selectItem(at: index)
+            button.sendAction(button.action, to: button.target)
+            wait(0.15)
+            precondition(Store.shared.string(key: setting, defaultValue: "") == key)
+        }
+        if let gpu = module as? GPU, let id = gpu.selectedGPU?.id {
+            select("handleSelection:", id, storedAs: "GPU_gpu")
+            precondition(gpu.selectedGPU?.id == id)
+            select("handleSelection:", "automatic", storedAs: "GPU_gpu")
+        }
+        if let sensors = module as? Sensors, !sensors.readings.isEmpty {
+            let original = picker("selectSensor:").selectedItem!.representedObject as! String
+            if let key = sensors.readings.first(where: { $0.type == .temperature })?.key {
+                select("selectSensor:", key, storedAs: "Sensors_sensor")
+                for (unit, symbol) in [("fahrenheit", "°F"), ("celsius", "°C")] {
+                    select("changeUnits:", unit, storedAs: "temperature_units")
+                    guard case .sensors(let labels) = sensors.preview.summary(hours: 0, at: Date())?.reading else {
+                        fatalError("Missing temperature preview")
+                    }
+                    precondition(labels.first?.value.hasSuffix(symbol) == true)
+                }
+                select("changeUnits:", "system", storedAs: "temperature_units")
+            }
+            if let fan = sensors.readings.first(where: { $0.type == .fan }) {
+                select("selectSensor:", fan.key, storedAs: "Sensors_sensor")
+                select("toggleFanValue:", "rpm", storedAs: "Sensors_fanValue")
+                guard case .sensors(let labels) = sensors.preview.summary(hours: 0, at: Date())?.reading else {
+                    fatalError("Missing fan preview")
+                }
+                precondition(labels.first?.value.hasSuffix(" RPM") == true)
+                select("toggleFanValue:", "percentage", storedAs: "Sensors_fanValue")
+            }
+            select("selectSensor:", original, storedAs: "Sensors_sensor")
+        }
+    }
+
     static func checkSettings(_ kind: ResourceMonitorKind, service: ResourceMonitorService) {
         let module = service.module(for: kind)!
         let view = NSHostingView(rootView: MonitorSettingsProbe(kind: kind).environmentObject(service))
@@ -157,6 +265,9 @@ struct MonitorProbe {
         host.layoutIfNeeded()
         let tabs = view.descendants.compactMap { $0 as? NSSegmentedControl }.first!
         precondition(tabs.segmentCount == 3)
+        if kind == .gpu || kind == .sensors {
+            checkDeviceOptions(module.settingsView(for: 0)!, module: module)
+        }
         if kind == .disk {
             let disk = module.settingsView(for: 0)!
             let toggle = disk.descendants.compactMap { $0 as? NSSwitch }.first {
@@ -182,6 +293,9 @@ struct MonitorProbe {
             precondition(controls.bounds.width > 540 && controls.bounds.height > 40)
             precondition(abs(controls.fittingSize.height - controls.bounds.height) < 2, "Clipped settings for \(kind) \(index)")
             if kind == .network && index == 1 { checkSpeedOptions(controls, service: service) }
+            if index == 1, let module = module as? Kit.Module, module.menuBar.widgets.count > 1 {
+                checkWidgetSelection(controls, module: module)
+            }
             if index == 2 { checkPopupShortcut(view, in: host) }
         }
         service.setEnabled(false, for: kind)
@@ -250,10 +364,14 @@ struct MonitorProbe {
         defer { service.stop() }
         let widths: [ResourceMonitorKind: CGFloat] = [.cpu: 32, .memory: 31, .network: 55, .disk: 30]
         let names: [ResourceMonitorKind: String] = [
-            .cpu: "CPU_line_chart", .memory: "RAM_mini", .network: "Network_speed", .disk: "Disk_network_chart"
+            .cpu: "CPU_line_chart", .memory: "RAM_mini", .network: "Network_speed", .disk: "Disk_network_chart",
+            .gpu: "GPU_mini", .sensors: "Sensors_mini"
         ]
         precondition(!service.publicIPEnabled && !service.connectivityEnabled)
         service.start()
+        precondition(modules[.gpu] == nil && modules[.sensors] == nil)
+        service.setEnabled(true, for: .gpu)
+        service.setEnabled(true, for: .sensors)
         wait(2.2)
         func click(_ kind: ResourceMonitorKind) {
             let status = modules[kind]!.menuBar.activeWidgets.first!.menuBarItem!
@@ -265,18 +383,23 @@ struct MonitorProbe {
         for kind in ResourceMonitorKind.allCases {
             let module = modules[kind]!
             precondition(module.available && module.enabled && module.name == kind.rawValue)
-            let width = widths[kind]!
+            let width = widths[kind]
             precondition(module.menuBar.activeWidgets.first?.menuBarItem?.autosaveName == names[kind])
             checkChart(module, width: width)
+            checkReadings(module)
             checkSettingsPreview(module, kind: kind)
-            precondition(service.chartPreview(for: kind)?.size == module.menuBar.widgets.first!.item.bounds.size)
+            precondition(service.chartPreview(for: kind)?.size == module.menuBar.activeWidgets.first!.item.bounds.size)
             click(kind)
             let initialHeight = panels.first?.frame.height
             wait(0.65)
             precondition(panels.count == 1 && panels.first?.title == module.name)
             let panel = panels.first!
             let content = panel.contentView!.descendants
-            precondition(panel.frame.width == 296 && panel.frame.height > 240)
+            let minimumHeight: CGFloat = kind == .sensors ? 40 : 240
+            precondition(panel.frame.width == 296 && panel.frame.height > minimumHeight)
+            if let display = panel.screen {
+                precondition(panel.frame.minY >= display.visibleFrame.minY - 1)
+            }
             precondition(content.contains { ($0 as? PopupWrapper)?.contentLoaded == true })
             _ = button(panel, "openActivityMonitor")
             if kind == .cpu {
@@ -342,7 +465,7 @@ struct MonitorProbe {
         wait()
         for kind in ResourceMonitorKind.allCases {
             let module = modules[kind]!
-            let width = widths[kind]!
+            let width = widths[kind]
             checkChart(module, width: width)
             service.setEnabled(false, for: kind)
             precondition(module.menuBar.activeWidgets.isEmpty)
@@ -351,8 +474,12 @@ struct MonitorProbe {
             checkChart(module, width: width)
         }
         Store.shared.set(key: "Network_HTTPHost", value: "https://example.invalid")
+        // The host clears its backup keys before resetting module preferences.
+        for key in ResourceMonitorService.backupKeys { UserDefaults.standard.removeObject(forKey: key) }
         service.resetConfiguration()
         precondition(!Store.shared.exist(key: "Network_HTTPHost"))
+        precondition(!service.isEnabled(.gpu) && !service.isEnabled(.sensors))
+        precondition(!Store.shared.exist(key: "GPU_widget") && !Store.shared.exist(key: "Sensors_widget"))
         click(.network)
         service.stop()
         wait()

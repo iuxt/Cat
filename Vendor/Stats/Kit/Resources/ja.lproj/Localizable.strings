@@ -601,7 +601,7 @@
 "The process list is hidden in the popup." = "ポップアップのプロセス一覧は非表示です。";
 "Disk monitoring" = "ディスクの監視";
 "Disk to monitor" = "監視するディスク";
-"Read/write update interval" = "読み書きの更新間隔";
+"Capacity update interval" = "容量の更新間隔";
 "Disk health" = "ディスクの状態";
 "Read SMART data" = "SMART データを読み取る";
 "Network traffic" = "通信量の集計";
@@ -650,3 +650,44 @@
 "Uses ip.mac-stats.com." = "ip.mac-stats.com に問い合わせます。";
 "Check Internet connectivity" = "インターネット接続を確認";
 "Contacts captive.apple.com every second by default." = "デフォルトでは毎秒 captive.apple.com にアクセスします。";
+
+// GPU and sensor readings
+"ANE utilization is estimated from power. FPS counts display swaps across all displays." = "ANE 使用率は消費電力から推定します。FPS は全ディスプレイの毎秒の画面更新回数の合計です。";
+"The popup lists the %0 processes using the most GPU time." = "GPU 使用時間が長い上位 %0 件のプロセスをポップアップに表示します。";
+"Temperature units" = "温度の単位";
+"Average System Total" = "システム平均電力";
+"System Total" = "システム電力";
+"Total System Consumption" = "システムの累積消費電力量";
+"Average CPU" = "CPU 平均温度";
+"Hottest CPU" = "CPU 最高温度";
+"Average GPU" = "GPU 平均温度";
+"Hottest GPU" = "GPU 最高温度";
+"Average SOC" = "SoC 平均温度";
+"Hottest SOC" = "SoC 最高温度";
+"CPU Power" = "CPU 電力";
+"GPU Power" = "GPU 電力";
+"ANE Power" = "ANE 電力";
+"RAM Power" = "RAM 電力";
+"PCI Power" = "PCI 電力";
+"Choose sensors in the Module tab. Drag rows to reorder." = "「モジュール」でセンサーを選択し、行をドラッグして並べ替えます。";
+"Choose the fans available on this Mac in the Module tab." = "「モジュール」でこの Mac の利用可能なファンを選択します。";
+
+// Hardware sensor labels
+"Airflow left" = "左側の気流";
+"Airflow right" = "右側の気流";
+"Memory Proximity" = "メモリ周辺";
+"Brightness" = "明るさ";
+"Display Backlight" = "ディスプレイのバックライト";
+"DC In" = "直流入力";
+"Thunderbolt Left" = "左側の Thunderbolt";
+"Thunderbolt Right" = "右側の Thunderbolt";
+"12V rail" = "12 V 電源";
+"Power Delivery Brightness" = "輝度調整の電力";
+"Airport" = "Wi-Fi カード";
+"Ambient" = "周囲温度";
+"Neural engine" = "Neural Engine";
+"Power management unit dev" = "電源管理ユニットデバイス";
+"Power management unit die" = "電源管理ユニットチップ";
+"Power manager die" = "電源管理チップ";
+"Thermal zone" = "温度ゾーン";
+"Heatpipe" = "ヒートパイプ";

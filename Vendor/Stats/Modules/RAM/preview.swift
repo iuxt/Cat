@@ -379,7 +379,7 @@ internal class Preview: PreviewWrapper {
                 ColorValue(value.compressed/value.total, color: self.compressedColor)
             ]
 
-            self.usageCircle?.toolTip = "\(localizedString("Memory usage")): \(Int(value.usage*100))%"
+            self.usageCircle?.toolTip = "\(localizedString("Memory usage")): \(Int((value.usage * 100).rounded()))%"
             self.usageCircle?.setValue(value.usage)
             self.usageCircle?.setSegments(values)
             self.usageCircle?.setNonActiveSegmentColor(self.freeColor)
@@ -390,7 +390,7 @@ internal class Preview: PreviewWrapper {
             self.pressureCircle?.setTitle(localizedString(value.pressure.value.rawValue.capitalized))
             self.pressureCircle?.toolTip = "\(localizedString("Memory pressure")): \(value.pressure.value.rawValue)"
 
-            self.swapCircle?.setValue(value.swap.total > 0 ? (value.swap.used*100)/value.swap.total : 0)
+            self.swapCircle?.setValue(value.swap.total > 0 ? min(1, value.swap.used / value.swap.total) : 0)
             self.swapCircle?.setText(Units(bytes: Int64(value.swap.used)).getReadableMemory(style: .memory))
 
             self.initialized = true

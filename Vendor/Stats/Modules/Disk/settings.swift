@@ -67,7 +67,7 @@ internal class Settings: NSStackView, Settings_v {
                 action: #selector(self.toggleRemovable),
                 state: self.removableState
             )),
-            PreferencesRow(localizedString("Read/write update interval"), component: self.selectView(
+            PreferencesRow(localizedString("Capacity update interval"), component: self.selectView(
                 action: #selector(self.changeUpdateInterval),
                 items: ReaderUpdateIntervals,
                 selected: "\(self.updateIntervalValue)"

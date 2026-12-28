@@ -337,16 +337,25 @@ private func getDeviceIODrivers(_ media: io_registry_entry_t) -> [UInt64: io_reg
     return drivers
 }
 
+private func driveIdentifier(_ disk: DADisk, description: [String: AnyObject], bsdName: String) -> String {
+    for key in [kDADiskDescriptionMediaUUIDKey, kDADiskDescriptionVolumeUUIDKey] {
+        guard let value = description[key as String], CFGetTypeID(value) == CFUUIDGetTypeID() else { continue }
+        let uuid = CFUUIDCreateString(kCFAllocatorDefault, (value as! CFUUID)) as String
+        if uuid != "00000000-0000-0000-0000-000000000000" { return uuid }
+    }
+    // A new device may reuse both a BSD name and a mount point between polls.
+    let media = DADiskCopyIOMedia(disk)
+    guard media != 0 else { return bsdName }
+    defer { IOObjectRelease(media) }
+    var id: UInt64 = 0
+    guard IORegistryEntryGetRegistryEntryID(media, &id) == KERN_SUCCESS else { return bsdName }
+    return "\(bsdName)-\(id)"
+}
+
 private func driveIdentityChanged(_ d: drive, _ url: URL, _ disk: DADisk) -> Bool {
-    if d.path?.path != url.path {
-        return true
-    }
-    if let description = DADiskCopyDescription(disk) as? [String: AnyObject],
-       let kind = description[kDADiskDescriptionVolumeKindKey as String] as? String,
-       kind != d.fileSystem {
-        return true
-    }
-    return false
+    guard d.path?.path == url.path, let description = DADiskCopyDescription(disk) as? [String: AnyObject] else { return true }
+    if let kind = description[kDADiskDescriptionVolumeKindKey as String] as? String, kind != d.fileSystem { return true }
+    return d.uuid != driveIdentifier(disk, description: description, bsdName: d.BSDName)
 }
 
 private func driveDetails(_ disk: DADisk, removableState: Bool) -> drive? {
@@ -367,9 +376,7 @@ private func driveDetails(_ disk: DADisk, removableState: Bool) -> drive? {
                 }
             }
 
-            if let mediaUUID = dict[kDADiskDescriptionMediaUUIDKey as String], CFGetTypeID(mediaUUID) == CFUUIDGetTypeID() {
-                d.uuid = CFUUIDCreateString(kCFAllocatorDefault, (mediaUUID as! CFUUID)) as String
-            }
+            d.uuid = driveIdentifier(disk, description: dict, bsdName: d.BSDName)
             if let mediaName = dict[kDADiskDescriptionVolumeNameKey as String] as? String {
                 d.mediaName = mediaName
                 if d.mediaName == "Recovery" {
@@ -420,25 +427,33 @@ private func driveDetails(_ disk: DADisk, removableState: Bool) -> drive? {
     if d.path == nil {
         return nil
     }
-    if d.uuid.isEmpty || d.uuid == "00000000-0000-0000-0000-000000000000" {
-        d.uuid = d.BSDName
-    }
 
     return d
 }
 
-struct io {
-    var read: Int
-    var write: Int
+struct DiskProcessSample {
+    let startTime: UInt64
+    let read: UInt64
+    let write: UInt64
+
+    func rates(since previous: Self, elapsed: TimeInterval) -> (read: Int, write: Int)? {
+        guard startTime == previous.startTime, read >= previous.read, write >= previous.write,
+              elapsed > 0, elapsed <= 3 else { return nil }
+        func rate(_ bytes: UInt64) -> Int {
+            let value = Double(bytes) / elapsed
+            return value >= Double(Int.max) ? Int.max : Int(value)
+        }
+        return (rate(read - previous.read), rate(write - previous.write))
+    }
 }
 
 public class ProcessReader: Reader<[Disk_process]> {
-    private let queue = DispatchQueue(label: "eu.exelban.Disk.processReader")
+    private let sampleLock = NSLock()
+    private var previous: (uptime: TimeInterval, samples: [Int32: DiskProcessSample])?
 
-    private var _list: [Int32: io] = [:]
-    private var list: [Int32: io] {
-        get { self.queue.sync { self._list } }
-        set { self.queue.sync { self._list = newValue } }
+    public override func stop() {
+        super.stop()
+        self.sampleLock.withLock { self.previous = nil }
     }
 
     private var numberOfProcesses: Int {
@@ -451,9 +466,16 @@ public class ProcessReader: Reader<[Disk_process]> {
     }
 
     public override func read() {
-        guard self.numberOfProcesses != 0, let output = processList(path: "/bin/ps", arguments: ["-Aceo pid,comm", "-r"]) else { return }
+        let count = self.numberOfProcesses
+        guard count > 0, let output = processList(path: "/bin/ps", arguments: ["-Aceo pid,comm", "-r"]) else {
+            self.sampleLock.withLock { self.previous = nil }
+            self.callback([])
+            return
+        }
 
-        var snapshot = self.list
+        let uptime = ProcessInfo.processInfo.systemUptime
+        let previous = self.sampleLock.withLock { self.previous }
+        var snapshot: [Int32: DiskProcessSample] = [:]
         var processes: [Disk_process] = []
         output.enumerateLines { (line, _) in
             let str = line.trimmingCharacters(in: .whitespaces)
@@ -469,25 +491,17 @@ public class ProcessReader: Reader<[Disk_process]> {
             }
             guard result != -1 else { return }
 
-            let bytesRead = Int(clamping: usage.ri_diskio_bytesread)
-            let bytesWritten = Int(clamping: usage.ri_diskio_byteswritten)
-
-            if snapshot[pid] == nil {
-                snapshot[pid] = io(read: bytesRead, write: bytesWritten)
-            }
-
-            if let v = snapshot[pid] {
-                let read = bytesRead - v.read
-                let write = bytesWritten - v.write
-                if read != 0 || write != 0 {
-                    processes.append(Disk_process(pid: Int(pid), name: name, read: read, write: write))
-                }
-            }
-
-            snapshot[pid]?.read = bytesRead
-            snapshot[pid]?.write = bytesWritten
+            let sample = DiskProcessSample(startTime: usage.ri_proc_start_abstime,
+                                           read: usage.ri_diskio_bytesread, write: usage.ri_diskio_byteswritten)
+            snapshot[pid] = sample
+            guard let previous, let old = previous.samples[pid],
+                  let rates = sample.rates(since: old, elapsed: uptime - previous.uptime),
+                  rates.read != 0 || rates.write != 0 else { return }
+            processes.append(Disk_process(pid: Int(pid), name: name, read: rates.read, write: rates.write))
         }
-        self.list = snapshot
+        self.sampleLock.withLock {
+            if self.active { self.previous = (uptime, snapshot) }
+        }
 
         processes.sort {
             let firstMax = max($0.read, $0.write)
@@ -501,7 +515,7 @@ public class ProcessReader: Reader<[Disk_process]> {
             return firstMax < secondMax // max values are not the same, sort by max value
         }
 
-        self.callback(processes.suffix(self.numberOfProcesses).reversed())
+        self.callback(processes.suffix(count).reversed())
     }
 }
 
@@ -515,8 +529,6 @@ internal class SMARTReader: Reader<Disks> {
     private var ATASMART: Bool {
         Store.shared.bool(key: "\(ModuleType.disk.stringValue)_ATASMART", defaultValue: false)
     }
-
-    private var smartTotals: [String: (read: Int64, written: Int64)] = [:]
 
     override func setup() {
         self.setInterval(Store.shared.int(key: "\(ModuleType.disk.stringValue)_updateSMARTInterval", defaultValue: 30))
@@ -556,13 +568,13 @@ internal class SMARTReader: Reader<Disks> {
                             if driveIdentityChanged(d, url, disk) {
                                 self.list.remove(at: idx)
                             } else {
-                                self.list.updateSMARTData(idx, smart: self.getSMARTDetails(for: BSDName))
+                                self.list.updateSMARTData(idx, smart: self.getSMARTDetails(for: disk))
                                 continue
                             }
                         }
 
                         if var d = driveDetails(disk, removableState: removableState) {
-                            d.smart = self.getSMARTDetails(for: BSDName)
+                            d.smart = self.getSMARTDetails(for: disk)
                             self.list.append(d)
                             self.list.sort()
                         }
@@ -574,17 +586,16 @@ internal class SMARTReader: Reader<Disks> {
         active.difference(from: self.list.map{ $0.BSDName }).forEach { (BSDName: String) in
             if let idx = self.list.index(where: { $0.BSDName == BSDName }) {
                 self.list.remove(at: idx)
-                self.smartTotals.removeValue(forKey: BSDName)
             }
         }
 
         self.callback(Disks(self.list.array))
     }
 
-    private func getSMARTDetails(for BSDName: String) -> smart_t? {
+    private func getSMARTDetails(for volume: DADisk) -> smart_t? {
         guard self.SMART else { return nil }
 
-        var disk = IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, BSDName.cString(using: .utf8)))
+        var disk = DADiskCopyIOMedia(volume)
         guard disk != kIOReturnSuccess else { return nil }
         defer { IOObjectRelease(disk) }
 
@@ -599,7 +610,7 @@ internal class SMARTReader: Reader<Disks> {
         guard IOObjectConformsTo(disk, kIOBlockStorageDeviceClass) > 0 else { return nil }
 
         if let smart = self.getNVMeSMART(for: disk) { return smart }
-        if self.ATASMART, let smart = self.getATASMART(for: disk, BSDName: BSDName) { return smart }
+        if self.ATASMART, let smart = self.getATASMART(for: disk) { return smart }
         return nil
     }
 
@@ -638,11 +649,7 @@ internal class SMARTReader: Reader<Disks> {
         var smartData: nvme_smart_log = nvme_smart_log()
         guard smart.pointee.SMARTReadData(smartInterface, &smartData) == kIOReturnSuccess else { return nil }
 
-        let temperatures: [UInt8] = [UInt8(smartData.temperature.1), UInt8(smartData.temperature.0)]
-        var temperature: UInt16 = 0
-        let data = NSData(bytes: temperatures, length: 2)
-        data.getBytes(&temperature, length: 2)
-
+        let kelvin = Int(smartData.temperature.0) | (Int(smartData.temperature.1) << 8)
         let bytesPerDataUnit: Int64 = 512 * 1000
         let (totalRead, readOverflow) = self.extractUInt128(smartData.data_units_read).multipliedReportingOverflow(by: bytesPerDataUnit)
         let (totalWritten, writtenOverflow) = self.extractUInt128(smartData.data_units_written).multipliedReportingOverflow(by: bytesPerDataUnit)
@@ -653,7 +660,7 @@ internal class SMARTReader: Reader<Disks> {
         let mediaErrors = withUnsafeBytes(of: smartData.media_errors) { $0.load(as: UInt32.self) }
 
         return smart_t(
-            temperature: max(0, Int(UInt16(bigEndian: temperature)) - 273),
+            temperature: kelvin == 0 ? nil : kelvin - 273,
             life: max(0, 100 - Int(smartData.percent_used)),
             totalRead: readOverflow ? Int64.max : totalRead,
             totalWritten: writtenOverflow ? Int64.max : totalWritten,
@@ -667,7 +674,7 @@ internal class SMARTReader: Reader<Disks> {
         )
     }
 
-    private func getATASMART(for disk: io_object_t, BSDName: String) -> smart_t? {
+    private func getATASMART(for disk: io_object_t) -> smart_t? {
         guard let raw = IORegistryEntryCreateCFProperty(disk, "SMART Capable" as CFString, kCFAllocatorDefault, 0),
               let val = raw.takeRetainedValue() as? Bool, val else {
             return nil
@@ -719,8 +726,20 @@ internal class SMARTReader: Reader<Disks> {
             }
         }
 
+        let pageCount = 8
+        let logSize = 512 * pageCount
+        var logBuffer = [UInt8](repeating: 0, count: logSize)
+        let logResult = logBuffer.withUnsafeMutableBytes {
+            smart.pointee.SMARTReadLogAtAddress(smartInterface, 0x04, $0.baseAddress, UInt32(logSize))
+        }
+        return Self.decodeATA(attributes, logBuffer: logResult == kIOReturnSuccess ? logBuffer : [])
+    }
+
+    // ATA attributes are optional and vendor-specific. A missing field must not
+    // be replaced by a plausible zero or a previous disk's cumulative counter.
+    static func decodeATA(_ attributes: [Int: (current: Int, raw: [UInt8])], logBuffer: [UInt8]) -> smart_t {
         func rawValue(_ id: Int, bytes count: Int = 6) -> UInt64? {
-            guard let attribute = attributes[id] else { return nil }
+            guard let attribute = attributes[id], !attribute.raw.isEmpty else { return nil }
             var value: UInt64 = 0
             for i in 0..<min(count, attribute.raw.count) {
                 value |= UInt64(attribute.raw[i]) << (8 * i)
@@ -728,31 +747,12 @@ internal class SMARTReader: Reader<Disks> {
             return value
         }
 
-        var temperature = 0
-        if let temp = rawValue(194, bytes: 1) ?? rawValue(190, bytes: 1) {
-            temperature = Int(temp)
-        }
-
-        var life = 100
-        for id in [231, 202, 177, 173, 169, 233] {
-            if let attribute = attributes[id] {
-                life = min(max(attribute.current, 0), 100)
-                break
-            }
-        }
-
+        let temperature = (rawValue(194, bytes: 1) ?? rawValue(190, bytes: 1)).map(Int.init)
+        var life = [231, 202, 177, 173, 169, 233].compactMap { attributes[$0]?.current }.first { (0...100).contains($0) }
         let bytesPerLBA: Int64 = 512
-
         var deviceRead: Int64?
         var deviceWritten: Int64?
-
-        let pageCount = 8
-        let logSize = 512 * pageCount
-        var logBuffer = [UInt8](repeating: 0, count: logSize)
-        let logResult = logBuffer.withUnsafeMutableBytes {
-            smart.pointee.SMARTReadLogAtAddress(smartInterface, 0x04, $0.baseAddress, UInt32(logSize))
-        }
-        if logResult == kIOReturnSuccess {
+        if !logBuffer.isEmpty {
             func deviceStatistic(page: Int, offset: Int) -> UInt64? {
                 let base = page * 512 + offset
                 guard base + 8 <= logBuffer.count else { return nil }
@@ -781,16 +781,8 @@ internal class SMARTReader: Reader<Disks> {
             }
         }
 
-        if deviceRead != nil || deviceWritten != nil {
-            let cached = self.smartTotals[BSDName]
-            self.smartTotals[BSDName] = (
-                read: deviceRead ?? cached?.read ?? 0,
-                written: deviceWritten ?? cached?.written ?? 0
-            )
-        }
-
-        let totalRead = deviceRead ?? self.smartTotals[BSDName]?.read ?? Int64(rawValue(242) ?? 0) * bytesPerLBA
-        let totalWritten = deviceWritten ?? self.smartTotals[BSDName]?.written ?? Int64(rawValue(241) ?? 0) * bytesPerLBA
+        let totalRead = deviceRead ?? rawValue(242).map { Int64($0) * bytesPerLBA }
+        let totalWritten = deviceWritten ?? rawValue(241).map { Int64($0) * bytesPerLBA }
 
         let errorCounts = [rawValue(5), rawValue(197), rawValue(198)].compactMap({ $0 })
 
@@ -799,8 +791,8 @@ internal class SMARTReader: Reader<Disks> {
             life: life,
             totalRead: totalRead,
             totalWritten: totalWritten,
-            powerCycles: Int(rawValue(12, bytes: 4) ?? 0),
-            powerOnHours: Int(rawValue(9, bytes: 4) ?? 0),
+            powerCycles: rawValue(12, bytes: 4).map(Int.init),
+            powerOnHours: rawValue(9, bytes: 4).map(Int.init),
             unsafeShutdowns: rawValue(174, bytes: 4).map({ Int($0) }),
             mediaErrors: errorCounts.isEmpty ? nil : Int64(errorCounts.reduce(0, +))
         )

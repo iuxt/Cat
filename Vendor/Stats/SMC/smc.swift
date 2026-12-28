@@ -12,30 +12,10 @@
 import Foundation
 import IOKit
 
-internal enum SMCDataType: String {
-    case UI8 = "ui8 "
-    case UI16 = "ui16"
-    case UI32 = "ui32"
-    case SP1E = "sp1e"
-    case SP3C = "sp3c"
-    case SP4B = "sp4b"
-    case SP5A = "sp5a"
-    case SPA5 = "spa5"
-    case SP69 = "sp69"
-    case SP78 = "sp78"
-    case SP87 = "sp87"
-    case SP96 = "sp96"
-    case SPB4 = "spb4"
-    case SPF0 = "spf0"
-    case FLT = "flt "
-    case FPE2 = "fpe2"
-    case FP2E = "fp2e"
-    case FDS = "{fds"
-}
-
 internal enum SMCKeys: UInt8 {
     case kernelIndex = 2
     case readBytes = 5
+    case readIndex = 8
     case readKeyInfo = 9
 }
 
@@ -125,28 +105,9 @@ extension UInt32 {
     }
 }
 
-extension Int {
-    init(fromFPE2 bytes: (UInt8, UInt8)) {
-        self = (Int(bytes.0) << 6) + (Int(bytes.1) >> 2)
-    }
-}
-
-extension Float {
-    init?(_ bytes: [UInt8]) {
-        self = bytes.withUnsafeBytes {
-            return $0.load(fromByteOffset: 0, as: Self.self)
-        }
-    }
-
-    var bytes: [UInt8] {
-        withUnsafeBytes(of: self, Array.init)
-    }
-}
-
 public class SMC {
     public static let shared = SMC()
     private var conn: io_connect_t = 0
-    private var _fanModeKeyIsLower: Bool?
     private let keyInfoLock = NSLock()
     private var keyInfoCache: [UInt32: SMCKeyData_t.keyInfo_t] = [:]
 
@@ -192,75 +153,61 @@ public class SMC {
     }
 
     public func getValue(_ key: String) -> Double? {
-        var result: kern_return_t = 0
-        var val: SMCVal_t = SMCVal_t(key)
+        var value = SMCVal_t(key)
+        guard self.read(&value) == kIOReturnSuccess else { return nil }
+        return Self.decode(value)
+    }
 
-        result = self.read(&val)
-        if result == kIOReturnNotFound { return nil }
-        if result != kIOReturnSuccess {
-            print("Error read(\(key)): " + (String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error"))
-            return nil
+    // A stopped fan or idle power rail can legitimately report all zero bytes.
+    // A missing key is distinguished by the return status of read().
+    static func decode(_ value: SMCVal_t) -> Double? {
+        let bytes = value.bytes
+        guard value.dataSize <= bytes.count else { return nil }
+        switch (value.dataType, value.dataSize) {
+        case ("ui8 ", 1): return Double(bytes[0])
+        case ("ui16", 2): return Double(UInt16(bytes: (bytes[0], bytes[1])))
+        case ("ui32", 4): return Double(UInt32(bytes: (bytes[0], bytes[1], bytes[2], bytes[3])))
+        case ("flt ", 4):
+            let number = bytes.withUnsafeBytes { $0.loadUnaligned(as: Float.self) }
+            return number.isFinite ? Double(number) : nil
+        default:
+            // spXY and fpXY encode the integer and fractional bit counts in hex.
+            // spXY has a sign bit and uses big-endian two's complement.
+            let type = value.dataType
+            let signed = type.hasPrefix("sp")
+            guard value.dataSize == 2, type.count == 4, signed || type.hasPrefix("fp"),
+                  let integer = type.dropFirst(2).first?.hexDigitValue,
+                  let fraction = type.last?.hexDigitValue,
+                  integer + fraction == (signed ? 15 : 16) else { return nil }
+            let raw = UInt16(bytes: (bytes[0], bytes[1]))
+            return (signed ? Double(Int16(bitPattern: raw)) : Double(raw)) / Double(1 << fraction)
         }
+    }
 
-        if val.dataSize > 0 {
-            if !val.bytes.contains(where: { $0 != 0 }) && val.key != "FS! " && val.key != "F0Md" && val.key != "F1Md" && val.key != "F0md" && val.key != "F1md" {
-                return nil
-            }
+    public func getStringValue(_ key: String) -> String? {
+        var value = SMCVal_t(key)
+        guard self.read(&value) == kIOReturnSuccess, value.dataType == "{fds", value.dataSize > 4 else { return nil }
+        // Fan descriptors begin with four metadata bytes followed by a 12-byte name.
+        let bytes = value.bytes.prefix(min(16, Int(value.dataSize))).dropFirst(4).prefix { $0 != 0 }
+        let name = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+    }
 
-            switch val.dataType {
-            case SMCDataType.UI8.rawValue:
-                return Double(val.bytes[0])
-            case SMCDataType.UI16.rawValue:
-                return Double(UInt16(bytes: (val.bytes[0], val.bytes[1])))
-            case SMCDataType.UI32.rawValue:
-                return Double(UInt32(bytes: (val.bytes[0], val.bytes[1], val.bytes[2], val.bytes[3])))
-            case SMCDataType.SP1E.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 16384)
-            case SMCDataType.SP3C.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 4096)
-            case SMCDataType.SP4B.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 2048)
-            case SMCDataType.SP5A.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 1024)
-            case SMCDataType.SP69.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 512)
-            case SMCDataType.SP78.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return Double(intValue / 256)
-            case SMCDataType.SP87.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return Double(intValue / 128)
-            case SMCDataType.SP96.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return Double(intValue / 64)
-            case SMCDataType.SPA5.rawValue:
-                let result: Double = Double(UInt16(val.bytes[0]) * 256 + UInt16(val.bytes[1]))
-                return Double(result / 32)
-            case SMCDataType.SPB4.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return Double(intValue / 16)
-            case SMCDataType.SPF0.rawValue:
-                let intValue: Double = Double(Int(val.bytes[0]) * 256 + Int(val.bytes[1]))
-                return intValue
-            case SMCDataType.FLT.rawValue:
-                let value: Float? = Float(val.bytes)
-                if value != nil {
-                    return Double(value!)
-                }
-                return nil
-            case SMCDataType.FPE2.rawValue:
-                return Double(Int(fromFPE2: (val.bytes[0], val.bytes[1])))
-            default:
-                return nil
+    public func getAllKeys() -> [String] {
+        guard let count = getValue("#KEY"), (1...65535).contains(count) else { return [] }
+        var keys: [String] = []
+        for index in 0..<UInt32(count) {
+            var input = SMCKeyData_t()
+            var output = SMCKeyData_t()
+            input.data8 = SMCKeys.readIndex.rawValue
+            input.data32 = index
+            let status = keyInfoLock.withLock {
+                self.call(SMCKeys.kernelIndex.rawValue, input: &input, output: &output)
             }
+            guard status == kIOReturnSuccess, output.result == 0, output.key != 0 else { continue }
+            keys.append(output.key.toString())
         }
-
-        return nil
+        return keys
     }
 
     private func read(_ value: UnsafeMutablePointer<SMCVal_t>) -> kern_return_t {
@@ -274,7 +221,6 @@ public class SMC {
 
         input.key = FourCharCode(fromString: value.pointee.key)
         let keyInfo: SMCKeyData_t.keyInfo_t
-        var cacheable = true
         if let cached = self.keyInfoCache[input.key] {
             keyInfo = cached
         } else {
@@ -287,7 +233,9 @@ public class SMC {
             if output.result == 0x84 { return kIOReturnNotFound }
             if output.result != 0 { return kIOReturnError }
             keyInfo = output.keyInfo
-            cacheable = output.result == 0 && keyInfo.dataSize > 0 && keyInfo.dataSize <= value.pointee.bytes.count && keyInfo.dataType != 0
+            guard keyInfo.dataSize > 0, keyInfo.dataSize <= value.pointee.bytes.count, keyInfo.dataType != 0 else {
+                return kIOReturnBadArgument
+            }
         }
 
         value.pointee.dataSize = UInt32(keyInfo.dataSize)
@@ -296,7 +244,7 @@ public class SMC {
         input.data8 = SMCKeys.readBytes.rawValue
 
         result = self.call(SMCKeys.kernelIndex.rawValue, input: &input, output: &output)
-        if result == kIOReturnSuccess && output.result == 0 && cacheable {
+        if result == kIOReturnSuccess && output.result == 0 {
             self.keyInfoCache[input.key] = keyInfo
         } else {
             self.keyInfoCache.removeValue(forKey: input.key)

@@ -2,7 +2,7 @@
 """Run the menu, popup and settings check on a logged-in macOS desktop.
 
 Pass the Xcode products directory after building Cat. The probe briefly displays
-its own four status items and panels. It uses the frameworks embedded in Cat.app,
+its own six status items and panels. It uses the frameworks embedded in Cat.app,
 a disposable bundle identifier and fresh preferences, with external probes off.
 """
 import os
@@ -46,7 +46,7 @@ def main():
             "Cat/Settings/ResourceMonitorSettingsView.swift",
             "scripts/fixtures/MonitorProbe.swift", "-o", binary,
         ], check=True, cwd=ROOT)
-        subprocess.run([binary, "-AppleLanguages", "(zh-Hans)"], check=True, cwd=folder, timeout=60,
+        subprocess.run([binary, "-AppleLanguages", "(zh-Hans)"], check=True, cwd=folder, timeout=90,
                        env={**os.environ, "LLVM_PROFILE_FILE": str(Path(folder) / "monitor.profraw")})
 
 

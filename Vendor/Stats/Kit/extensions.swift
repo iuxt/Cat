@@ -351,16 +351,17 @@ public extension Double {
         return "\(h)h \(minutes)min"
     }
 
-    func power(_ unit: String) -> Double {
-        switch unit {
-        case "mJ":
-            return self / 1e3
-        case "uJ":
-            return self / 1e6
-        case "nJ":
-            return self / 1e9
-        default:
-            return 0
+    /// Convert cumulative IOReport energy to joules before computing a rate.
+    /// Treat unsupported units as missing data, even for an idle device.
+    func joules(_ unit: String) -> Double? {
+        guard isFinite, self >= 0 else { return nil }
+        switch unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "j": return self
+        case "mj": return self / 1e3
+        case "uj", "µj", "μj": return self / 1e6
+        case "nj": return self / 1e9
+        case "pj": return self / 1e12
+        default: return nil
         }
     }
 }

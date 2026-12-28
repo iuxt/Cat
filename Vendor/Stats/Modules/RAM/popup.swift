@@ -274,7 +274,7 @@ internal class Popup: PopupWrapper {
             ColorValue(value.compressed/value.total, color: self.compressedColor)
         ]
 
-        self.circle?.toolTip = "\(localizedString("Memory usage")): \(Int(value.usage*100))%"
+        self.circle?.toolTip = "\(localizedString("Memory usage")): \(Int((value.usage * 100).rounded()))%"
         self.circle?.setValue(value.usage)
         self.circle?.setSegments(values)
         self.circle?.setNonActiveSegmentColor(self.freeColor)
@@ -318,8 +318,8 @@ internal class Popup: PopupWrapper {
 
         self.sliderView = self.sliderView(
             action: #selector(self.toggleLineChartFixedScale),
-            value: Int(self.lineChartFixedScale * 100),
-            initialValue: "\(Int(self.lineChartFixedScale * 100)) %"
+            value: Int((self.lineChartFixedScale * 100).rounded()),
+            initialValue: "\(Int((self.lineChartFixedScale * 100).rounded())) %"
         )
         self.chartPrefSection = PreferencesSection(group: "Chart history settings", [
             PreferencesRow(localizedString("Chart history"), component: self.selectView(

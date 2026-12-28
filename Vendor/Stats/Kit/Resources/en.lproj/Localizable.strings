@@ -601,7 +601,7 @@
 "The process list is hidden in the popup." = "The process list is hidden in the popup.";
 "Disk monitoring" = "Disk monitoring";
 "Disk to monitor" = "Disk to monitor";
-"Read/write update interval" = "Read/write update interval";
+"Capacity update interval" = "Capacity update interval";
 "Disk health" = "Disk health";
 "Read SMART data" = "Read SMART data";
 "Network traffic" = "Network traffic";
@@ -650,3 +650,44 @@
 "Uses ip.mac-stats.com." = "Uses ip.mac-stats.com.";
 "Check Internet connectivity" = "Check Internet connectivity";
 "Contacts captive.apple.com every second by default." = "Contacts captive.apple.com every second by default.";
+
+// GPU and sensor readings
+"ANE utilization is estimated from power. FPS counts display swaps across all displays." = "ANE utilization is estimated from power. FPS counts display swaps across all displays.";
+"The popup lists the %0 processes using the most GPU time." = "The popup lists the %0 processes using the most GPU time.";
+"Temperature units" = "Temperature units";
+"Average System Total" = "Average System Total";
+"System Total" = "System Total";
+"Total System Consumption" = "Total System Consumption";
+"Average CPU" = "Average CPU";
+"Hottest CPU" = "Hottest CPU";
+"Average GPU" = "Average GPU";
+"Hottest GPU" = "Hottest GPU";
+"Average SOC" = "Average SOC";
+"Hottest SOC" = "Hottest SOC";
+"CPU Power" = "CPU Power";
+"GPU Power" = "GPU Power";
+"ANE Power" = "ANE Power";
+"RAM Power" = "RAM Power";
+"PCI Power" = "PCI Power";
+"Choose sensors in the Module tab. Drag rows to reorder." = "Choose sensors in the Module tab. Drag rows to reorder.";
+"Choose the fans available on this Mac in the Module tab." = "Choose the fans available on this Mac in the Module tab.";
+
+// Hardware sensor labels
+"Airflow left" = "Airflow left";
+"Airflow right" = "Airflow right";
+"Memory Proximity" = "Memory Proximity";
+"Brightness" = "Brightness";
+"Display Backlight" = "Display Backlight";
+"DC In" = "DC In";
+"Thunderbolt Left" = "Thunderbolt Left";
+"Thunderbolt Right" = "Thunderbolt Right";
+"12V rail" = "12V rail";
+"Power Delivery Brightness" = "Power Delivery Brightness";
+"Airport" = "Airport";
+"Ambient" = "Ambient";
+"Neural engine" = "Neural engine";
+"Power management unit dev" = "Power management unit dev";
+"Power management unit die" = "Power management unit die";
+"Power manager die" = "Power manager die";
+"Thermal zone" = "Thermal zone";
+"Heatpipe" = "Heatpipe";

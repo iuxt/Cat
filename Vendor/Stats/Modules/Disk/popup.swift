@@ -885,13 +885,12 @@ private class LegendView: NSView {
     }
 
     private func legend(free: Int64) -> String {
+        guard self.size > 0 else { return localizedString("Unavailable") }
+        let free = min(self.size, max(0, free))
         var value: String
 
         if self.showUsedSpace {
-            var usedSpace = self.size - free
-            if usedSpace < 0 {
-                usedSpace = 0
-            }
+            let usedSpace = self.size - free
             value = localizedString("Used disk memory", DiskSize(usedSpace).getReadableMemory(), DiskSize(self.size).getReadableMemory())
         } else {
             value = localizedString("Free disk memory", DiskSize(free).getReadableMemory(), DiskSize(self.size).getReadableMemory())
@@ -901,18 +900,10 @@ private class LegendView: NSView {
     }
 
     private func percentage(free: Int64) -> String {
-        guard self.size != 0 else {
-            return "0%"
-        }
-        var percentage: Int
-
-        if self.showUsedSpace {
-            percentage = Int((Double(self.size - free) / Double(self.size)) * 100)
-        } else {
-            percentage = Int((Double(free) / Double(self.size)).rounded(toPlaces: 2) * 100)
-        }
-
-        return "\(percentage < 0 ? 0 : percentage)%"
+        guard self.size > 0 else { return "—" }
+        let free = min(self.size, max(0, free))
+        let bytes = self.showUsedSpace ? self.size - free : free
+        return "\(Int((Double(bytes) / Double(self.size) * 100).rounded()))%"
     }
 
     override func mouseEntered(with: NSEvent) {
@@ -1022,27 +1013,16 @@ internal class DetailsView: NSStackView {
     }
 
     private func renderSmart(_ smart: smart_t?) {
-        guard let smart else {
-            [
-                self.smartTotalReadValueField, self.smartTotalWrittenValueField, self.temperatureValueField, self.healthValueField,
-                self.powerCyclesValueField, self.powerOnHoursValueField, self.criticalWarningValueField, self.availableSpareValueField
-            ].forEach {
-                $0?.stringValue = localizedString("Unavailable")
-                $0?.textColor = .textColor
-                $0?.toolTip = nil
-            }
-            return
-        }
-        self.smartTotalReadValueField?.toolTip = "\(smart.totalRead / (512 * 1000))"
-        self.smartTotalWrittenValueField?.toolTip = "\(smart.totalWritten / (512 * 1000))"
-        self.smartTotalReadValueField?.stringValue = Units(bytes: smart.totalRead).getReadableMemory()
-        self.smartTotalWrittenValueField?.stringValue = Units(bytes: smart.totalWritten).getReadableMemory()
-
-        self.temperatureValueField?.stringValue = "\(temperature(Double(smart.temperature)))"
-        self.healthValueField?.stringValue = "\(smart.life)%"
-
-        self.powerCyclesValueField?.stringValue = "\(smart.powerCycles)"
-        self.powerOnHoursValueField?.stringValue = "\(smart.powerOnHours)"
+        let smart = smart ?? smart_t()
+        let missing = localizedString("Unavailable")
+        self.smartTotalReadValueField?.toolTip = smart.totalRead.map { "\($0 / (512 * 1000))" }
+        self.smartTotalWrittenValueField?.toolTip = smart.totalWritten.map { "\($0 / (512 * 1000))" }
+        self.smartTotalReadValueField?.stringValue = smart.totalRead.map { Units(bytes: $0).getReadableMemory() } ?? missing
+        self.smartTotalWrittenValueField?.stringValue = smart.totalWritten.map { Units(bytes: $0).getReadableMemory() } ?? missing
+        self.temperatureValueField?.stringValue = smart.temperature.map { temperature(Double($0)) } ?? missing
+        self.healthValueField?.stringValue = smart.life.map { "\($0)%" } ?? missing
+        self.powerCyclesValueField?.stringValue = smart.powerCycles.map(String.init) ?? missing
+        self.powerOnHoursValueField?.stringValue = smart.powerOnHours.map(String.init) ?? missing
 
         if let warning = smart.criticalWarning {
             let list = smartCriticalWarnings(warning)

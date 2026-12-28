@@ -601,7 +601,7 @@
 "The process list is hidden in the popup." = "La liste des processus est masquée dans la fenêtre.";
 "Disk monitoring" = "Surveillance du disque";
 "Disk to monitor" = "Disque à surveiller";
-"Read/write update interval" = "Intervalle de mise à jour des lectures et écritures";
+"Capacity update interval" = "Intervalle de mise à jour de la capacité";
 "Disk health" = "État du disque";
 "Read SMART data" = "Lire les données SMART";
 "Network traffic" = "Trafic réseau";
@@ -650,3 +650,44 @@
 "Uses ip.mac-stats.com." = "Utilise ip.mac-stats.com.";
 "Check Internet connectivity" = "Vérifier la connexion Internet";
 "Contacts captive.apple.com every second by default." = "Par défaut, le test interroge captive.apple.com chaque seconde.";
+
+// GPU and sensor readings
+"ANE utilization is estimated from power. FPS counts display swaps across all displays." = "L’utilisation de l’ANE est estimée à partir de la puissance. Les FPS cumulent les échanges d’images de tous les écrans.";
+"The popup lists the %0 processes using the most GPU time." = "La fenêtre affiche les %0 processus qui utilisent le plus de temps GPU.";
+"Temperature units" = "Unité de température";
+"Average System Total" = "Puissance moyenne du système";
+"System Total" = "Puissance du système";
+"Total System Consumption" = "Énergie totale consommée";
+"Average CPU" = "Température moyenne CPU";
+"Hottest CPU" = "Température maximale CPU";
+"Average GPU" = "Température moyenne GPU";
+"Hottest GPU" = "Température maximale GPU";
+"Average SOC" = "Température moyenne SoC";
+"Hottest SOC" = "Température maximale SoC";
+"CPU Power" = "Puissance CPU";
+"GPU Power" = "Puissance GPU";
+"ANE Power" = "Puissance ANE";
+"RAM Power" = "Puissance RAM";
+"PCI Power" = "Puissance PCI";
+"Choose sensors in the Module tab. Drag rows to reorder." = "Choisissez les capteurs dans Module. Faites glisser les lignes pour les réordonner.";
+"Choose the fans available on this Mac in the Module tab." = "Choisissez les ventilateurs disponibles sur ce Mac dans l’onglet Module.";
+
+// Hardware sensor labels
+"Airflow left" = "Flux d’air gauche";
+"Airflow right" = "Flux d’air droit";
+"Memory Proximity" = "Proximité mémoire";
+"Brightness" = "Luminosité";
+"Display Backlight" = "Rétroéclairage de l’écran";
+"DC In" = "Entrée CC";
+"Thunderbolt Left" = "Thunderbolt gauche";
+"Thunderbolt Right" = "Thunderbolt droit";
+"12V rail" = "Alimentation 12 V";
+"Power Delivery Brightness" = "Alimentation de la luminosité";
+"Airport" = "Carte Wi-Fi";
+"Ambient" = "Température ambiante";
+"Neural engine" = "Neural Engine";
+"Power management unit dev" = "Périphérique PMU";
+"Power management unit die" = "Puce PMU";
+"Power manager die" = "Puce de gestion de l’énergie";
+"Thermal zone" = "Zone thermique";
+"Heatpipe" = "Caloduc";

@@ -16,9 +16,11 @@ public class Mini: WidgetWrapper {
     private var colorState: SColor = .monochrome
     private var alignmentState: String = "left"
 
-    private var colors: [SColor] = SColor.allCases
+    private var colors: [SColor] = SColor.allCases.filter { $0 != .cluster }
 
-    private var _value: Double = 0
+    private var _value: Double?
+    private var _text: String?
+    private var _label: String?
     private var _pressureLevel: RAMPressure = .normal
 
     private var width: CGFloat {
@@ -57,11 +59,8 @@ public class Mini: WidgetWrapper {
     public override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
 
-        var value: Double = 0
-        var pressureLevel: RAMPressure = .normal
-        self.queue.sync {
-            value = self._value
-            pressureLevel = self._pressureLevel
+        let (value, text, label, pressureLevel) = self.queue.sync {
+            (self._value, self._text, self._label, self._pressureLevel)
         }
 
         let valueSize: CGFloat = self.labelState ? 12 : 14
@@ -79,7 +78,7 @@ public class Mini: WidgetWrapper {
                 NSAttributedString.Key.paragraphStyle: style
             ]
             let rect = CGRect(x: origin.x, y: 12, width: self.width - (Constants.Widget.margin.x*2), height: 7)
-            let str = NSAttributedString.init(string: self.title, attributes: stringAttributes)
+            let str = NSAttributedString.init(string: label ?? self.title, attributes: stringAttributes)
             str.draw(with: rect)
 
             origin.y = 1
@@ -88,7 +87,7 @@ public class Mini: WidgetWrapper {
         var color: NSColor = .controlAccentColor
         switch self.colorState {
         case .systemAccent: color = .controlAccentColor
-        case .utilization: color = value.usageColor()
+        case .utilization: color = value?.usageColor() ?? .textColor
         case .pressure: color = pressureLevel.pressureColor()
         case .monochrome: color = (self.isDarkMode ? NSColor.white : NSColor.black)
         default: color = self.colorState.additional as? NSColor ?? .controlAccentColor
@@ -99,23 +98,36 @@ public class Mini: WidgetWrapper {
             NSAttributedString.Key.foregroundColor: color,
             NSAttributedString.Key.paragraphStyle: style
         ]
-        let rect = CGRect(x: origin.x, y: origin.y, width: self.width - (Constants.Widget.margin.x*2), height: valueSize+1)
-        let str = NSAttributedString.init(string: "\(Int(value.rounded(toPlaces: 2) * 100))%", attributes: stringAttributes)
+        // Round after scaling so a utilization of 0.29 is displayed as 29%.
+        // Sensors may supply preformatted text with fractional readings and units.
+        let display = text ?? value.flatMap { Int(exactly: ($0 * 100).rounded()) }.map { "\($0)%" } ?? "—"
+        let str = NSAttributedString(string: display, attributes: stringAttributes)
+        let width = max(self.width, ceil(str.size().width) + (Constants.Widget.margin.x * 2))
+        let rect = CGRect(x: origin.x, y: origin.y, width: width - (Constants.Widget.margin.x*2), height: valueSize+1)
         str.draw(with: rect)
 
-        self.setWidth(self.width)
+        self.setWidth(width)
     }
 
-    public func setValue(_ newValue: Double) {
+    public func setValue(_ newValue: Double?, text: String? = nil) {
+        let value = newValue?.isFinite == true ? newValue : nil
+        let display = value == nil ? nil : text
         let updated = self.queue.sync { () -> Bool in
-            guard newValue.isFinite, self._value != newValue else { return false }
-            self._value = newValue
+            guard self._value != value || self._text != display else { return false }
+            self._value = value
+            self._text = display
             return true
         }
-        guard updated else { return }
-        DispatchQueue.main.async(execute: {
-            self.needsDisplay = true
-        })
+        if updated { self.redraw() }
+    }
+
+    public func setTitle(_ title: String?) {
+        let updated = self.queue.sync { () -> Bool in
+            guard self._label != title else { return false }
+            self._label = title
+            return true
+        }
+        if updated { self.redraw() }
     }
 
     public func setPressure(_ newPressureLevel: RAMPressure) {
@@ -137,8 +149,8 @@ public class Mini: WidgetWrapper {
     public override func settings() -> NSView {
         let view = SettingsContainerView()
 
-        let display = PreferencesSection(group: "Memory percentage", [
-            PreferencesRow(localizedString("Show RAM label"), component: self.switchView(
+        let display = PreferencesSection(group: self.title == "RAM" ? "Memory percentage" : "Mini widget", [
+            PreferencesRow(localizedString(self.title == "RAM" ? "Show RAM label" : "Label"), component: self.switchView(
                 action: #selector(self.toggleLabel),
                 state: self.labelState
             )),

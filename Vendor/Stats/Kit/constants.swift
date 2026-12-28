@@ -59,6 +59,8 @@ public enum ModuleType: Int {
     case RAM
     case disk
     case network
+    case GPU
+    case sensors
 
     public var stringValue: String {
         switch self {
@@ -66,6 +68,8 @@ public enum ModuleType: Int {
         case .RAM: return "RAM"
         case .disk: return "Disk"
         case .network: return "Network"
+        case .GPU: return "GPU"
+        case .sensors: return "Sensors"
         }
     }
 
@@ -75,6 +79,7 @@ public enum ModuleType: Int {
         case .RAM: return 1
         case .disk: return 3
         case .network: return 4
+        case .GPU, .sensors: return nil
         }
     }
 }

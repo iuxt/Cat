@@ -13,169 +13,101 @@ import Cocoa
 import Kit
 
 internal class LoadReader: Reader<CPU_Load> {
-    private var cpuInfo: processor_info_array_t!
-    private var prevCpuInfo: processor_info_array_t?
-    private var numCpuInfo: mach_msg_type_number_t = 0
-    private var numPrevCpuInfo: mach_msg_type_number_t = 0
-    private var numCPUs: uint = 0
-    private let CPUUsageLock: NSLock = NSLock()
-    private var previousInfo = host_cpu_load_info()
+    private let sampleLock = NSLock()
+    private var previous: [integer_t] = []
     private var hasHyperthreadingCores = false
-
-    private var response: CPU_Load = CPU_Load()
-    private var numCPUsU: natural_t = 0
-    private var usagePerCore: [Double] = []
     private var cores: [core_s]? = nil
 
     public override func setup() {
         self.hasHyperthreadingCores = sysctlByName("hw.physicalcpu") != sysctlByName("hw.logicalcpu")
-        [CTL_HW, HW_NCPU].withUnsafeBufferPointer { mib in
-            var sizeOfNumCPUs: size_t = MemoryLayout<uint>.size
-            let status = sysctl(processor_info_array_t(mutating: mib.baseAddress), 2, &self.numCPUs, &sizeOfNumCPUs, nil, 0)
-            if status != 0 {
-                self.numCPUs = 1
-            }
-        }
         self.cores = SystemKit.shared.device.info.cpu?.cores
     }
 
-    public override func read() {
-        self.CPUUsageLock.lock()
-
-        let result: kern_return_t = host_processor_info(machHostPort, PROCESSOR_CPU_LOAD_INFO, &self.numCPUsU, &self.cpuInfo, &self.numCpuInfo)
-        if result == KERN_SUCCESS {
-            self.usagePerCore = []
-
-            if let prevCpuInfo = self.prevCpuInfo {
-                for i in 0 ..< Int32(self.numCPUs) {
-                    let user = UInt32(bitPattern: self.cpuInfo[Int(CPU_STATE_MAX * i + CPU_STATE_USER)])
-                        &- UInt32(bitPattern: prevCpuInfo[Int(CPU_STATE_MAX * i + CPU_STATE_USER)])
-                    let system = UInt32(bitPattern: self.cpuInfo[Int(CPU_STATE_MAX * i + CPU_STATE_SYSTEM)])
-                        &- UInt32(bitPattern: prevCpuInfo[Int(CPU_STATE_MAX * i + CPU_STATE_SYSTEM)])
-                    let nice = UInt32(bitPattern: self.cpuInfo[Int(CPU_STATE_MAX * i + CPU_STATE_NICE)])
-                        &- UInt32(bitPattern: prevCpuInfo[Int(CPU_STATE_MAX * i + CPU_STATE_NICE)])
-                    let idle = UInt32(bitPattern: self.cpuInfo[Int(CPU_STATE_MAX * i + CPU_STATE_IDLE)])
-                        &- UInt32(bitPattern: prevCpuInfo[Int(CPU_STATE_MAX * i + CPU_STATE_IDLE)])
-
-                    let inUse = UInt64(user) + UInt64(system) + UInt64(nice)
-                    let total = inUse + UInt64(idle)
-                    if total != 0 {
-                        self.usagePerCore.append(min(1, Double(inUse) / Double(total)))
-                    }
-                }
-            }
-            let showHyperthratedCores = Store.shared.bool(key: "CPU_hyperhreading", defaultValue: false)
-            if showHyperthratedCores || !self.hasHyperthreadingCores {
-                self.response.usagePerCore = self.usagePerCore
-            } else {
-                var i = 0
-                var a = 0
-
-                self.response.usagePerCore = []
-                while i < Int(self.usagePerCore.count/2) {
-                    a = i*2
-                    if self.usagePerCore.indices.contains(a) && self.usagePerCore.indices.contains(a+1) {
-                        self.response.usagePerCore.append((Double(self.usagePerCore[a]) + Double(self.usagePerCore[a+1])) / 2)
-                    }
-                    i += 1
-                }
-            }
-
-            if let prevCpuInfo = self.prevCpuInfo {
-                let prevCpuInfoSize: size_t = MemoryLayout<integer_t>.stride * Int(self.numPrevCpuInfo)
-                vm_deallocate(mach_task_self_, vm_address_t(bitPattern: prevCpuInfo), vm_size_t(prevCpuInfoSize))
-            }
-
-            self.prevCpuInfo = self.cpuInfo
-            self.numPrevCpuInfo = self.numCpuInfo
-
-            self.cpuInfo = nil
-            self.numCpuInfo = 0
-        } else {
-            error("host_processor_info(): \(String(cString: mach_error_string(result), encoding: String.Encoding.ascii) ?? "unknown error")", log: self.log)
-        }
-
-        let cpuInfo = self.hostCPULoadInfo()
-        if cpuInfo == nil {
-            self.CPUUsageLock.unlock()
-            self.callback(nil)
-            return
-        }
-
-        let userDiff = Double(cpuInfo!.cpu_ticks.0 &- self.previousInfo.cpu_ticks.0)
-        let sysDiff  = Double(cpuInfo!.cpu_ticks.1 &- self.previousInfo.cpu_ticks.1)
-        let idleDiff = Double(cpuInfo!.cpu_ticks.2 &- self.previousInfo.cpu_ticks.2)
-        let niceDiff = Double(cpuInfo!.cpu_ticks.3 &- self.previousInfo.cpu_ticks.3)
-        let totalTicks = sysDiff + userDiff + niceDiff + idleDiff
-
-        let system = sysDiff / totalTicks
-        let user = userDiff / totalTicks
-        let idle = idleDiff / totalTicks
-
-        if !system.isNaN {
-            self.response.systemLoad  = system
-        }
-        if !user.isNaN {
-            self.response.userLoad = user
-        }
-        if !idle.isNaN {
-            self.response.idleLoad = idle
-        }
-        self.previousInfo = cpuInfo!
-        self.response.totalUsage = self.response.systemLoad + self.response.userLoad
-
-        if let cores = self.cores {
-            let eCoresList: [Double] = cores.filter({ $0.type == .efficiency }).enumerated().compactMap { (i, c) -> Double? in
-                if self.response.usagePerCore.indices.contains(Int(c.id)) {
-                    return self.response.usagePerCore[Int(c.id)]
-                }
-                return i < self.usagePerCore.count ? self.usagePerCore[i] : 0
-            }
-            let pCoresList: [Double] = cores.filter({ $0.type == .performance }).enumerated().compactMap { (i, c) -> Double? in
-                if self.response.usagePerCore.indices.contains(Int(c.id)) {
-                    return self.response.usagePerCore[Int(c.id)]
-                }
-                return i < self.usagePerCore.count ? self.usagePerCore[i] : 0
-            }
-            let sCoresList: [Double] = cores.filter({ $0.type == .super }).enumerated().compactMap { (i, c) -> Double? in
-                if self.response.usagePerCore.indices.contains(Int(c.id)) {
-                    return self.response.usagePerCore[Int(c.id)]
-                }
-                return i < self.usagePerCore.count ? self.usagePerCore[i] : 0
-            }
-
-            if !eCoresList.isEmpty {
-                self.response.usageECores = eCoresList.reduce(0, +)/Double(eCoresList.count)
-            }
-            if !pCoresList.isEmpty {
-                self.response.usagePCores = pCoresList.reduce(0, +)/Double(pCoresList.count)
-            }
-            if !sCoresList.isEmpty {
-                self.response.usageSCores = sCoresList.reduce(0, +)/Double(sCoresList.count)
-            }
-        }
-
-        let response = self.response
-        self.CPUUsageLock.unlock()
-        self.callback(response)
+    public override func stop() {
+        super.stop()
+        self.sampleLock.withLock { self.previous = [] }
     }
 
-    private func hostCPULoadInfo() -> host_cpu_load_info? {
-        let count = MemoryLayout<host_cpu_load_info>.stride/MemoryLayout<integer_t>.stride
-        var size = mach_msg_type_number_t(count)
-        var cpuLoadInfo = host_cpu_load_info()
-
-        let result: kern_return_t = withUnsafeMutablePointer(to: &cpuLoadInfo) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: count) {
-                host_statistics(machHostPort, HOST_CPU_LOAD_INFO, $0, &size)
+    public override func read() {
+        var count: mach_msg_type_number_t = 0
+        var cores: natural_t = 0
+        var buffer: processor_info_array_t?
+        let result = host_processor_info(machHostPort, PROCESSOR_CPU_LOAD_INFO, &cores, &buffer, &count)
+        guard result == KERN_SUCCESS, let buffer else {
+            error("host_processor_info(): \(String(cString: mach_error_string(result), encoding: .ascii) ?? "unknown error")", log: self.log)
+            return
+        }
+        defer {
+            let size = MemoryLayout<integer_t>.stride * Int(count)
+            vm_deallocate(mach_task_self_, vm_address_t(bitPattern: buffer), vm_size_t(size))
+        }
+        guard count == cores * UInt32(CPU_STATE_MAX), count > 0 else { return }
+        let current = Array(UnsafeBufferPointer(start: buffer, count: Int(count)))
+        let previous = self.sampleLock.withLock {
+            defer { if self.active { self.previous = current } }
+            return self.previous
+        }
+        guard previous.count == current.count else {
+            // Mach counters start at boot. Take a short first interval even if
+            // the user chose a one-minute refresh interval.
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                self?.refresh()
+            }
+            return
+        }
+        guard var load = Self.load(current, since: previous) else { return }
+        if self.hasHyperthreadingCores && !Store.shared.bool(key: "CPU_hyperhreading", defaultValue: false) {
+            load.usagePerCore = stride(from: 0, to: load.usagePerCore.count - 1, by: 2).map {
+                (load.usagePerCore[$0] + load.usagePerCore[$0 + 1]) / 2
             }
         }
-        if result != KERN_SUCCESS {
-            error("kern_result_t: \(result)", log: self.log)
-            return nil
-        }
 
-        return cpuLoadInfo
+        if let cores = self.cores {
+            func average(_ type: coreType) -> Double? {
+                let values = cores.compactMap { core -> Double? in
+                    let index = Int(core.id)
+                    guard core.type == type, load.usagePerCore.indices.contains(index) else { return nil }
+                    return load.usagePerCore[index]
+                }
+                return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+            }
+            load.usageECores = average(.efficiency)
+            load.usagePCores = average(.performance)
+            load.usageSCores = average(.super)
+        }
+        self.callback(load)
+    }
+
+    // Compute aggregate and per-core utilization from the same ticks. The
+    // separate HOST_CPU_LOAD_INFO sample can be cached across short intervals.
+    static func load(_ current: [integer_t], since previous: [integer_t]) -> CPU_Load? {
+        guard previous.count == current.count, current.count % Int(CPU_STATE_MAX) == 0 else { return nil }
+        var load = CPU_Load()
+        var user: UInt64 = 0
+        var system: UInt64 = 0
+        var idle: UInt64 = 0
+        for base in stride(from: 0, to: current.count, by: Int(CPU_STATE_MAX)) {
+            func delta(_ state: Int32) -> UInt64 {
+                let index = base + Int(state)
+                return UInt64(UInt32(bitPattern: current[index]) &- UInt32(bitPattern: previous[index]))
+            }
+            let userTicks = delta(CPU_STATE_USER) + delta(CPU_STATE_NICE)
+            let systemTicks = delta(CPU_STATE_SYSTEM)
+            let idleTicks = delta(CPU_STATE_IDLE)
+            let total = userTicks + systemTicks + idleTicks
+            // Keep the core's index even if it did not tick during the sample.
+            load.usagePerCore.append(total == 0 ? 0 : Double(userTicks + systemTicks) / Double(total))
+            user += userTicks
+            system += systemTicks
+            idle += idleTicks
+        }
+        let total = Double(user + system + idle)
+        guard total > 0 else { return nil }
+        load.systemLoad = Double(system) / total
+        load.userLoad = Double(user) / total
+        load.idleLoad = Double(idle) / total
+        load.totalUsage = Double(user + system) / total
+        return load
     }
 }
 
@@ -253,15 +185,15 @@ public class TemperatureReader: Reader<Double> {
     public override func read() {
         var temperature: Double? = nil
 
-        if let value = SMC.shared.getValue("TC0D"), value < 110 {
+        if let value = SMC.shared.getValue("TC0D"), value > 0, value < 110 {
             temperature = value
-        } else if let value = SMC.shared.getValue("TC0E"), value < 110 {
+        } else if let value = SMC.shared.getValue("TC0E"), value > 0, value < 110 {
             temperature = value
-        } else if let value = SMC.shared.getValue("TC0F"), value < 110 {
+        } else if let value = SMC.shared.getValue("TC0F"), value > 0, value < 110 {
             temperature = value
-        } else if let value = SMC.shared.getValue("TC0P"), value < 110 {
+        } else if let value = SMC.shared.getValue("TC0P"), value > 0, value < 110 {
             temperature = value
-        } else if let value = SMC.shared.getValue("TC0H"), value < 110 {
+        } else if let value = SMC.shared.getValue("TC0H"), value > 0, value < 110 {
             temperature = value
         } else {
             var total: Double = 0
@@ -291,7 +223,7 @@ public class FrequencyReader: Reader<CPU_Frequency> {
     private var sCoreCount: Double = 0
 
     private var channels: CFMutableDictionary? = nil
-    private var subscription: IOReportSubscriptionRef? = nil
+    private var subscription: IOReportSubscription? = nil
     private var prev: (samples: CFDictionary, time: TimeInterval)? = nil
 
     private let measurementCount: Int = 4
@@ -322,7 +254,7 @@ public class FrequencyReader: Reader<CPU_Frequency> {
         guard let channels = self.getChannels() else { return }
         self.channels = channels
         var dict: Unmanaged<CFMutableDictionary>?
-        self.subscription = IOReportCreateSubscription(nil, self.channels, &dict, 0, nil)
+        self.subscription = IOReportCreateSubscription(nil, self.channels, &dict, 0, nil)?.takeRetainedValue()
         dict?.release()
     }
 

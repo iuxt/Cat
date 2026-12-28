@@ -2,18 +2,30 @@ import AppKit
 import Combine
 import CPU
 import Disk
+import GPU
 import Kit
 import Net
 import RAM
+import Sensors
 
 /// Names are the module identifiers in Stats' config.plist and popup notifications.
 nonisolated enum ResourceMonitorKind: String, CaseIterable, Identifiable, Sendable {
     case cpu = "CPU", memory = "RAM", network = "Network", disk = "Disk"
+    case gpu = "GPU", sensors = "Sensors"
+
+    static let sidebarOrder: [Self] = [.cpu, .gpu, .memory, .disk, .network, .sensors]
+
+    // Match Stats' opt-in defaults without changing existing Cat installations.
+    func isEnabled(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: preferenceKey) as? Bool ?? (self != .gpu && self != .sensors)
+    }
 
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .cpu: "cpu"
+        case .gpu: "tv"
+        case .sensors: "fanblades.fill"
         case .memory: "memorychip"
         case .disk: "internaldrive"
         case .network: "network"
@@ -25,6 +37,8 @@ nonisolated enum ResourceMonitorKind: String, CaseIterable, Identifiable, Sendab
     func makeModule() -> any ResourceMonitorModule {
         switch self {
         case .cpu: CPU()
+        case .gpu: GPU()
+        case .sensors: Sensors()
         case .memory: RAM()
         case .disk: Disk()
         case .network: Network()
@@ -47,7 +61,7 @@ protocol ResourceMonitorModule: AnyObject {
 extension Kit.Module: ResourceMonitorModule {
     var previewView: NSView { preview }
     var chartPreview: NSImage? {
-        guard let chart = menuBar.widgets.first?.item, !chart.bounds.isEmpty,
+        guard let chart = menuBar.activeWidgets.first?.item, !chart.bounds.isEmpty,
               let bitmap = chart.bitmapImageRepForCachingDisplay(in: chart.bounds) else { return nil }
         chart.cacheDisplay(in: chart.bounds, to: bitmap)
         let image = NSImage(size: chart.bounds.size)
@@ -99,7 +113,7 @@ final class ResourceMonitorService: ObservableObject {
         self.defaults = defaults
         self.center = center
         self.makeModule = makeModule
-        enabledKinds = Set(ResourceMonitorKind.allCases.filter { defaults.object(forKey: $0.preferenceKey) as? Bool ?? true })
+        enabledKinds = Set(ResourceMonitorKind.allCases.filter { $0.isEnabled(in: defaults) })
         publicIPEnabled = defaults.bool(forKey: Self.publicIPKey)
         connectivityEnabled = defaults.bool(forKey: Self.connectivityKey)
     }
@@ -186,7 +200,7 @@ final class ResourceMonitorService: ObservableObject {
 
     func reloadConfiguration() {
         for kind in ResourceMonitorKind.allCases.reversed() {
-            setEnabled(defaults.object(forKey: kind.preferenceKey) as? Bool ?? true, for: kind)
+            setEnabled(kind.isEnabled(in: defaults), for: kind)
         }
     }
 

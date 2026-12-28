@@ -19,6 +19,12 @@ public protocol Reader_p {
     func terminate()
 }
 
+// Keep the originating run through synchronous reads and their child Tasks.
+// A slow sample must not be delivered to a newly re-enabled module.
+private enum ReaderRun {
+    @TaskLocal static var id: UUID?
+}
+
 open class Reader<T: Codable>: NSObject, Reader_p {
     public var log: NextLog {
         NextLog.shared.copy(category: "\(String(describing: self))")
@@ -32,6 +38,7 @@ open class Reader<T: Codable>: NSObject, Reader_p {
     private var lastValue: T?
     private var intervalSeconds: Int?
     private var repeatTask: Repeater?
+    private var run: UUID?
 
     public var value: T? {
         self.lock.withLock { self.lastValue }
@@ -57,9 +64,15 @@ open class Reader<T: Codable>: NSObject, Reader_p {
     }
 
     public func callback(_ value: T?) {
-        self.lock.withLock { self.lastValue = value }
+        let run = self.lock.withLock { () -> UUID? in
+            if let source = ReaderRun.id, source != self.run { return nil }
+            // Direct startup reads can populate the cache without a running timer.
+            self.lastValue = value
+            return self.run
+        }
+        guard let run else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.active else { return }
+            guard let self, self.lock.withLock({ self.run == run }) else { return }
             self.callbackHandler(value)
         }
     }
@@ -70,29 +83,36 @@ open class Reader<T: Codable>: NSObject, Reader_p {
 
     // Periodic reads and manual refreshes share one serial queue per reader.
     public func refresh() {
-        self.worker.async { [weak self] in
-            guard let self, self.active else { return }
-            self.read()
-        }
+        guard let run = self.lock.withLock({ self.run }) else { return }
+        self.worker.async { [weak self] in self?.sample(run) }
+    }
+
+    private func sample(_ run: UUID) {
+        guard self.lock.withLock({ self.run == run }) else { return }
+        ReaderRun.$id.withValue(run) { self.read() }
     }
 
     open func start() {
         self.lock.withLock {
             guard self.repeatTask == nil else { return }
             let interval = self.intervalSeconds ?? self.defaultInterval
+            let run = UUID()
+            self.run = run
             self.repeatTask = Repeater(seconds: interval, queue: self.worker) { [weak self] in
-                guard let self, self.active else { return }
-                self.read()
+                self?.sample(run)
             }
         }
     }
 
-    open func pause() {
-        self.lock.withLock { self.repeatTask = nil }
-    }
+    open func pause() { cancel() }
 
-    open func stop() {
-        self.lock.withLock { self.repeatTask = nil }
+    open func stop() { cancel() }
+
+    private func cancel() {
+        self.lock.withLock {
+            self.run = nil
+            self.repeatTask = nil
+        }
     }
 
     public func setInterval(_ value: Int) {

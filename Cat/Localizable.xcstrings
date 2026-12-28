@@ -31,6 +31,26 @@
         "fr": {"stringUnit": {"state": "translated", "value": "Processeur"}}
       }
     },
+    "GPU": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "GPU"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "GPU"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "GPU"}},
+        "es": {"stringUnit": {"state": "translated", "value": "GPU"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "GPU"}}
+      }
+    },
+    "Sensors": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Sensors"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "传感器"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "センサー"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Sensores"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Capteurs"}}
+      }
+    },
     "Memory": {
       "extractionState": "manual",
       "localizations": {
@@ -79,6 +99,26 @@
         "ja": {"stringUnit": {"state": "translated", "value": "メニューバーに CPU を表示"}},
         "es": {"stringUnit": {"state": "translated", "value": "Mostrar la CPU en la barra de menús"}},
         "fr": {"stringUnit": {"state": "translated", "value": "Afficher le processeur dans la barre des menus"}}
+      }
+    },
+    "Show GPU in menu bar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Show GPU in menu bar"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在菜单栏显示 GPU"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "メニューバーに GPU を表示"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar la GPU en la barra de menús"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Afficher le GPU dans la barre des menus"}}
+      }
+    },
+    "Show sensors in menu bar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Show sensors in menu bar"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在菜单栏显示传感器"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "メニューバーにセンサーを表示"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar los sensores en la barra de menús"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Afficher les capteurs dans la barre des menus"}}
       }
     },
     "Show memory in menu bar": {

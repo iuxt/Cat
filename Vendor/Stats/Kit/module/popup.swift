@@ -172,6 +172,10 @@ public class PopupWindow: NSPanel, NSWindowDelegate {
         self.delegate = self
     }
 
+    func prepare(on screen: NSScreen?) {
+        (self.contentView as? PopupView)?.prepare(on: screen)
+    }
+
     public func show(at origin: NSPoint) {
         self.setFrameOrigin(origin)
         self.locked = false
@@ -255,6 +259,18 @@ internal class PopupView: NSView {
     override var intrinsicContentSize: CGSize {
         return CGSize(width: self.frame.width, height: self.frame.height)
     }
+    private weak var presentationScreen: NSScreen?
+    private var visibleFrame: NSRect? {
+        let activeScreen = window?.isVisible == true ? window?.screen : presentationScreen
+        return (activeScreen ?? NSScreen.main)?.visibleFrame
+    }
+
+    // Measure against the display that owns the status item before positioning.
+    func prepare(on screen: NSScreen?) {
+        presentationScreen = screen
+        if let size = body.documentView?.frame.size { recalculateHeight(size) }
+    }
+
     private var windowHeight: CGFloat?
     private var containerHeight: CGFloat?
 
@@ -271,7 +287,6 @@ internal class PopupView: NSView {
             width: frame.width - Constants.Popup.margins*2,
             height: frame.height - self.header.frame.height - Constants.Popup.margins*2
         ))
-        self.windowHeight = NSScreen.main?.visibleFrame.height
         self.containerHeight = self.body.documentView?.frame.height
 
         self.foreground = NSVisualEffectView(frame: frame)
@@ -318,13 +333,13 @@ internal class PopupView: NSView {
             height: (view?.frame.height ?? 0) + Constants.Popup.headerHeight + (Constants.Popup.margins*2)
         )
 
-        self.windowHeight = NSScreen.main?.visibleFrame.height // for height recalculate when appear/disappear
+        self.windowHeight = visibleFrame?.height // for height recalculate when appear/disappear
         self.containerHeight = self.body.documentView?.frame.height // for scroll diff calculation
-        if let screenHeight = NSScreen.main?.visibleFrame.height, size.height > screenHeight {
-            size.height = screenHeight - Constants.Widget.menuBarHeight
+        if let screenHeight = visibleFrame?.height, size.height > screenHeight - 3 {
+            size.height = screenHeight - 3
             isScrollVisible = true
         }
-        if let screenWidth = NSScreen.main?.visibleFrame.width, size.width > screenWidth {
+        if let screenWidth = visibleFrame?.width, size.width > screenWidth {
             size.width = screenWidth
         }
 
@@ -356,7 +371,7 @@ internal class PopupView: NSView {
         self.display()
         self.body.subviews.first?.display()
 
-        if let screenHeight = NSScreen.main?.visibleFrame.height, let size = self.body.documentView?.frame.size {
+        if let screenHeight = visibleFrame?.height, let size = self.body.documentView?.frame.size {
             if screenHeight != self.windowHeight {
                 self.recalculateHeight(size)
             }
@@ -379,13 +394,13 @@ internal class PopupView: NSView {
         )
         let h0 = self.containerHeight ?? 0
 
-        self.windowHeight = NSScreen.main?.visibleFrame.height // for height recalculate when appear/disappear
+        self.windowHeight = visibleFrame?.height // for height recalculate when appear/disappear
         self.containerHeight = self.body.documentView?.frame.height // for scroll diff calculation
-        if let screenHeight = NSScreen.main?.visibleFrame.height, windowSize.height > screenHeight {
-            windowSize.height = screenHeight - Constants.Widget.menuBarHeight
+        if let screenHeight = visibleFrame?.height, windowSize.height > screenHeight - 3 {
+            windowSize.height = screenHeight - 3
             isScrollVisible = true
         }
-        if let screenWidth = NSScreen.main?.visibleFrame.width, windowSize.width > screenWidth {
+        if let screenWidth = visibleFrame?.width, windowSize.width > screenWidth {
             windowSize.width = screenWidth
         }
 

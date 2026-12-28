@@ -24,11 +24,10 @@ private func sanitized(_ values: [ColorValue]) -> [ColorValue] {
 
 internal func scaleValue(scale: Scale = .linear, value: Double, maxValue: Double, zeroValue: Double, maxHeight: CGFloat, limit: Double) -> CGFloat {
     var value = value
-    if scale == .none && value > 1 && maxValue != 0 {
-        value /= maxValue
-    }
+    // All points in the series must share the same denominator, including
+    // FPS and temperature curves that cross the 100 mark.
+    if scale == .none { return max(0, value) / max(1, maxValue) * maxHeight }
     var localMaxValue = maxValue
-    var y = value * maxHeight
 
     switch scale {
     case .square:
@@ -67,11 +66,7 @@ internal func scaleValue(scale: Scale = .linear, value: Double, maxValue: Double
         localMaxValue = 1
     }
 
-    if scale != .none {
-        y = (maxHeight * value)/localMaxValue
-    }
-
-    return y
+    return (maxHeight * value) / localMaxValue
 }
 
 private func drawToolTip(_ frame: NSRect, _ point: CGPoint, value: String, subtitle: String? = nil) {
@@ -270,7 +265,7 @@ public final class LineChartData {
         self.head = (self.head + 1) % n
     }
 
-    fileprivate func clear() {
+    public func clear() {
         self.lock.lock()
         defer { self.lock.unlock() }
         self.points = Array(repeating: nil, count: self.points.count)
@@ -291,10 +286,10 @@ public final class LineChartData {
         self.head = 0
     }
 
-    public func setPoints(_ points: [DoubleValue]) {
+    public func setPoints(_ points: [DoubleValue?]) {
         self.lock.lock()
         defer { self.lock.unlock() }
-        self.points = points.map { Optional($0) }
+        self.points = points
         self.head = 0
     }
 
@@ -470,9 +465,13 @@ public class LineChartView: ChartView {
         guard let context = NSGraphicsContext.current?.cgContext, !points.isEmpty else { return }
         context.setShouldAntialias(true)
         var maxValue: Double = 0
-        for opt in points {
-            if let p = opt, p.value > maxValue { maxValue = p.value }
+        var minimum: Double = 0
+        for case let point? in points {
+            maxValue = max(maxValue, point.value)
+            if scale == .linear { minimum = min(minimum, point.value) }
         }
+        // Negative current and power readings extend the linear scale below zero.
+        let extent = maxValue - minimum
 
         let lineColor: NSColor = color
         var gradientColor: NSColor = color.withAlphaComponent(0.5)
@@ -493,7 +492,8 @@ public class LineChartView: ChartView {
         let height: CGFloat = self.frame.height - offset - xLegendHeight
         let chartWidth: CGFloat = self.frame.width - yLegendWidth
         let xRatio: CGFloat = chartWidth / CGFloat(points.count-1)
-        let zero: CGFloat = flipY ? self.frame.height : xLegendHeight
+        let zeroOffset = extent > 0 ? height * (-minimum / extent) : 0
+        let zero = xLegendHeight + (flipY ? height - zeroOffset : zeroOffset)
 
         var lines: [[CGPoint]] = []
         var line: [CGPoint] = []
@@ -509,7 +509,8 @@ public class LineChartView: ChartView {
                 continue
             }
 
-            var y = scaleValue(scale: scale, value: v.value, maxValue: maxValue, zeroValue: zeroValue, maxHeight: height, limit: fixedScale)
+            var y = scaleValue(scale: scale, value: v.value - minimum, maxValue: extent,
+                               zeroValue: zeroValue, maxHeight: height, limit: fixedScale)
             if flipY {
                 y = height - y
             }
@@ -561,7 +562,7 @@ public class LineChartView: ChartView {
 
         self.minMaxLabel.isHidden = !minMax || (self.historyStart != nil && lines.isEmpty)
         if !self.minMaxLabel.isHidden {
-            self.minMaxLabel.stringValue = toolTipFunc?(DoubleValue(maxValue)) ?? "\(Int(maxValue.rounded(toPlaces: 2) * 100))\(suffix)"
+            self.minMaxLabel.stringValue = toolTipFunc?(DoubleValue(maxValue)) ?? "\(Int((maxValue * 100).rounded()))\(suffix)"
             self.minMaxLabel.textColor = self.isDarkMode ? .white : .textColor
             self.minMaxLabel.sizeToFit()
             let y = flipY ? xLegendHeight : height + xLegendHeight - self.minMaxLabel.frame.height
@@ -628,7 +629,8 @@ public class LineChartView: ChartView {
                     line.stroke()
                 }
 
-                let label = "\(step)\(suffix)"
+                let tick = scale == .none ? Double(step) * max(1, maxValue) : Double(step)
+                let label = String(format: "%.0f", tick) + suffix
                 let attrStr = NSAttributedString(string: label, attributes: legendAttributes)
                 attrStr.draw(at: CGPoint(x: 0, y: textY))
             }
@@ -673,9 +675,7 @@ public class LineChartView: ChartView {
                 path.stroke()
 
                 let date = self.dateFormatter.string(from: nearest.value.ts)
-                let roundedValue = Int(nearest.value.value.rounded(toPlaces: 2) * 100)
-                let strValue = "\(roundedValue)\(suffix)"
-                let value = toolTipFunc != nil ? toolTipFunc!(nearest.value) : strValue
+                let value = toolTipFunc?(nearest.value) ?? String(format: "%.0f", nearest.value.value * 100) + suffix
                 drawToolTip(plotRect, nearest.point, value: value, subtitle: date)
             }
         }
@@ -1159,7 +1159,7 @@ public class PieChartView: ChartView {
                 NSAttributedString.Key.paragraphStyle: NSMutableParagraphStyle()
             ]
 
-            let percentage = "\(Int(value.rounded(toPlaces: 2) * 100))%"
+            let percentage = "\(Int((value * 100).rounded()))%"
             let str = NSAttributedString.init(string: percentage, attributes: stringAttributes)
             let size = str.size()
             str.draw(at: CGPoint(x: centerPoint.x - size.width/2, y: centerPoint.y - size.height/2))
@@ -1181,7 +1181,7 @@ public class PieChartView: ChartView {
         self.fadeOrDisplay()
     }
 
-    public func setText(_ value: String) {
+    public func setText(_ value: String?) {
         self.write { self.text = value }
         self.displayIfVisible()
     }
@@ -1418,7 +1418,7 @@ public class ColumnChartView: ChartView {
         if let p = self.cursor {
             let matchingBlock = list.first(where: { $0.path.contains(p) })
             if let block = matchingBlock {
-                let value = "\(Int(block.value.rounded(toPlaces: 2) * 100))%"
+                let value = "\(Int((block.value * 100).rounded()))%"
                 drawToolTip(self.bounds, p, value: value)
             }
         }

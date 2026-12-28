@@ -42,7 +42,7 @@ internal class Preview: PreviewWrapper {
     private var diskRows: [String: DiskRow] = [:]
 
     private var initialized: Bool = false
-    private var initializedSMART: Bool = false
+    private var displayedSMARTDisk: String?
     private var initializedProcesses: Bool = false
 
     private var processes: ProcessesView? = nil
@@ -156,8 +156,8 @@ internal class Preview: PreviewWrapper {
         self.addArrangedSubview(self.topProcesses())
 
         if let value = self.latestCapacity { self.renderCapacity(value) }
-        if let value = self.latestSMART { self.renderSMART(value) }
-        if let value = self.latestActivity { self.renderActivity(value) }
+        if self.displayedSMARTDisk == nil { self.renderSMART() }
+        if let value = self.latestActivity, value.uuid == self.main?.uuid { self.renderActivity(value) }
         if let list = self.latestProcesses { self.renderProcesses(list) }
     }
 
@@ -196,7 +196,7 @@ internal class Preview: PreviewWrapper {
         self.unsafeShutdownsValueField = nil
         self.mediaErrorsValueField = nil
         self.initialized = false
-        self.initializedSMART = false
+        self.displayedSMARTDisk = nil
         self.initializedProcesses = false
         self.disks = nil
         self.diskRows.removeAll()
@@ -352,16 +352,16 @@ internal class Preview: PreviewWrapper {
         view.distribution = .gravityAreas
         view.spacing = 2
 
-        self.smartTotalReadValueField = previewRow(view, title: "\(localizedString("Total read")):", value: "0 KB")
-        self.smartTotalWrittenValueField = previewRow(view, title: "\(localizedString("Total written")):", value: "0 KB")
-        self.temperatureValueField = previewRow(view, title: "\(localizedString("Temperature")):", value: "\(temperature(0))")
-        self.healthValueField = previewRow(view, title: "\(localizedString("Health")):", value: "0%")
-        self.powerCyclesValueField = previewRow(view, title: "\(localizedString("Power cycles")):", value: "0")
-        self.powerOnHoursValueField = previewRow(view, title: "\(localizedString("Power on hours")):", value: "0")
-        self.criticalWarningValueField = previewRow(view, title: "\(localizedString("Critical warning")):", value: localizedString("Unknown"))
-        self.availableSpareValueField = previewRow(view, title: "\(localizedString("Available spare")):", value: localizedString("Unknown"))
-        self.unsafeShutdownsValueField = previewRow(view, title: "\(localizedString("Unsafe shutdowns")):", value: localizedString("Unknown"))
-        self.mediaErrorsValueField = previewRow(view, title: "\(localizedString("Media errors")):", value: localizedString("Unknown"))
+        self.smartTotalReadValueField = previewRow(view, title: "\(localizedString("Total read")):", value: localizedString("Unavailable"))
+        self.smartTotalWrittenValueField = previewRow(view, title: "\(localizedString("Total written")):", value: localizedString("Unavailable"))
+        self.temperatureValueField = previewRow(view, title: "\(localizedString("Temperature")):", value: localizedString("Unavailable"))
+        self.healthValueField = previewRow(view, title: "\(localizedString("Health")):", value: localizedString("Unavailable"))
+        self.powerCyclesValueField = previewRow(view, title: "\(localizedString("Power cycles")):", value: localizedString("Unavailable"))
+        self.powerOnHoursValueField = previewRow(view, title: "\(localizedString("Power on hours")):", value: localizedString("Unavailable"))
+        self.criticalWarningValueField = previewRow(view, title: "\(localizedString("Critical warning")):", value: localizedString("Unavailable"))
+        self.availableSpareValueField = previewRow(view, title: "\(localizedString("Available spare")):", value: localizedString("Unavailable"))
+        self.unsafeShutdownsValueField = previewRow(view, title: "\(localizedString("Unsafe shutdowns")):", value: localizedString("Unavailable"))
+        self.mediaErrorsValueField = previewRow(view, title: "\(localizedString("Media errors")):", value: localizedString("Unavailable"))
 
         return view
     }
@@ -426,6 +426,9 @@ internal class Preview: PreviewWrapper {
         guard let disks = self.disks else { return }
         if (self.window?.isVisible ?? false) || !self.initialized {
             let main = value.first(where: { $0.uuid == self.main?.uuid }) ?? value.first(where: { $0.root })
+            if self.displayedSMARTDisk != main?.uuid {
+                self.renderSMART()
+            }
             if let update = main {
                 self.diskTitle?.title = update.mediaName
                 self.diskTitle?.toolTip = update.mediaName
@@ -532,24 +535,24 @@ internal class Preview: PreviewWrapper {
         DispatchQueue.main.async(execute: {
             self.latestSMART = value
             guard self.contentLoaded else { return }
-            self.renderSMART(value)
+            self.renderSMART()
         })
     }
 
-    private func renderSMART(_ value: Disks) {
-        guard (self.window?.isVisible ?? false) || !self.initializedSMART else { return }
-        guard let update = value.first(where: { $0.uuid == self.main?.uuid }) ?? value.first(where: { $0.root }), let smart = update.smart else { return }
-
-        self.smartTotalReadValueField?.toolTip = "\(smart.totalRead / (512 * 1000))"
-        self.smartTotalWrittenValueField?.toolTip = "\(smart.totalWritten / (512 * 1000))"
-        self.smartTotalReadValueField?.stringValue = Units(bytes: smart.totalRead).getReadableMemory()
-        self.smartTotalWrittenValueField?.stringValue = Units(bytes: smart.totalWritten).getReadableMemory()
-
-        self.temperatureValueField?.stringValue = "\(temperature(Double(smart.temperature)))"
-        self.healthValueField?.stringValue = "\(smart.life)%"
-
-        self.powerCyclesValueField?.stringValue = "\(smart.powerCycles)"
-        self.powerOnHoursValueField?.stringValue = "\(smart.powerOnHours)"
+    private func renderSMART() {
+        let id = self.main?.uuid
+        self.displayedSMARTDisk = id
+        // Never substitute the startup disk's health for an unsupported disk.
+        let smart = self.latestSMART?.first(where: { $0.uuid == id })?.smart ?? smart_t()
+        let missing = localizedString("Unavailable")
+        self.smartTotalReadValueField?.toolTip = smart.totalRead.map { "\($0 / (512 * 1000))" }
+        self.smartTotalWrittenValueField?.toolTip = smart.totalWritten.map { "\($0 / (512 * 1000))" }
+        self.smartTotalReadValueField?.stringValue = smart.totalRead.map { Units(bytes: $0).getReadableMemory() } ?? missing
+        self.smartTotalWrittenValueField?.stringValue = smart.totalWritten.map { Units(bytes: $0).getReadableMemory() } ?? missing
+        self.temperatureValueField?.stringValue = smart.temperature.map { temperature(Double($0)) } ?? missing
+        self.healthValueField?.stringValue = smart.life.map { "\($0)%" } ?? missing
+        self.powerCyclesValueField?.stringValue = smart.powerCycles.map(String.init) ?? missing
+        self.powerOnHoursValueField?.stringValue = smart.powerOnHours.map(String.init) ?? missing
 
         if let warning = smart.criticalWarning {
             let list = smartCriticalWarnings(warning)
@@ -560,6 +563,8 @@ internal class Preview: PreviewWrapper {
             self.criticalWarningValueField?.textColor = .textColor
         }
 
+        self.availableSpareValueField?.textColor = .textColor
+        self.availableSpareValueField?.toolTip = nil
         if let spare = smart.availableSpare {
             self.availableSpareValueField?.stringValue = "\(spare)%"
             if let threshold = smart.spareThreshold {
@@ -579,7 +584,6 @@ internal class Preview: PreviewWrapper {
             self.mediaErrorsValueField?.stringValue = localizedString("Unavailable")
             self.mediaErrorsValueField?.textColor = .textColor
         }
-        self.initializedSMART = true
     }
 
     internal func activityCallback(_ value: Disks) {
@@ -774,18 +778,17 @@ private class LegendView: NSStackView {
     }
 
     private func legend(free: Int64) -> String {
+        guard self.size > 0 else { return localizedString("Unavailable") }
+        let free = min(self.size, max(0, free))
         var value: String
         var percentage: Int
 
         if self.showUsedSpace {
-            var usedSpace = self.size - free
-            if usedSpace < 0 {
-                usedSpace = 0
-            }
-            percentage = Int((Double(self.size - free) / Double(self.size)) * 100)
+            let usedSpace = self.size - free
+            percentage = Int((Double(usedSpace) / Double(self.size) * 100).rounded())
             value = localizedString("Used disk memory", DiskSize(usedSpace).getReadableMemory(), DiskSize(self.size).getReadableMemory())
         } else {
-            percentage = Int((Double(free) / Double(self.size)).rounded(toPlaces: 2) * 100)
+            percentage = Int((Double(free) / Double(self.size) * 100).rounded())
             value = localizedString("Free disk memory", DiskSize(free).getReadableMemory(), DiskSize(self.size).getReadableMemory())
         }
 

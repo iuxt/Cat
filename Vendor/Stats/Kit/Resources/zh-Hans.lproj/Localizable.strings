@@ -601,7 +601,7 @@
 "The process list is hidden in the popup." = "弹出窗口中已隐藏进程列表。";
 "Disk monitoring" = "磁盘监视";
 "Disk to monitor" = "监视磁盘";
-"Read/write update interval" = "读写更新间隔";
+"Capacity update interval" = "容量更新间隔";
 "Disk health" = "磁盘健康状况";
 "Read SMART data" = "读取 SMART 数据";
 "Network traffic" = "流量统计";
@@ -650,3 +650,44 @@
 "Uses ip.mac-stats.com." = "通过 ip.mac-stats.com 查询。";
 "Check Internet connectivity" = "探测网络连通性";
 "Contacts captive.apple.com every second by default." = "默认每秒访问一次 captive.apple.com。";
+
+// GPU and sensor readings
+"ANE utilization is estimated from power. FPS counts display swaps across all displays." = "ANE 利用率根据功耗估算。FPS 为所有显示器每秒交换的画面总数。";
+"The popup lists the %0 processes using the most GPU time." = "弹出窗口会列出占用 GPU 时间最多的 %0 个进程。";
+"Temperature units" = "温度单位";
+"Average System Total" = "整机平均功率";
+"System Total" = "整机功率";
+"Total System Consumption" = "整机累计能耗";
+"Average CPU" = "CPU 平均温度";
+"Hottest CPU" = "CPU 最高温度";
+"Average GPU" = "GPU 平均温度";
+"Hottest GPU" = "GPU 最高温度";
+"Average SOC" = "SoC 平均温度";
+"Hottest SOC" = "SoC 最高温度";
+"CPU Power" = "CPU 功率";
+"GPU Power" = "GPU 功率";
+"ANE Power" = "ANE 功率";
+"RAM Power" = "RAM 功率";
+"PCI Power" = "PCI 功率";
+"Choose sensors in the Module tab. Drag rows to reorder." = "在“模块”中选择传感器。拖动下方的行可调整显示顺序。";
+"Choose the fans available on this Mac in the Module tab." = "在“模块”中选择此 Mac 可读取的风扇。";
+
+// Hardware sensor labels
+"Airflow left" = "左侧气流";
+"Airflow right" = "右侧气流";
+"Memory Proximity" = "内存附近";
+"Brightness" = "亮度";
+"Display Backlight" = "显示屏背光";
+"DC In" = "直流输入";
+"Thunderbolt Left" = "左侧雷雳端口";
+"Thunderbolt Right" = "右侧雷雳端口";
+"12V rail" = "12 V 供电";
+"Power Delivery Brightness" = "亮度调节供电";
+"Airport" = "无线网卡";
+"Ambient" = "环境温度";
+"Neural engine" = "神经网络引擎";
+"Power management unit dev" = "电源管理单元设备";
+"Power management unit die" = "电源管理单元芯片";
+"Power manager die" = "电源管理芯片";
+"Thermal zone" = "热区";
+"Heatpipe" = "热管";

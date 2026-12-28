@@ -411,11 +411,11 @@ internal class Popup: PopupWrapper {
     }
 
     private func renderLoad(_ value: CPU_Load) {
-        self.systemField?.stringValue = "\(Int(value.systemLoad.rounded(toPlaces: 2) * 100))%"
-        self.userField?.stringValue = "\(Int(value.userLoad.rounded(toPlaces: 2) * 100))%"
-        self.idleField?.stringValue = "\(Int(value.idleLoad.rounded(toPlaces: 2) * 100))%"
+        self.systemField?.stringValue = "\(Int((value.systemLoad * 100).rounded()))%"
+        self.userField?.stringValue = "\(Int((value.userLoad * 100).rounded()))%"
+        self.idleField?.stringValue = "\(Int((value.idleLoad * 100).rounded()))%"
 
-        self.circle?.toolTip = "\(localizedString("CPU usage")): \(Int(value.totalUsage.rounded(toPlaces: 2) * 100))%"
+        self.circle?.toolTip = "\(localizedString("CPU usage")): \(Int((value.totalUsage * 100).rounded()))%"
         self.circle?.setValue(value.totalUsage)
         self.circle?.setSegments([
             ColorValue(value.systemLoad, color: self.systemColor),
@@ -425,13 +425,13 @@ internal class Popup: PopupWrapper {
         self.circle?.display()
 
         if let field = self.eCoresField, let usage = value.usageECores {
-            field.stringValue = "\(Int(usage * 100))%"
+            field.stringValue = "\(Int((usage * 100).rounded()))%"
         }
         if let field = self.pCoresField, let usage = value.usagePCores {
-            field.stringValue = "\(Int(usage * 100))%"
+            field.stringValue = "\(Int((usage * 100).rounded()))%"
         }
         if let field = self.sCoresField, let usage = value.usageSCores {
-            field.stringValue = "\(Int(usage * 100))%"
+            field.stringValue = "\(Int((usage * 100).rounded()))%"
         }
 
         var usagePerCore: [ColorValue] = []
@@ -567,8 +567,8 @@ internal class Popup: PopupWrapper {
 
         self.sliderView = self.sliderView(
             action: #selector(self.toggleLineChartFixedScale),
-            value: Int(self.lineChartFixedScale * 100),
-            initialValue: "\(Int(self.lineChartFixedScale * 100)) %"
+            value: Int((self.lineChartFixedScale * 100).rounded()),
+            initialValue: "\(Int((self.lineChartFixedScale * 100).rounded())) %"
         )
         self.chartPrefSection = PreferencesSection(group: "Chart history settings", [
             PreferencesRow(localizedString("Chart history"), component: self.selectView(

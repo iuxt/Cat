@@ -21,12 +21,12 @@ public struct stats: Codable {
 }
 
 public struct smart_t: Codable {
-    var temperature: Int = 0
-    var life: Int = 0
-    var totalRead: Int64 = 0
-    var totalWritten: Int64 = 0
-    var powerCycles: Int = 0
-    var powerOnHours: Int = 0
+    var temperature: Int? = nil
+    var life: Int? = nil
+    var totalRead: Int64? = nil
+    var totalWritten: Int64? = nil
+    var powerCycles: Int? = nil
+    var powerOnHours: Int? = nil
     var criticalWarning: Int? = nil
     var availableSpare: Int? = nil
     var spareThreshold: Int? = nil
@@ -242,7 +242,11 @@ public class Disk: Module {
         }
         self.settingsView.callback = { [weak self] in
             self?.capacityReader?.refresh()
-            self?.smartReader?.refresh()
+            if Store.shared.bool(key: "Disk_SMART", defaultValue: true) {
+                self?.smartReader?.refresh()
+            } else {
+                self?.SMARTCallback(Disks())
+            }
         }
         self.settingsView.setInterval = { [weak self] value in
             self?.capacityReader?.setInterval(value)
@@ -288,7 +292,9 @@ public class Disk: Module {
     private func SMARTCallback(_ value: Disks) {
         guard self.enabled else { return }
 
-        self.popupView.smartCallback(value)
-        self.previewView.smartCallback(value)
+        // A read already in flight can complete after the user turns SMART off.
+        let current = Store.shared.bool(key: "Disk_SMART", defaultValue: true) ? value : Disks()
+        self.popupView.smartCallback(current)
+        self.previewView.smartCallback(current)
     }
 }

@@ -704,10 +704,12 @@ public class PreferencesSection: NSStackView {
             field.stringValue = text
             return
         }
-        let field = NSTextField(labelWithString: text)
+        let field = NSTextField(wrappingLabelWithString: text)
         field.font = .preferredFont(forTextStyle: .callout)
         field.textColor = .secondaryLabelColor
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         self.addArrangedSubview(field)
+        field.widthAnchor.constraint(equalTo: self.widthAnchor).isActive = true
         self.footerField = field
     }
 

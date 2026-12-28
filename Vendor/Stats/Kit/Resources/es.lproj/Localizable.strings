@@ -601,7 +601,7 @@
 "The process list is hidden in the popup." = "La lista de procesos está oculta en la ventana emergente.";
 "Disk monitoring" = "Monitorización del disco";
 "Disk to monitor" = "Disco que se va a monitorizar";
-"Read/write update interval" = "Intervalo de actualización de lectura y escritura";
+"Capacity update interval" = "Intervalo de actualización de la capacidad";
 "Disk health" = "Estado del disco";
 "Read SMART data" = "Leer datos SMART";
 "Network traffic" = "Tráfico de red";
@@ -650,3 +650,44 @@
 "Uses ip.mac-stats.com." = "Consulta ip.mac-stats.com.";
 "Check Internet connectivity" = "Comprobar la conexión a internet";
 "Contacts captive.apple.com every second by default." = "Por omisión, se conecta a captive.apple.com cada segundo.";
+
+// GPU and sensor readings
+"ANE utilization is estimated from power. FPS counts display swaps across all displays." = "El uso del ANE se estima a partir de la potencia. Los FPS suman los cambios de fotograma de todas las pantallas.";
+"The popup lists the %0 processes using the most GPU time." = "La ventana emergente muestra los %0 procesos que más tiempo de GPU consumen.";
+"Temperature units" = "Unidades de temperatura";
+"Average System Total" = "Potencia media del sistema";
+"System Total" = "Potencia del sistema";
+"Total System Consumption" = "Energía total consumida";
+"Average CPU" = "Temperatura media CPU";
+"Hottest CPU" = "Temperatura máxima CPU";
+"Average GPU" = "Temperatura media GPU";
+"Hottest GPU" = "Temperatura máxima GPU";
+"Average SOC" = "Temperatura media SoC";
+"Hottest SOC" = "Temperatura máxima SoC";
+"CPU Power" = "Potencia CPU";
+"GPU Power" = "Potencia GPU";
+"ANE Power" = "Potencia ANE";
+"RAM Power" = "Potencia RAM";
+"PCI Power" = "Potencia PCI";
+"Choose sensors in the Module tab. Drag rows to reorder." = "Elige los sensores en Módulo. Arrastra las filas para cambiar el orden.";
+"Choose the fans available on this Mac in the Module tab." = "Elige los ventiladores disponibles en este Mac en la pestaña Módulo.";
+
+// Hardware sensor labels
+"Airflow left" = "Flujo de aire izquierdo";
+"Airflow right" = "Flujo de aire derecho";
+"Memory Proximity" = "Cerca de la memoria";
+"Brightness" = "Brillo";
+"Display Backlight" = "Retroiluminación de la pantalla";
+"DC In" = "Entrada de CC";
+"Thunderbolt Left" = "Thunderbolt izquierdo";
+"Thunderbolt Right" = "Thunderbolt derecho";
+"12V rail" = "Alimentación de 12 V";
+"Power Delivery Brightness" = "Alimentación del brillo";
+"Airport" = "Tarjeta Wi-Fi";
+"Ambient" = "Temperatura ambiente";
+"Neural engine" = "Neural Engine";
+"Power management unit dev" = "Dispositivo PMU";
+"Power management unit die" = "Chip PMU";
+"Power manager die" = "Chip de gestión de energía";
+"Thermal zone" = "Zona térmica";
+"Heatpipe" = "Tubo de calor";

@@ -11,9 +11,16 @@ struct ResourceMonitorPreview: View {
 
     private var rangeKey: String { "\(kind.rawValue)_previewRange" }
 
-    private var title: String {
+    private func title(for summary: PreviewSummary) -> String {
         switch kind {
         case .cpu: AppLocalization.localized("Usage history")
+        case .gpu: Kit.localizedString("GPU utilization")
+        case .sensors:
+            if case .sensors(let readings) = summary.reading, let first = readings.first {
+                first.label
+            } else {
+                Kit.localizedString("History")
+            }
         case .memory: Kit.localizedString("Memory usage history")
         case .network: AppLocalization.localized("Traffic history")
         case .disk: AppLocalization.localized("Read / Write history")
@@ -22,7 +29,7 @@ struct ResourceMonitorPreview: View {
 
     private var caption: String {
         switch kind {
-        case .cpu: AppLocalization.localized("Usage")
+        case .cpu, .gpu: AppLocalization.localized("Usage")
         case .disk: AppLocalization.localized("Used space")
         default: Kit.localizedString("Used")
         }
@@ -113,6 +120,24 @@ struct ResourceMonitorPreview: View {
                 rate(upload, name: "Uploading", icon: "arrow.up", color: summary.primary.color)
                 rate(download, name: "Downloading", icon: "arrow.down", color: summary.secondary?.color ?? .systemBlue)
             }
+        case let .sensors(readings):
+            VStack(spacing: 9) {
+                ForEach(readings.indices, id: \.self) { index in
+                    HStack(spacing: 7) {
+                        if index == 0 {
+                            Circle().fill(Color(nsColor: summary.primary.color)).frame(width: 8, height: 8)
+                        }
+                        Text(readings[index].label).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Text(readings[index].value)
+                            .font(index == 0 ? .title2.weight(.semibold) : .body.weight(.medium))
+                            .layoutPriority(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
         case nil:
             Text(appLocalized: "Waiting…").foregroundStyle(.secondary)
         }
@@ -136,7 +161,7 @@ struct ResourceMonitorPreview: View {
         let elapsed = hours == 0 ? DateComponents(second: -60) : DateComponents(hour: -hours)
         return VStack(spacing: 5) {
             HStack {
-                Text(title).fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title(for: summary)).fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 Picker(Kit.localizedString("Chart history"), selection: $hours) {
                     ForEach(PreviewHistoryControl.ranges, id: \.self) { range in
@@ -200,9 +225,22 @@ private struct MonitorHistoryChart: View {
         let start = date.addingTimeInterval(-60)
         let points = series.points.drop { live && ($0?.ts ?? .distantPast) < start }
         let dual = summary.secondary != nil
-        let peak = dual ? max(1, points.compactMap { $0?.value }.max() ?? 0) : 1
-        let baseline = dual ? bounds.midY : bounds.maxY
+        // Sensors can exceed 100 (e.g. watts) or dip below zero (battery current).
+        // Keep zero in view without applying the utilization chart's 0...1 clamp.
+        let lower: Double
+        let upper: Double
+        if case .sensors = summary.reading {
+            let values = points.compactMap { $0?.value }.filter(\.isFinite)
+            lower = min(0, values.min() ?? 0)
+            upper = max(0, values.max() ?? 0)
+        } else {
+            lower = 0
+            upper = dual ? max(1, points.compactMap { $0?.value }.max() ?? 0) : 1
+        }
+        let span = upper > lower ? upper - lower : 1
+        let origin = dual ? bounds.midY : bounds.maxY
         let height = (down ? 1 : -1) * (dual ? bounds.height / 2 : bounds.height)
+        let baseline = origin + height * (-lower / span)
         let color = Color(nsColor: series.color)
         var stroke = Path()
         var fill = Path()
@@ -230,7 +268,7 @@ private struct MonitorHistoryChart: View {
             let position = live ? sample.ts.timeIntervalSince(start) / 60 : Double(i) / Double(max(1, points.count - 1))
             let point = CGPoint(
                 x: bounds.minX + bounds.width * min(1, position),
-                y: baseline + height * min(1, max(0, sample.value / peak))
+                y: origin + height * min(1, max(0, (sample.value - lower) / span))
             )
             if first == nil {
                 first = point
@@ -247,7 +285,7 @@ private struct MonitorHistoryChart: View {
         guard let latest else { return }
         context.fill(fill, with: .linearGradient(
             Gradient(colors: [color.opacity(0.045), color.opacity(0.36)]),
-            startPoint: CGPoint(x: 0, y: baseline), endPoint: CGPoint(x: 0, y: baseline + height)
+            startPoint: CGPoint(x: 0, y: origin), endPoint: CGPoint(x: 0, y: origin + height)
         ))
         context.stroke(stroke, with: .color(color), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
         let marker = Path(ellipseIn: CGRect(x: latest.x - 3, y: latest.y - 3, width: 6, height: 6))

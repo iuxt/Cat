@@ -12,6 +12,8 @@ extension ResourceMonitorKind {
     var settingsTab: Tabs {
         switch self {
         case .cpu: .monitorCPU
+        case .gpu: .monitorGPU
+        case .sensors: .monitorSensors
         case .memory: .monitorMemory
         case .disk: .monitorDisk
         case .network: .monitorNetwork
@@ -22,6 +24,8 @@ extension ResourceMonitorKind {
 enum Tabs: String, CaseIterable, Identifiable {
     case general = "Startup & Finder"
     case monitorCPU = "CPU"
+    case monitorGPU = "GPU"
+    case monitorSensors = "Sensors"
     case monitorMemory = "Memory"
     case monitorDisk = "Disk"
     case monitorNetwork = "Network"
@@ -56,7 +60,7 @@ enum Tabs: String, CaseIterable, Identifiable {
         if monitorKind?.settingsPane(matching: query) != nil { return true }
         let keywords: [String] = switch self {
         case .general: ["Startup & Menu Bar", "Finder Extension", "Launch at login", "Show Cat tools icon in menu bar"]
-        case .monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork: ["Menu Bar"]
+        case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors: ["Menu Bar"]
         case .management: ["Backup", "Export Settings", "Import Settings", "Logs", "Reset All Settings…"]
         case .actions: RCAction.all.filter { !$0.isArchive && $0.id != RCAction.pgpEncryptID }.map(\.name)
         case .archiveMenu: RCAction.all.filter(\.isArchive).map(\.name)
@@ -88,7 +92,7 @@ enum Tabs: String, CaseIterable, Identifiable {
         case .inputMethods: "character.bubble"
         case .inputRules: "app.badge"
         case .general: "power"
-        case .monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork: monitorKind?.symbol ?? "waveform.path.ecg"
+        case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors: monitorKind?.symbol ?? "waveform.path.ecg"
         case .management: "externaldrive"
         case .apps: "app.badge"
         case .actions: "bolt"
@@ -110,7 +114,7 @@ enum Tabs: String, CaseIterable, Identifiable {
         case .archives, .archiveMenu, .archiveAssociations: .archives
         case .pgpPreferences, .pgpKeys, .pgpAssociations: .openPGP
         case .inputMethods, .inputRules: .inputMethods
-        case .monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork: .resourceMonitor
+        case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors: .resourceMonitor
         case .general, .management, .about: .general
         }
     }
@@ -149,7 +153,7 @@ enum SettingsModule: String, CaseIterable, Identifiable {
         case .archives: [.archives, .archiveMenu, .archiveAssociations]
         case .openPGP: [.pgpPreferences, .pgpKeys, .pgpAssociations]
         case .inputMethods: [.inputMethods, .inputRules]
-        case .resourceMonitor: [.monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork]
+        case .resourceMonitor: ResourceMonitorKind.sidebarOrder.map(\.settingsTab)
         case .general: [.general, .management, .about]
         }
     }
@@ -192,7 +196,7 @@ struct SettingsView: View {
             InputMethodSettingsView(section: .applicationRules, removal: $removal)
         case .general:
             GeneralSettingsTabView(section: .startup, finderExtensionStatus: finderExtensionStatus)
-        case .monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork:
+        case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors:
             if let kind = tab.monitorKind {
                 ResourceMonitorSettingsView(kind: kind, showPreview: showMonitorPreview, pane: $monitorPane)
             }

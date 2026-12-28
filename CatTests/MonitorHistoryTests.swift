@@ -1,0 +1,51 @@
+import Foundation
+import Testing
+@testable import GPU
+import Kit
+
+@MainActor
+struct MonitorHistoryTests {
+    @Test func changingGPUSeparatesLiveAndMinuteCharts() throws {
+        let preview = Preview(.GPU)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        func device(id: String, usage: Int) throws -> GPU_Info {
+            let fields: NSDictionary = ["IOClass": "Intel", "PerformanceStatistics": ["Device Utilization %": usage]]
+            return try #require(InfoReader.parseDevice(fields, id: id, parentModel: nil, ane: nil, fps: nil))
+        }
+        let first = try device(id: "a", usage: 20)
+        let second = try device(id: "b", usage: 75)
+        let initial = GPUSample(devices: [first, second], date: date)
+        #expect(initial.selection("automatic")?.id == "b")
+        #expect(initial.selection("disconnected")?.id == "b")
+        #expect(initial.selection("a")?.id == "a")
+        preview.record(initial)
+        preview.loadCallback(initial.selection("a"), at: date)
+        preview.loadCallback(initial.selection("b"), at: date)
+        preview.loadCallback(initial.selection("a"), at: date)
+        let next = try device(id: "b", usage: 25)
+        let sample = GPUSample(devices: [first, next], date: date.addingTimeInterval(1))
+        preview.record(sample)
+        preview.loadCallback(sample.selection("automatic"), at: sample.date)
+        #expect(preview.summary(hours: 0, at: date)?.primary.points.compactMap { $0?.value } == [0.25])
+        #expect(preview.summary(hours: 1, at: date)?.primary.points.compactMap { $0?.value } == [0.50])
+        preview.loadCallback(nil, at: date.addingTimeInterval(2))
+        #expect(preview.summary(hours: 0, at: date) == nil)
+        preview.loadCallback(first, at: date.addingTimeInterval(3))
+        #expect(preview.summary(hours: 0, at: date)?.primary.points.compactMap { $0?.value } == [0.2])
+    }
+
+    @Test func queuedSamplesCannotCrossAnOffOnCycle() async throws {
+        var received: [Int] = []
+        let reader = Reader<Int>(.sensors) { sample in
+            if let sample { received.append(sample) }
+        }
+        defer { reader.stop() }
+        reader.start()
+        reader.callback(1)
+        reader.stop()
+        reader.start()
+        reader.callback(2)
+        for _ in 0..<50 where received.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(received == [2])
+    }
+}

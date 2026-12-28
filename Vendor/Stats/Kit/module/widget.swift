@@ -11,11 +11,17 @@
 
 import Cocoa
 
-public enum widget_t: String {
+public enum widget_t: String, CaseIterable {
     case lineChart = "line_chart"
     case mini
     case networkChart = "network_chart"
     case speed
+    case barChart = "bar_chart"
+    case stack = "sensors"
+    case label
+    case tachometer
+    case text
+    case icon
 
     public func name() -> String {
         switch self {
@@ -23,6 +29,12 @@ public enum widget_t: String {
         case .mini: return localizedString("Mini widget")
         case .networkChart: return localizedString("Network chart widget")
         case .speed: return localizedString("Speed widget")
+        case .barChart: return localizedString("Bar chart widget")
+        case .stack: return localizedString("Stack widget")
+        case .label: return localizedString("Label widget")
+        case .tachometer: return localizedString("Tachometer widget")
+        case .text: return localizedString("Text widget")
+        case .icon: return localizedString("Icon widget")
         }
     }
 }
@@ -119,20 +131,35 @@ public final class SWidget {
     public private(set) var menuBarItem: NSStatusItem?
     public var isActive: Bool { self.menuBarItem != nil }
 
-    private var identifier: String { "\(self.module)_\(self.type.rawValue)" }
+    private let identifier: String
 
-    init(config: module_c) {
-        self.type = config.widget
+    init(type: widget_t, config: module_c) {
+        self.type = type
         self.module = config.name
+        // The position belongs to the module. Keep it across style changes and relaunches.
+        self.identifier = "\(config.name)_\(config.widget.rawValue)"
+        let options = config.widgetConfigs[type.rawValue] ?? [:]
         switch self.type {
         case .lineChart:
-            self.item = LineChart(title: self.module, config: config.widgetConfig)
+            self.item = LineChart(title: self.module, config: options)
         case .mini:
-            self.item = Mini(title: self.module, config: config.widgetConfig)
+            self.item = Mini(title: self.module, config: options)
         case .networkChart:
-            self.item = NetworkChart(title: self.module, config: config.widgetConfig)
+            self.item = NetworkChart(title: self.module, config: options)
         case .speed:
-            self.item = SpeedWidget(title: self.module, config: config.widgetConfig)
+            self.item = SpeedWidget(title: self.module, config: options)
+        case .barChart:
+            self.item = BarChart(title: self.module, config: options)
+        case .stack:
+            self.item = StackWidget(title: self.module, config: options)
+        case .label:
+            self.item = Label(title: self.module, config: options)
+        case .tachometer:
+            self.item = Tachometer(title: self.module)
+        case .text:
+            self.item = TextWidget(title: self.module)
+        case .icon:
+            self.item = IconWidget(title: self.module, config: options, icon: config.icon)
         }
         self.item.identifier = NSUserInterfaceItemIdentifier(self.type.rawValue)
         self.item.widthHandler = { [weak self] in
@@ -141,12 +168,20 @@ public final class SWidget {
         }
     }
 
-    func enable() {
+    func enable(reusing previous: SWidget? = nil) {
         guard self.menuBarItem == nil else { return }
-        restoreNSStatusItemPosition(id: self.identifier)
-        let statusItem = NSStatusBar.system.statusItem(withLength: self.item.frame.width)
+        let statusItem: NSStatusItem
+        if let previous, let existing = previous.menuBarItem {
+            previous.item.removeFromSuperview()
+            previous.menuBarItem = nil
+            statusItem = existing
+            statusItem.length = self.item.frame.width
+        } else {
+            restoreNSStatusItemPosition(id: self.identifier)
+            statusItem = NSStatusBar.system.statusItem(withLength: self.item.frame.width)
+            statusItem.autosaveName = self.identifier
+        }
         self.menuBarItem = statusItem
-        statusItem.autosaveName = self.identifier
         if let button = statusItem.button {
             self.item.setFrameOrigin(NSPoint(x: 0, y: (button.bounds.height - self.item.frame.height) / 2))
             button.addSubview(self.item)
@@ -182,11 +217,30 @@ public final class SWidget {
 public final class MenuBar {
     public let widgets: [SWidget]
     public var activeWidgets: [SWidget] { self.widgets.filter { $0.isActive } }
+    public var onWidgetChange: (() -> Void)?
+    private(set) var selected: SWidget
 
     init(config: module_c) {
-        self.widgets = [SWidget(config: config)]
+        let primary = SWidget(type: config.widget, config: config)
+        let alternatives = widget_t.allCases.filter {
+            $0 != config.widget && config.widgetConfigs[$0.rawValue] != nil
+        }.sorted {
+            (config.widgetConfigs[$0.rawValue]?["Order"] as? Int ?? 0) <
+            (config.widgetConfigs[$1.rawValue]?["Order"] as? Int ?? 0)
+        }
+        self.widgets = [primary] + alternatives.map { SWidget(type: $0, config: config) }
+        let saved = Store.shared.string(key: "\(config.name)_widget", defaultValue: config.widget.rawValue)
+        self.selected = self.widgets.first { $0.type.rawValue == saved } ?? primary
     }
 
-    func enable() { self.widgets.forEach { $0.enable() } }
-    func disable() { self.widgets.forEach { $0.disable() } }
+    func select(_ widget: SWidget) {
+        guard widget !== self.selected, self.widgets.contains(where: { $0 === widget }) else { return }
+        if self.selected.isActive { widget.enable(reusing: self.selected) }
+        self.selected = widget
+        Store.shared.set(key: "\(widget.module)_widget", value: widget.type.rawValue)
+        self.onWidgetChange?()
+    }
+
+    func enable() { self.selected.enable() }
+    func disable() { self.selected.disable() }
 }
