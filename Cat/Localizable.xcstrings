@@ -81,16 +81,6 @@
         "fr": {"stringUnit": {"state": "translated", "value": "Réseau"}}
       }
     },
-    "Monitor preview": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {"stringUnit": {"state": "translated", "value": "Preview"}},
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "预览"}},
-        "ja": {"stringUnit": {"state": "translated", "value": "プレビュー"}},
-        "es": {"stringUnit": {"state": "translated", "value": "Vista previa"}},
-        "fr": {"stringUnit": {"state": "translated", "value": "Aperçu"}}
-      }
-    },
     "Show CPU in menu bar": {
       "extractionState": "manual",
       "localizations": {

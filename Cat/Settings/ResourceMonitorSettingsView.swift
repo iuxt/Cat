@@ -110,7 +110,6 @@ enum MonitorSettingsPane: Int, CaseIterable {
 
 struct ResourceMonitorSettingsView: View {
     let kind: ResourceMonitorKind
-    let showPreview: Bool
     @Binding var pane: MonitorSettingsPane
     @EnvironmentObject private var monitors: ResourceMonitorService
     @Environment(\.isSettingsPageActive) private var isActive
@@ -128,14 +127,14 @@ struct ResourceMonitorSettingsView: View {
                 ? "Click an icon for details. Hold ⌘ and drag an icon to move it."
                 : "Monitoring is off. Sampling has stopped. Your settings will be kept when you turn it back on."
             ) {
-                if showPreview, let module {
-                    ResourceMonitorPreview(kind: kind, module: module)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 18)
-                }
                 SettingsRow {
                     menuBarPreview
                     SettingsSwitch(kind.menuBarTitle, isOn: isEnabled)
+                }
+                if let module {
+                    ResourceMonitorPreview(kind: kind, module: module)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 18)
                 }
             }
             if let module {

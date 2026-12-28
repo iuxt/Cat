@@ -24,7 +24,7 @@ private struct MonitorSettingsProbe: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                ResourceMonitorSettingsView(kind: kind, showPreview: true, pane: $pane)
+                ResourceMonitorSettingsView(kind: kind, pane: $pane)
             }
             .padding(24)
         }
@@ -298,12 +298,22 @@ struct MonitorProbe {
             }
             if index == 2 { checkPopupShortcut(view, in: host) }
         }
+        let moduleControls = module.settingsView(for: 0)!
+        func moduleSwitchFrame() -> NSRect {
+            host.layoutIfNeeded()
+            let toggle = view.descendants.compactMap { $0 as? NSSwitch }.first {
+                !$0.isDescendant(of: moduleControls)
+            }!
+            return toggle.convert(toggle.bounds, to: view)
+        }
         service.setEnabled(false, for: kind)
         wait()
-        precondition(module.settingsView(for: 0)?.window == nil)
+        precondition(moduleControls.window == nil)
+        let disabledFrame = moduleSwitchFrame()
         service.setEnabled(true, for: kind)
         wait()
-        precondition(module.settingsView(for: 0)?.window === host)
+        precondition(moduleControls.window === host)
+        precondition(moduleSwitchFrame() == disabledFrame, "Enabling \(kind) moved the module switch")
     }
 
     static func checkCPUInteractions(_ panel: PopupWindow) {

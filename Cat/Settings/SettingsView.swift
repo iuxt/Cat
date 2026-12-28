@@ -174,7 +174,6 @@ struct SettingsView: View {
     @State private var search = ""
     @FocusState private var searchFocused: Bool
     @State private var removal: SettingsRemoval?
-    @State private var showMonitorPreview = true
     @State private var monitorPane = MonitorSettingsPane.module
     @State private var finderExtensionStatus: FinderExtensionStatus = .unknown
     @EnvironmentObject private var appState: AppState
@@ -198,7 +197,7 @@ struct SettingsView: View {
             GeneralSettingsTabView(section: .startup, finderExtensionStatus: finderExtensionStatus)
         case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors:
             if let kind = tab.monitorKind {
-                ResourceMonitorSettingsView(kind: kind, showPreview: showMonitorPreview, pane: $monitorPane)
+                ResourceMonitorSettingsView(kind: kind, pane: $monitorPane)
             }
         case .management:
             GeneralSettingsTabView(section: .management)
@@ -295,18 +294,6 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(Text(appLocalized: selectedTab.titleKey))
-            .toolbar {
-                if let kind = selectedTab.monitorKind, monitors.isEnabled(kind) {
-                    ToolbarItem(placement: .primaryAction) {
-                        Toggle(isOn: $showMonitorPreview) {
-                            Label(AppLocalization.localized("Monitor preview"), systemImage: "eye")
-                        }
-                        .toggleStyle(.button)
-                        .labelStyle(.titleAndIcon)
-                        .help(AppLocalization.localized("Monitor preview"))
-                    }
-                }
-            }
             .buttonStyle(.automatic)
             .toggleStyle(.switch)
             .pickerStyle(.menu)

@@ -67,7 +67,7 @@ struct ResourceMonitorPreview: View {
     }
 
     private var unavailable: some View {
-        Label(AppLocalization.localized("Preview Unavailable"), systemImage: "chart.xyaxis.line")
+        Text(appLocalized: "Unavailable")
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, minHeight: 138)
     }
