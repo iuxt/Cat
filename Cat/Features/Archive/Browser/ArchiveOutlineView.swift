@@ -9,6 +9,8 @@ struct ArchiveOutlineView: NSViewRepresentable {
     let expandAll: Bool
     let showsCreatedDate: Bool
     let quickLook: () -> Void
+    var extractAll: () -> Void = {}
+    var chooseDestination: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -22,6 +24,8 @@ struct ArchiveOutlineView: NSViewRepresentable {
         outline.quickLook = { [weak coordinator = context.coordinator] in
             coordinator?.parent.quickLook()
         }
+        outline.coordinator = context.coordinator
+        outline.registerForDraggedTypes([.fileURL])
         outline.style = .plain
         outline.backgroundColor = .clear
         outline.usesAlternatingRowBackgroundColors = false
@@ -72,6 +76,7 @@ struct ArchiveOutlineView: NSViewRepresentable {
         if coordinator.snapshot.id != model.outline.id {
             coordinator.suppressSelection = true
             let origin = scroll.contentView.bounds.origin
+            let returningFromSearch = coordinator.snapshot.children.isEmpty && !model.isFiltering
             coordinator.snapshot = model.outline
             // A flat search result temporarily hides all ancestors. Preserve their
             // original archive IDs (including trailing slashes) across reloads.
@@ -80,7 +85,7 @@ struct ArchiveOutlineView: NSViewRepresentable {
             coordinator.expandedIDs = expandedIDs
             if !model.outline.children.isEmpty {
                 for id in expandedIDs.sorted(by: { $0.count < $1.count }) {
-                    if let node = coordinator.nodes[id] { outline.expandItem(node) }
+                    if let node = coordinator.nodes[id], outline.row(forItem: node) >= 0 { outline.expandItem(node) }
                 }
             }
             if !coordinator.hasLoaded && !model.outline.roots.isEmpty {
@@ -91,6 +96,18 @@ struct ArchiveOutlineView: NSViewRepresentable {
             }
             scroll.contentView.scroll(to: origin)
             scroll.reflectScrolledClipView(scroll.contentView)
+            if returningFromSearch, let selected = model.selectedEntry {
+                var path = ""
+                for component in selected.parent.split(separator: "/") {
+                    path = path.isEmpty ? String(component) : path + "/" + component
+                    if let node = coordinator.nodes[path] ?? coordinator.nodes[path + "/"] {
+                        outline.expandItem(node)
+                    }
+                }
+                if let node = coordinator.nodes[selected.id], outline.row(forItem: node) >= 0 {
+                    outline.scrollRowToVisible(outline.row(forItem: node))
+                }
+            }
             coordinator.suppressSelection = false
         }
         if coordinator.expansionRequest != expansionRequest {
@@ -281,9 +298,25 @@ struct ArchiveOutlineView: NSViewRepresentable {
     }
 }
 
-/// Only intercept Space in the table, never in the search or password fields.
+/// Scope archive shortcuts to the table, never the search or password fields.
 private final class ArchiveOutlineTable: NSOutlineView {
     var quickLook: (() -> Void)?
+    weak var coordinator: ArchiveOutlineView.Coordinator?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        window?.makeFirstResponder(self)
+        let clicked = row(at: convert(event.locationInWindow, from: nil))
+        return coordinator?.contextMenu(row: clicked)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, coordinator?.handleShortcut(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    @objc func copy(_ sender: Any?) {
+        coordinator?.parent.model.copyFiles()
+    }
 
     override func keyDown(with event: NSEvent) {
         if event.charactersIgnoringModifiers == " ", event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,

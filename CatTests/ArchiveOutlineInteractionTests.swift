@@ -128,3 +128,70 @@ struct ArchiveOutlineInteractionTests {
         host.layoutSubtreeIfNeeded()
     }
 }
+
+extension ArchiveOutlineInteractionTests {
+    @Test func contextSelectionSearchClipboardAndReload() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cat-menu-\(UUID())")
+        let folder = root.appendingPathComponent("files/sub/nested")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["first.txt", "second.txt"] {
+            try Data(name.utf8).write(to: folder.appendingPathComponent(name))
+        }
+        let archive = try await ArchiveService.perform(.init(operation: .zip, urls: [root.appendingPathComponent("files")]))
+        let model = ArchiveBrowserModel(url: archive)
+        defer { model.close() }
+        let host = NSHostingView(rootView: ArchiveBrowserView(model: model, close: {}))
+        let window = NSWindow(contentRect: NSRect(x: -8000, y: -5000, width: 1200, height: 720),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        model.load()
+        try await waitUntil(host) { !model.loading && !model.entries.isEmpty && Self.outline(in: host) != nil }
+        let outline = try #require(Self.outline(in: host))
+        let coordinator = try #require(outline.delegate as? ArchiveOutlineView.Coordinator)
+        #expect(model.canEdit)
+        let blank = try #require(coordinator.contextMenu(row: -1))
+        #expect(blank.item(withTitle: AppLocalization.localized("Add Files…"))?.isEnabled == true)
+        let rootMenu = try #require(coordinator.contextMenu(row: 0))
+        #expect(rootMenu.item(withTitle: AppLocalization.localized("Replace File…")) == nil)
+        #expect(model.selectedEntry?.name == "files")
+
+        model.search = "txt"
+        try await waitUntil(host) { model.outline.roots.count == 2 && outline.numberOfRows == 2 && model.selection == nil }
+        outline.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
+        let multi = try #require(coordinator.contextMenu(row: 1))
+        #expect(model.selectedEntries.count == 2)
+        #expect(multi.item(withTitle: AppLocalization.localized("Rename Archive Item…")) == nil)
+        let delete = String(format: AppLocalization.localized("Delete %lld Items from Archive…"), Int64(2))
+        #expect(multi.item(withTitle: delete)?.isEnabled == true)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        model.copyFiles(to: board)
+        try await waitUntil(host) { !model.extracting }
+        let urls = try #require(board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])
+        #expect(urls.count == 2)
+        outline.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+        let menu = try #require(coordinator.contextMenu(row: 0))
+        #expect(model.selectedEntry?.name == "first.txt")
+        #expect(menu.item(withTitle: AppLocalization.localized("Open With"))?.submenu?.items.isEmpty == false)
+        #expect(menu.item(withTitle: AppLocalization.localized("Replace File…"))?.isEnabled == true)
+        let show = menu.indexOfItem(withTitle: AppLocalization.localized("Show in Containing Folder"))
+        try #require(show >= 0)
+        menu.performActionForItem(at: show)
+        try await waitUntil(host) { !model.isFiltering && outline.numberOfRows == 5 }
+        #expect(model.selectedEntry?.name == "first.txt")
+        #expect(outline.selectedRow == 3)
+        let item = try #require(model.selectedEntry)
+        model.edit(.rename(item, "renamed.txt"))
+        try await waitUntil(host) { !model.busy && model.selectedEntry?.name == "renamed.txt" && model.previewText == "first.txt" }
+        #expect(outline.selectedRow == 3)
+        let renamed = try #require(model.selectedEntry)
+        model.edit(.delete([renamed]))
+        try await waitUntil(host) { !model.busy && model.fileCount == 1 && outline.numberOfRows == 4 }
+        #expect(Self.outline(in: host) === outline)
+        #expect(model.selectedIDs.isEmpty)
+        model.close()
+        for url in urls { #expect(try Data(contentsOf: url) == Data(url.lastPathComponent.utf8)) }
+    }
+}

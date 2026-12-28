@@ -50,6 +50,13 @@ final class ArchiveBrowserModel: ObservableObject {
     private var verificationNeedsPassword = false
     private var extractionTask: Task<Void, Never>?
     private var dragExtractionTask: Task<Void, Error>?
+    private var editor: ArchiveEditor?
+    private var editTask: Task<Void, Never>?
+    @Published private(set) var editing = false
+    @Published var actionNotice: String?
+    var busy: Bool { loading || editing || extracting || dragExtracting || verifying }
+    var canEdit: Bool { !closed && !busy && editor != nil && error == nil && !needsPassword }
+    var selectedEntries: [ArchiveEntry] { selectedIDs.compactMap { index.byID[$0] } }
     private let extractArchive: ArchiveExtraction
 
     init(url: URL, extractArchive: @escaping ArchiveExtraction) {
@@ -74,7 +81,7 @@ final class ArchiveBrowserModel: ObservableObject {
     var selectedEntry: ArchiveEntry? { selection.flatMap { index.byID[$0] } }
 
     func changeEncoding(_ value: ArchiveNameEncoding) {
-        guard !closed, !loading, !verifying, !extracting, !dragExtracting, value != encoding else { return }
+        guard !closed, !busy, value != encoding else { return }
         encoding = value
         selection = nil
         folder = ""
@@ -105,9 +112,11 @@ final class ArchiveBrowserModel: ObservableObject {
         }
     }
 
-    func load(password: String? = nil) {
-        guard !closed, !verifying, !extracting, !dragExtracting else { return }
+    func load(password: String? = nil, selecting path: String? = nil) {
+        guard !closed, !editing, !verifying, !extracting, !dragExtracting else { return }
         task?.cancel()
+        editor = nil
+        actionNotice = nil
         previewTask?.cancel()
         previewing = false
         previewError = nil
@@ -119,16 +128,28 @@ final class ArchiveBrowserModel: ObservableObject {
         task = Task { [weak self] in
             guard let self else { return }
             do {
+                let stamp = try? ArchiveEditor.Stamp(url)
                 let listed = try await ArchiveBrowserService.list(url, password: password, encoding: encoding)
                 try Task.checkCancellation()
-                let built = try await ArchiveBrowserIndex.build(listed)
+                let inspection = await ArchiveEditor.inspect(url, listed: listed, stamp: stamp, encoding: encoding)
+                let built = try await ArchiveBrowserIndex.build(inspection.entries)
                 try Task.checkCancellation()
+                // Keep the old table mounted until the new sorted/filtered rows
+                // and selection are ready together after an edit.
+                let refreshed = try await refreshedOutline(built)
+                try Task.checkCancellation()
+                searchTask?.cancel()
+                editor = inspection.editor
                 index = built
                 entries = built.entries
                 fileCount = built.entries.lazy.filter { !$0.isDirectory }.count
                 folderCount = built.entries.count - fileCount
                 archiveSize = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                updateVisibleEntries()
+                outline = refreshed
+                if let path {
+                    let id = built.byID[path]?.id ?? built.byID[path + "/"]?.id
+                    selection = id
+                }
             } catch is CancellationError { return }
             catch {
                 guard !Task.isCancelled else { return }
@@ -140,6 +161,16 @@ final class ArchiveBrowserModel: ObservableObject {
             selectedIDs = error == nil ? selectedIDs.filter { index.byID[$0] != nil } : []
             if selectedEntry != nil { showPreview() }
             if error == nil, verificationNeedsPassword, password != nil { verify() }
+        }
+    }
+
+    private func refreshedOutline(_ built: ArchiveBrowserIndex) async throws -> ArchiveBrowserOutline {
+        while true {
+            try Task.checkCancellation()
+            let text = search, filter = self.filter, order = sortOrder, folder = self.folder
+            let result = try await built.outline(folder: folder, query: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                                 filter: filter, sortOrder: order)
+            if text == search && filter == self.filter && order == sortOrder && folder == self.folder { return result }
         }
     }
 
@@ -173,7 +204,7 @@ final class ArchiveBrowserModel: ObservableObject {
     }
 
     func showPreview() {
-        guard !closed, !loading, error == nil else { return }
+        guard !closed, !loading, !editing, error == nil else { return }
         previewTask?.cancel()
         previewError = nil
         guard let entry = selectedEntry, !entry.isDirectory else {
@@ -227,7 +258,7 @@ final class ArchiveBrowserModel: ObservableObject {
     func navigate(to path: String) { selection = nil; folder = path; search = ""; showPreview() }
 
     func extractSelected(into folder: URL) {
-        let selected = selectedIDs.compactMap { index.byID[$0] }
+        let selected = selectedEntries
         guard !selected.isEmpty, selected.count == selectedIDs.count else { return }
         extract(selection: selected, destination: folder, closeWindow: {})
     }
@@ -235,8 +266,9 @@ final class ArchiveBrowserModel: ObservableObject {
     func extract(selection: [ArchiveEntry]? = nil, destination: URL? = nil,
                  reveal: @escaping ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
                  closeWindow: @escaping () -> Void) {
-        guard !closed, !loading, !extracting, !verifying, !dragExtracting else { return }
+        guard !closed, !busy else { return }
         extracting = true
+        actionNotice = nil
         extractionError = nil
         clearVerificationResult()
         extractionTask = Task {
@@ -274,8 +306,9 @@ final class ArchiveBrowserModel: ObservableObject {
     }
 
     func verify() {
-        guard !closed, !loading, !extracting, !verifying, !dragExtracting else { return }
+        guard !closed, !busy else { return }
         verifying = true
+        actionNotice = nil
         clearVerificationResult()
         clearExtractionError()
         verificationNeedsPassword = false
@@ -312,11 +345,11 @@ final class ArchiveBrowserModel: ObservableObject {
     func clearPreviewError() { previewError = nil }
 
     func canDrag(_ entry: ArchiveEntry) -> Bool {
-        !closed && !loading && !extracting && !verifying && !dragExtracting && entry.canExtract
+        !closed && !busy && entry.canExtract
     }
 
     func extractDraggedEntry(_ entry: ArchiveEntry, to destination: URL) async throws {
-        guard !closed, !loading, !extracting, !verifying, entry.canExtract else {
+        guard !closed, !loading, !editing, !extracting, !verifying, entry.canExtract else {
             throw ArchiveBrowserError.extractionUnavailable
         }
         // Finder asks for multiple promised files concurrently. Run them in order
@@ -357,9 +390,89 @@ final class ArchiveBrowserModel: ObservableObject {
     func close() {
         guard !closed else { return }
         closed = true
+        editTask?.cancel()
         task?.cancel(); previewTask?.cancel(); searchTask?.cancel(); extractionTask?.cancel(); verificationTask?.cancel()
         for drag in dragTasks.values { drag.cancel() }
         password = nil
         if let previewDirectory { Task { await ArchivePreparedPreview.removeDirectory(previewDirectory) } }
+    }
+}
+
+extension ArchiveBrowserModel {
+    func edit(_ change: ArchiveEditor.Change, backup: Bool = false) {
+        guard canEdit, let editor else { return }
+        editing = true
+        clearExtractionError()
+        clearVerificationResult()
+        actionNotice = nil
+        editTask = Task {
+            do {
+                try await editor.apply(change, backup: backup)
+                guard !closed else { return }
+                editing = false
+                if case .rename(let item, let name) = change {
+                    load(password: password, selecting: item.parent.isEmpty ? name : item.parent + "/" + name)
+                } else {
+                    reload()
+                }
+            } catch {
+                editing = false
+                guard !closed, !Task.isCancelled else { return }
+                extractionError = error.localizedDescription
+                if selectedEntry != nil && !hasCurrentPreview { showPreview() }
+            }
+        }
+    }
+
+    func copyFiles(to pasteboard: NSPasteboard = .general) {
+        let version = pasteboard.changeCount
+        exportSelection { [weak self] urls, directory in
+            guard pasteboard.changeCount == version else { throw ArchiveExternalCopies.Failure.clipboard }
+            pasteboard.clearContents()
+            guard pasteboard.writeObjects(urls as [NSURL]) else { throw ArchiveExternalCopies.Failure.clipboard }
+            ArchiveExternalCopies.shared.keep(directory, pasteboard: pasteboard)
+            self?.actionNotice = AppLocalization.localized("Copied. Paste in Finder.")
+        }
+    }
+
+    func openWith(_ application: URL) {
+        guard selectedEntry?.isDirectory == false else { return }
+        exportSelection { [weak self] urls, directory in
+            ArchiveExternalCopies.shared.keep(directory)
+            NSWorkspace.shared.open(urls, withApplicationAt: application, configuration: .init()) { [weak self] _, error in
+                Task { @MainActor in
+                    if let error { self?.extractionError = error.localizedDescription }
+                    else { self?.actionNotice = AppLocalization.localized("Opened a temporary copy. Changes do not update the archive.") }
+                }
+            }
+        }
+    }
+
+    private func exportSelection(_ finish: @escaping ([URL], URL) throws -> Void) {
+        let selection = selectedEntries
+        guard !closed, !busy, !selection.isEmpty, selection.allSatisfy(\.canExtract) else { return }
+        clearVerificationResult()
+        clearExtractionError()
+        actionNotice = nil
+        extracting = true
+        extractionTask = Task {
+            defer { extracting = false }
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cat-export-\(UUID())", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+                let outputs = try await ArchiveDragExtraction.extract(url, selection: selection, into: directory,
+                                                                      password: password, encoding: encoding)
+                try Task.checkCancellation()
+                try finish(outputs, directory)
+            } catch {
+                await ArchivePreparedPreview.removeDirectory(directory)
+                guard !closed, !Task.isCancelled else { return }
+                extractionError = error.localizedDescription
+                if let problem = error as? ArchiveError, [.passwordRequired, .incorrectPassword].contains(problem) {
+                    needsPassword = true
+                }
+            }
+        }
     }
 }

@@ -10,6 +10,7 @@ struct ArchiveBrowserView: View {
     @State private var password = ""
     @FocusState private var passwordFocused: Bool
     @FocusState private var searchFocused: Bool
+    @State private var quickLookRequest: String?
     @State private var quickLookURL: URL?
     @State private var previewProgressVisible = false
     @State private var showsPreview = true
@@ -17,7 +18,7 @@ struct ArchiveBrowserView: View {
     @State private var expansionRequest = 0
     @State private var showsCreatedDate = false
 
-    private var busy: Bool { model.loading || model.extracting || model.dragExtracting || model.verifying }
+    private var busy: Bool { model.busy }
     private var canQuickLook: Bool {
         model.hasCurrentPreview
     }
@@ -53,12 +54,20 @@ struct ArchiveBrowserView: View {
             }
             .onChange(of: model.selection) {
                 quickLookURL = nil
+                if quickLookRequest != model.selection { quickLookRequest = nil }
                 model.showPreview()
+            }
+            .onChange(of: model.hasCurrentPreview) {
+                if model.hasCurrentPreview, quickLookRequest == model.selection {
+                    quickLookRequest = nil
+                    quickLookURL = model.previewURL
+                }
             }
             .quickLookPreview($quickLookURL)
             .onChange(of: model.loading) {
                 if model.loading {
                     quickLookURL = nil
+                    quickLookRequest = nil
                     showsErrorDetails = false
                 }
             }
@@ -131,6 +140,7 @@ struct ArchiveBrowserView: View {
     }
 
     private var progressMessage: String? {
+        if model.editing { return AppLocalization.localized("Updating archive…") }
         if model.loading { return AppLocalization.localized("Reading archive…") }
         if model.extracting || model.dragExtracting { return AppLocalization.localized("Extracting…") }
         if model.verifying { return AppLocalization.localized("Verifying archive…") }
@@ -143,6 +153,12 @@ struct ArchiveBrowserView: View {
         } else if let error = model.verificationError {
             resultNotice(AppLocalization.localized("Archive verification failed."), detail: error,
                          dismiss: { model.clearVerificationResult() })
+        } else if let message = model.actionNotice {
+            resultNotice(message, symbol: "checkmark.circle.fill", tint: .green, dismiss: { model.actionNotice = nil })
+                .task(id: message) {
+                    do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                    if model.actionNotice == message { model.actionNotice = nil }
+                }
         } else if model.verificationPassed {
             let message = AppLocalization.localized("Archive verification passed. No errors found.")
             resultNotice(message, symbol: "checkmark.circle.fill", tint: .green, dismiss: { model.clearVerificationResult() })
@@ -250,7 +266,7 @@ struct ArchiveBrowserView: View {
     }
 
     @ViewBuilder private var workspace: some View {
-        if !model.loading && model.error == nil {
+        if (!model.loading || !model.entries.isEmpty) && model.error == nil {
             HSplitView {
                 contentsPanel
                     .frame(minWidth: 490, idealWidth: 620, maxWidth: .infinity, maxHeight: .infinity)
@@ -331,7 +347,9 @@ struct ArchiveBrowserView: View {
             .padding(.vertical, 10)
             Divider()
             ArchiveOutlineView(model: model, expansionRequest: expansionRequest, expandAll: expandAll,
-                               showsCreatedDate: showsCreatedDate, quickLook: openQuickLook)
+                               showsCreatedDate: showsCreatedDate, quickLook: openQuickLook,
+                               extractAll: { model.extract(closeWindow: close) }, chooseDestination: chooseDestination)
+                .disabled(model.loading || model.editing)
                 .overlay {
                     if model.outline.roots.isEmpty {
                         if model.isFiltering {
@@ -342,6 +360,7 @@ struct ArchiveBrowserView: View {
                             }
                         } else {
                             ContentUnavailableView(AppLocalization.localized("No Files"), systemImage: "folder")
+                                .allowsHitTesting(false)
                         }
                     }
                 }
@@ -478,8 +497,12 @@ struct ArchiveBrowserView: View {
     }
 
     private func openQuickLook() {
-        guard canQuickLook else { return }
-        quickLookURL = model.previewURL
+        if canQuickLook {
+            quickLookURL = model.previewURL
+        } else if let entry = model.selectedEntry, entry.canPreview && !model.busy {
+            quickLookRequest = entry.id
+            if !model.previewing { model.showPreview() }
+        }
     }
 
     private func fileSize(_ size: Int64) -> String {

@@ -14,6 +14,7 @@ nonisolated private struct SystemArchiveAPI: @unchecked Sendable {
     let next: @convention(c) (OpaquePointer, UnsafeMutablePointer<OpaquePointer?>) -> Int32
     let pathname: @convention(c) (OpaquePointer) -> UnsafePointer<CChar>?
     let size: @convention(c) (OpaquePointer) -> Int64
+    let encrypted: @convention(c) (OpaquePointer) -> Int32
     let filetype: @convention(c) (OpaquePointer) -> UInt32
     let permissions: @convention(c) (OpaquePointer) -> UInt16
     let hardlink: @convention(c) (OpaquePointer) -> UnsafePointer<CChar>?
@@ -48,6 +49,7 @@ nonisolated private struct SystemArchiveAPI: @unchecked Sendable {
         next = try symbol("archive_read_next_header", as: type(of: next))
         pathname = try symbol("archive_entry_pathname_utf8", as: type(of: pathname))
         size = try symbol("archive_entry_size", as: type(of: size))
+        encrypted = try symbol("archive_entry_is_encrypted", as: type(of: encrypted))
         filetype = try symbol("archive_entry_filetype", as: type(of: filetype))
         permissions = try symbol("archive_entry_perm", as: type(of: permissions))
         hardlink = try symbol("archive_entry_hardlink", as: type(of: hardlink))
@@ -165,6 +167,7 @@ nonisolated enum SystemArchiveReader {
                 entries.append(ArchiveEntry(path: name, size: max(0, api.size(entry)),
                                             isDirectory: type == 0o040000,
                                             isLink: type != 0o040000 && type != 0o100000 || api.hardlink(entry) != nil,
+                                            encrypted: api.encrypted(entry) > 0,
                                             hasResourceFork: hasResourceFork(api, entry),
                                             modifiedDate: modified, createdDate: created))
                 guard api.skip(reader) >= 0 else { throw failure(api, reader) }

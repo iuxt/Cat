@@ -25,6 +25,10 @@ nonisolated struct ArchiveEntry: Identifiable, Equatable, Sendable {
     var modifiedDate: Date? = nil
     var createdDate: Date? = nil
 
+    var packedSize: Int64?
+    var crc: String?
+    var block: String?
+
     var normalizedPath: String {
         var result = path
         while result.hasPrefix("./") { result.removeFirst(2) }
@@ -171,6 +175,17 @@ nonisolated enum ArchiveBrowserService {
         } onCancel: { progress.cancel() }
     }
 
+    /// Obtain the literal names used by 7-Zip, including ZIP compression metadata.
+    static func editListing(_ url: URL, progress: ArchiveProgress) throws -> [ArchiveEntry] {
+        guard let format = ArchiveFormat.suffix(for: url), ["zip", "7z"].contains(format) else {
+            throw ArchiveEditor.Failure.readOnly
+        }
+        let data = try capture(url: url, arguments: ["l", "-t" + format, "-slt", "-ba", "-sccUTF-8", "-bd", "--", url.path],
+                               password: nil, limit: 32 * 1_024 * 1_024, progress: progress)
+        guard let listing = String(data: data, encoding: .utf8) else { throw ArchiveBrowserError.invalidListing }
+        return try parseSevenZipListing(listing)
+    }
+
     static func parseSevenZipListing(_ listing: String) throws -> [ArchiveEntry] {
         var entries: [ArchiveEntry] = []
         var fields: [String: String] = [:]
@@ -216,7 +231,9 @@ nonisolated enum ArchiveBrowserService {
                                             || fields["Attributes"]?.contains("lrwx") == true,
                                         encrypted: fields["Encrypted"] == "+",
                                         modifiedDate: date(fields["Modified"]),
-                                        createdDate: date(fields["Created"])))
+                                        createdDate: date(fields["Created"]),
+                                        packedSize: fields["Packed Size"].flatMap(Int64.init),
+                                        crc: fields["CRC"], block: fields["Block"]))
             fields = [:]
         }
         for line in listing.components(separatedBy: "\n") {
@@ -228,6 +245,11 @@ nonisolated enum ArchiveBrowserService {
             fields[key] = String(line[separator.upperBound...]).trimmingCharacters(in: .newlines)
         }
         try finish()
+        // Solid 7z blocks only report a combined packed size on their first file.
+        let shared = Set(entries.compactMap { $0.packedSize == nil ? $0.block : nil })
+        for i in entries.indices {
+            if let block = entries[i].block, !block.isEmpty, shared.contains(block) { entries[i].packedSize = nil }
+        }
         return entries
     }
 

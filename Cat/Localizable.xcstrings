@@ -1,6 +1,416 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Could not copy files. Please try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Could not copy files. Please try again."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "未能复制文件，请重试。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ファイルをコピーできませんでした。もう一度お試しください。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudieron copiar los archivos. Inténtalo de nuevo."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Impossible de copier les fichiers. Réessayez."}}
+      }
+    },
+    "An item with this name already exists in the archive.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "An item with this name already exists in the archive."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "压缩包内已有同名项目。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブに同名の項目があります。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Ya existe un elemento con este nombre en el archivo."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Un élément de ce nom existe déjà dans l’archive."}}
+      }
+    },
+    "Choose regular files or folders without links or the archive itself.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Choose regular files or folders without links or the archive itself."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "请选择普通文件或文件夹，不能包含链接或压缩包自身。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "リンクやアーカイブ自体を含まない通常のファイルまたはフォルダを選択してください。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Elige archivos o carpetas sin enlaces ni el propio archivo comprimido."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Choisissez des fichiers ou dossiers sans liens ni l’archive elle-même."}}
+      }
+    },
+    "Enter a single valid file name.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Enter a single valid file name."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "请输入有效的单个文件名。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "有効なファイル名を1つ入力してください。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Introduce un nombre de archivo válido."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Saisissez un seul nom de fichier valide."}}
+      }
+    },
+    "Only writable, unencrypted ZIP and 7Z archives with unambiguous paths can be edited.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Only writable, unencrypted ZIP and 7Z archives with unambiguous paths can be edited."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "仅可编辑可写、未加密且路径明确的普通 ZIP 和 7Z 压缩包。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "書き込み可能で、暗号化されておらず、パスが一意の ZIP と 7Z のみ編集できます。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Solo se pueden editar ZIP y 7Z sin cifrar, con permiso de escritura y rutas inequívocas."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Seules les archives ZIP et 7Z modifiables, non chiffrées et aux chemins non ambigus peuvent être éditées."}}
+      }
+    },
+    "The archive has changed. Refresh before editing.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The archive has changed. Refresh before editing."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "压缩包已被其他程序修改，请刷新后重试。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブが変更されました。更新してから編集してください。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "El archivo ha cambiado. Actualiza antes de editar."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "L’archive a changé. Actualisez avant de la modifier."}}
+      }
+    },
+    "The edited archive could not be verified. The original was kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "The edited archive could not be verified. The original was kept."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法验证修改后的压缩包，已保留原包。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "変更後のアーカイブを検証できませんでした。元のファイルは保持されました。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudo verificar el archivo editado. Se conservó el original."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Impossible de vérifier l’archive modifiée. L’original a été conservé."}}
+      }
+    },
+    "Copied. Paste in Finder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Copied. Paste in Finder."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已复制，可在访达中粘贴。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "コピーしました。Finder でペーストできます。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Copiado. Pega en Finder."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Copie terminée. Collez dans le Finder."}}
+      }
+    },
+    "Opened a temporary copy. Changes do not update the archive.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Opened a temporary copy. Changes do not update the archive."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已打开临时副本，修改不会写回压缩包。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "一時コピーを開きました。変更はアーカイブに反映されません。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Se abrió una copia temporal. Los cambios no afectan al archivo."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Une copie temporaire a été ouverte. Les modifications n’affectent pas l’archive."}}
+      }
+    },
+    "Updating archive…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Updating archive…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在更新压缩包…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブを更新中…"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Actualizando el archivo…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Mise à jour de l’archive…"}}
+      }
+    },
+    "Add Files…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Add Files…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "添加文件…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ファイルを追加…"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Añadir archivos…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Ajouter des fichiers…"}}
+      }
+    },
+    "Archive is read-only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Archive is read-only"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "压缩包为只读"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "読み出し専用のアーカイブ"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Archivo de solo lectura"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Archive en lecture seule"}}
+      }
+    },
+    "Collapse": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Collapse"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "折叠"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "折りたたむ"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Contraer"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Réduire"}}
+      }
+    },
+    "Copy %lld Items": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Copy %lld Items"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "复制 %lld 项"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "%lld 項目をコピー"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Copiar %lld elementos"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Copier %lld éléments"}}
+      }
+    },
+    "Copy Name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Copy Name"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "复制名称"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "名前をコピー"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Copiar nombre"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Copier le nom"}}
+      }
+    },
+    "Copy Path in Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Copy Path in Archive"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "复制包内路径"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブ内のパスをコピー"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Copiar ruta interna"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Copier le chemin dans l’archive"}}
+      }
+    },
+    "Delete %lld Items from Archive…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Delete %lld Items from Archive…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "从压缩包中删除 %lld 项…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブから %lld 項目を削除…"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Eliminar %lld elementos del archivo…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Supprimer %lld éléments de l’archive…"}}
+      }
+    },
+    "Delete from Archive…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Delete from Archive…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "从压缩包中删除…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブから削除…"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Eliminar del archivo…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Supprimer de l’archive…"}}
+      }
+    },
+    "Expand": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Expand"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "展开"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "展開"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Expandir"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Développer"}}
+      }
+    },
+    "Extract %lld Items To…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Extract %lld Items To…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "解压所选的 %lld 项到…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "%lld 項目の展開先を選択…"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Extraer %lld elementos en…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Extraire %lld éléments vers…"}}
+      }
+    },
+    "Extract Beside Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Extract Beside Archive"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "解压到压缩包所在文件夹"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブと同じフォルダに展開"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Extraer en la carpeta del archivo"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Extraire dans le dossier de l’archive"}}
+      }
+    },
+    "Extract To…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Extract To…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "解压到…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "展開先を選択…"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Extraer en…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Extraire vers…"}}
+      }
+    },
+    "Get Info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Get Info"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "显示简介"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "情報を見る"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Obtener información"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Lire les informations"}}
+      }
+    },
+    "Other…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Other…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "其他…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "その他…"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Otra…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Autre…"}}
+      }
+    },
+    "Rename Archive Item…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Rename…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "重命名…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "名前を変更…"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Renombrar…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Renommer…"}}
+      }
+    },
+    "Replace File…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Replace File…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "替换文件…"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ファイルを置き換える…"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Reemplazar archivo…"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Remplacer le fichier…"}}
+      }
+    },
+    "Show in Containing Folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Show in Containing Folder"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "显示所在文件夹"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "内包するフォルダを表示"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar en la carpeta contenedora"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Afficher dans le dossier parent"}}
+      }
+    },
+    "Archive: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Archive: %@"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "压缩包：%@"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブ：%@"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Archivo: %@"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Archive : %@"}}
+      }
+    },
+    "Compressed Size": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Compressed Size"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "压缩后大小"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "圧縮後のサイズ"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Tamaño comprimido"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Taille compressée"}}
+      }
+    },
+    "Compression Ratio": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Compression Ratio"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "压缩率"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "圧縮率"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Relación de compresión"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Taux de compression"}}
+      }
+    },
+    "Delete %lld items from the archive?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Delete %lld items from the archive?"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "从压缩包中删除 %lld 项？"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブから %lld 項目を削除しますか？"}},
+        "es": {"stringUnit": {"state": "translated", "value": "¿Eliminar %lld elementos del archivo?"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Supprimer %lld éléments de l’archive ?"}}
+      }
+    },
+    "Delete “%@” from the archive?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Delete “%@” from the archive?"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "从压缩包中删除「%@」？"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブから「%@」を削除しますか？"}},
+        "es": {"stringUnit": {"state": "translated", "value": "¿Eliminar «%@» del archivo?"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Supprimer « %@ » de l’archive ?"}}
+      }
+    },
+    "Encrypted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Encrypted"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已加密"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "暗号化"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Cifrado"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Chiffré"}}
+      }
+    },
+    "Extracted copies are unaffected. This cannot be undone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Extracted copies are unaffected. This cannot be undone."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已解压的副本不受影响。此操作无法撤销。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "展開済みのコピーには影響しません。この操作は取り消せません。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "No afecta a las copias extraídas. No se puede deshacer."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Les copies extraites ne sont pas affectées. Cette action est irréversible."}}
+      }
+    },
+    "Keep a backup of the original archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Keep a backup of the original archive"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "保留原压缩包的备份"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "元のアーカイブのバックアップを残す"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Guardar una copia de seguridad del archivo original"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Conserver une sauvegarde de l’archive d’origine"}}
+      }
+    },
+    "No": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "No"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "否"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "いいえ"}},
+        "es": {"stringUnit": {"state": "translated", "value": "No"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Non"}}
+      }
+    },
+    "Path in Archive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Path in Archive"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "包内路径"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブ内のパス"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Ruta interna"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Chemin dans l’archive"}}
+      }
+    },
+    "Rename": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Rename"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "重命名"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "名前を変更"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Renombrar"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Renommer"}}
+      }
+    },
+    "Replace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Replace"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "替换"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "置き換える"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Reemplazar"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Remplacer"}}
+      }
+    },
+    "Replace “%@” in the archive?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Replace “%@” in the archive?"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "替换压缩包中的「%@」？"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アーカイブ内の「%@」を置き換えますか？"}},
+        "es": {"stringUnit": {"state": "translated", "value": "¿Reemplazar «%@» en el archivo?"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Remplacer « %@ » dans l’archive ?"}}
+      }
+    },
+    "Yes": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Yes"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "是"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "はい"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Sí"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Oui"}}
+      }
+    },
     "Delete archives after extraction?": {
       "extractionState": "manual",
       "localizations": {

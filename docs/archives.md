@@ -156,6 +156,37 @@ Extraction begins after dropping and is not subject to the preview size limit.
 Existing destination items are never overwritten. Encrypted items use the
 window's password; if prompted, unlock and drag the item again. Closing the
 browser cancels unfinished drag extraction and removes its temporary output.
+
+Right-click a file or folder to extract the selection to a chosen destination
+(Command-E) or beside the archive (Shift-Command-E). Right-clicking a selected
+row keeps the whole selection. Right-clicking a different row selects just that
+item. In search results, **Show in Containing Folder** clears the filters,
+expands the parent folders and selects the item in the tree.
+
+- **Copy** (Command-C) prepares temporary files. After the copy notification,
+  paste them in Finder while Cat is running. **Copy Name** and **Copy Path in
+  Archive** (Option-Command-C) copy text, one line per item.
+- **Open With** opens a temporary copy in the chosen application. Use Save As
+  to keep edits outside Cat. External edits do not change the archive.
+- **Get Info** (Command-I) shows sizes, compressed size as a percentage of
+  original size, dates and encryption status. A dash indicates unavailable
+  metadata, including individual sizes in shared solid compression blocks.
+- **Add Files…** adds files and folders to the selected folder or beside the
+  selected file. Drag items from Finder onto a folder or drop on blank space
+  to add them at the archive root. Name conflicts stop the operation.
+- **Rename…**, **Replace File…** and **Delete from Archive…** (Command-Delete)
+  change the original archive. Replacement keeps the existing entry name.
+  Replacement and deletion require confirmation and can save a numbered
+  backup beside the archive. Deleting a folder includes all descendants,
+  even those hidden by a filter. Extracted copies remain unchanged.
+
+Editing is available for writable, unencrypted, single-volume ZIP and 7Z
+archives with automatic filename encoding and unambiguous paths. Links,
+duplicate paths and unsupported metadata can make an archive read-only.
+Cat updates a private copy, tests it and checks its contents against the
+requested changes before replacing the original. If another program changed
+the archive, refresh the browser before trying again.
+
 **Verify Archive** tests the archive's integrity without extracting files or
 changing the archive. The browser shows activity followed by success or error
 details. Encrypted archives prompt for a password and retry verification after
