@@ -17,6 +17,8 @@ esac
 
 CONFIGURATION="${CONFIGURATION:-Release}"
 BUILD_MODE="${BUILD_MODE:-local}"
+# 本地构建只使用已有钥匙串，不向构建工具传递 CI 导入凭据。
+unset MACOS_CERTIFICATE_P12_BASE64 MACOS_CERTIFICATE_PASSWORD
 SIGNING_IDENTITY="${SIGNING_IDENTITY:-}"
 INSTALL_DIR="${INSTALL_DIR:-/Applications}"
 BUILD_DIR="$ROOT_DIR/.build"
@@ -83,7 +85,9 @@ SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
 SYSTEM_VERSION="$(sw_vers -productVersion)"
 [[ "${SYSTEM_VERSION%%.*}" -ge 27 ]] || fail 'Cat 的最低运行版本为 macOS 27 Golden Gate。'
 [[ "$BUILD_MODE" == local || "$BUILD_MODE" == developer ]] || fail 'BUILD_MODE 只能为 local 或 developer。'
-if [[ "$BUILD_MODE" == developer ]]; then
+if [[ "$BUILD_MODE" == local ]]; then
+    LOCAL_IDENTITY="$(bash "$ROOT_DIR/scripts/sign-app.sh" --identity)"
+else
     [[ "$SIGNING_IDENTITY" != '-' ]] || fail '开发者模式不能使用 ad-hoc 签名。'
     SIGNING_IDENTITIES="$(security find-identity -v -p codesigning)"
     [[ "$SIGNING_IDENTITIES" =~ [[:xdigit:]]{40} ]] || fail '未找到可用的开发者签名证书。请先在 Xcode 中为两个 target 配置有权使用该 App Group 的 Team。'
@@ -116,7 +120,7 @@ else
     fi
 fi
 # Xcode records script-phase environments in its build cache.
-/usr/bin/env -u GITLAB_TOKEN -u SPARKLE_PRIVATE_KEY -u CAT_UPDATE_SIGNING_KEY xcodebuild "${BUILD_ARGS[@]}" 2>&1 | tee "$WORK_DIR/build.log"
+/usr/bin/env -u GITLAB_TOKEN -u SPARKLE_PRIVATE_KEY -u CAT_UPDATE_SIGNING_KEY -u MACOS_SIGN_IDENTITY xcodebuild "${BUILD_ARGS[@]}" 2>&1 | tee "$WORK_DIR/build.log"
 
 [[ -x "$APP_PATH/Contents/MacOS/Cat" ]] || fail "未找到构建产物：$APP_PATH"
 EXTENSION_PATH="$APP_PATH/Contents/PlugIns/FinderSyncExt.appex"
@@ -124,19 +128,7 @@ EXTENSION_PATH="$APP_PATH/Contents/PlugIns/FinderSyncExt.appex"
 python3 "$ROOT_DIR/scripts/verify-archive-document-types.py" "$APP_PATH"
 
 if [[ "$BUILD_MODE" == local ]]; then
-    log '本地签名（无需开发者账号，保留沙盒）'
-    python3 "$ROOT_DIR/scripts/local-entitlements.py" "$ROOT_DIR" "$WORK_DIR/Signing"
-    rm -f "$APP_PATH/Contents/embedded.provisionprofile" "$EXTENSION_PATH/Contents/embedded.provisionprofile"
-    # Xcode strips framework headers while embedding, invalidating the original seal.
-    codesign --force --options runtime --timestamp=none --sign - "$APP_PATH/Contents/Frameworks/Sparkle.framework"
-    for helper in 7zz pigz cat-pgp; do
-        codesign --force --options runtime --timestamp=none --sign - \
-            --entitlements "$ROOT_DIR/Vendor/7zip/7zz.entitlements" "$APP_PATH/Contents/Helpers/$helper"
-    done
-    codesign --force --options runtime --timestamp=none --sign - \
-        --entitlements "$WORK_DIR/Signing/FinderSyncExt.entitlements" "$EXTENSION_PATH"
-    codesign --force --options runtime --timestamp=none --sign - \
-        --entitlements "$WORK_DIR/Signing/Cat.entitlements" "$APP_PATH"
+    MACOS_SIGN_IDENTITY="$LOCAL_IDENTITY" bash "$ROOT_DIR/scripts/sign-app.sh" "$APP_PATH" "$WORK_DIR"
 else
     # 签名完整性通过不代表 App Group 已获授权，必须同时检查两份 profile。
     log '验证 App Group 授权'
@@ -185,7 +177,28 @@ except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
     sys.exit(f"签名检查失败，已取消安装：{error}")
 PY
 fi
-codesign --verify --deep --strict "$APP_PATH"
+codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+if [[ "$BUILD_MODE" == local ]]; then
+    codesign -dv --verbose=4 "$APP_PATH"
+    DR="$(codesign -dr - "$APP_PATH")"
+    printf '%s\n' "$DR"
+    if [[ "$LOCAL_IDENTITY" != - ]]; then
+        BUNDLE_ID="$(plutil -extract CFBundleIdentifier raw "$APP_PATH/Contents/Info.plist")"
+        [[ "$DR" == "designated => identifier \"$BUNDLE_ID\" and anchor apple "* ]] ||
+            fail '签名的指定要求（DR）缺少稳定的应用标识符或 Apple 信任锚。'
+        if [[ -d "$TARGET_APP" ]]; then
+            # 用系统验证新旧版本能否互相满足对方的 DR，允许从临时签名迁移。
+            if OLD_DR="$(codesign -dr - "$TARGET_APP" 2>/dev/null)" &&
+               [[ "$OLD_DR" == "designated => "* ]] &&
+               codesign --verify -R="${OLD_DR#designated => }" "$APP_PATH" &&
+               codesign --verify -R="${DR#designated => }" "$TARGET_APP"; then
+                log '已验证新旧版本的指定要求（DR）双向兼容'
+            else
+                printf '提示：与已安装版本的 DR 不兼容或无法验证，切换签名后可能需要重新授予隐私权限。\n' >&2
+            fi
+        fi
+    fi
+fi
 python3 "$ROOT_DIR/scripts/verify-runtime-entitlements.py" "$APP_PATH"
 
 # 先完整复制到安装目录下的临时目录，构建或复制失败不会影响旧应用。

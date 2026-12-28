@@ -89,16 +89,35 @@ To build, install to `/Applications/Cat.app`, and launch in one step:
 ./build.sh
 ```
 
-The script builds Release by default, quits any running Cat and its Finder
-extension after a successful build, replaces the app, then launches the new
-version. The default `local` mode needs no Apple developer account. The main app and archive tools run without App Sandbox. The Finder Sync
+The script builds Release by default. It signs and verifies the app before
+quitting Cat and its Finder extension, replacing the app, and launching it.
+
+In the default `local` mode, `./build.sh` uses the only valid **Apple Development**
+identity in your keychain. To list identities, run
+`security find-identity -v -p codesigning`. If several match, select one by
+its full SHA-1 fingerprint or exact certificate name. If none match, the
+build stops. You can explicitly request ad-hoc signing without a certificate.
+
+```bash
+MACOS_SIGN_IDENTITY="<full SHA-1 fingerprint>" ./build.sh
+MACOS_SIGN_IDENTITY=- ./build.sh  # Ad hoc, for temporary builds only
+```
+
+Keep using the same identity so macOS can recognize Cat across rebuilds.
+The script prints the signature and designated requirement (DR) and checks
+that the new and installed apps satisfy each other's DR when using Apple
+Development. Switching from ad-hoc signing or changing identities may require
+granting privacy permissions again. Ad-hoc permissions can be lost on every
+rebuild because the DR depends on the build's code hash. Local signing
+requires no notarization. These local settings do not change the GitHub release identity.
+
+In `local` mode, the main app and archive tools run without App Sandbox. The Finder Sync
 extension retains the sandbox required by macOS, with access to
 `~/Library/Application Support/CatLocal/` for the database, launch markers, and IPC.
 Local preferences use the main app's standard defaults, and the extension
-receives menu settings through IPC. Developer-signed builds store their settings
-separately in the App Group.
+receives menu settings through IPC.
 
-For developer signing with App Group storage, use `BUILD_MODE=developer ./build.sh`.
+For Xcode-managed signing with separate App Group storage, use `BUILD_MODE=developer ./build.sh`.
 Both targets then need a valid developer certificate and profiles authorizing
 `group.iuxt.cat`. A different team must configure its own bundle and App
 Group identifiers consistently in both targets and the shared code. This mode
@@ -164,11 +183,16 @@ xcodebuild -project Cat.xcodeproj -scheme Cat -configuration Release
 ### Publishing a Release
 
 Commit the updated `VERSION` and Xcode project together. When the version changes
-on `main`, GitHub Actions builds an Apple Silicon app with ad-hoc signing,
+on `main`, GitHub Actions signs the Apple Silicon app with the configured Apple Development certificate,
 creates the matching `vX.Y.Z` tag, and publishes the DMG, app ZIP, SHA-256
-checksums, signed Sparkle appcast, and generated release notes. The release job
-requires the `SPARKLE_PRIVATE_KEY` Actions secret. Tags that record a different
-commit are preserved.
+checksums, signed Sparkle appcast, and generated release notes. Tags that record
+a different commit are preserved.
+
+Configure the Actions secrets `MACOS_SIGN_IDENTITY` (full SHA-1 fingerprint),
+`MACOS_CERTIFICATE_P12_BASE64` (Base64 of the encrypted PKCS#12 file including
+the private key), and `MACOS_CERTIFICATE_PASSWORD`. The release stops if the
+certificate is missing or mismatched. Sparkle uses its own `SPARKLE_PRIVATE_KEY`.
+The public app signature identifies the certificate holder and may include their email.
 
 Run `python3 scripts/deploy.py notes` to preview the release body. To add
 highlights, put them under the matching `## [X.Y.Z]` heading in
@@ -179,8 +203,9 @@ if GitHub release notes are unavailable.
 Run `bash scripts/build.py` to build the same packages locally in
 `.build/release/packages/`.
 
-Local packaging requires no Apple developer account or Sparkle key. These builds
-are not notarized. First launch may need approval in macOS Privacy & Security.
+Local packaging uses the same keychain selection as `./build.sh` and requires
+no Sparkle key. Apple Development builds are not notarized. First launch may
+need approval in macOS Privacy & Security.
 See the [release guide](docs/releasing.md) for packaging, installation, and retries.
 
 ### 🌐 Localization

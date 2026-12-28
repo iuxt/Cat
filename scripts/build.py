@@ -9,6 +9,7 @@ import hashlib
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -90,22 +91,16 @@ def build_app(work_dir, log_path, version, arch="arm64"):
                 raise ValueError(f"{bundle.name} does not have release version {version}.")
     run(*script("verify-archive-document-types.py", app))
 
-    signing_dir = work_dir / "Signing"
-    run(*script("local-entitlements.py", ROOT, signing_dir))
-    for bundle in (app, extension):
-        (bundle / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
-    # Re-seal the framework after Xcode removes the headers during embedding.
-    run("codesign", "--force", "--options", "runtime", "--timestamp=none", "--sign", "-",
-        app / "Contents/Frameworks/Sparkle.framework")
-    for helper in ("7zz", "pigz", "cat-pgp"):
-        run("codesign", "--force", "--options", "runtime", "--timestamp=none", "--sign", "-",
-            "--entitlements", "Vendor/7zip/7zz.entitlements", app / "Contents/Helpers" / helper)
-    for bundle, name in ((extension, EXTENSION), (app, APP)):
-        run("codesign", "--force", "--options", "runtime", "--timestamp=none", "--sign", "-",
-            "--entitlements", signing_dir / f"{name}.entitlements", bundle)
+    return app
+
+
+def sign_app(app, work_dir, signing_env, github_release):
+    sign = ["bash", ROOT / "scripts/sign-app.sh", app, work_dir]
+    if github_release:
+        sign.append("--github-release")
+    subprocess.run(sign, cwd=ROOT, env={**os.environ, **signing_env}, check=True)
     run("codesign", "--verify", "--deep", "--strict", "--verbose=2", app)
     run(*script("verify-runtime-entitlements.py", app))
-    return app
 
 
 def unregister_build_app(app):
@@ -177,7 +172,21 @@ def main():
     parser.add_argument("--build-dir", type=Path, default=DEFAULT_BUILD_DIR, help="Build and package directory")
     parser.add_argument("--arch", choices=ARCHITECTURES, default="arm64", help="Release architecture (default: arm64)")
     parser.add_argument("--no-check", action="store_true", help="Skip the version consistency check")
+    parser.add_argument("--github-release", action="store_true",
+                        help="Require the pinned Apple Development identity from Actions secrets")
     args = parser.parse_args()
+    # Xcode captures its environment in build logs. Only the signer gets these values.
+    signing_env = {key: os.environ.pop(key, "") for key in (
+        "MACOS_SIGN_IDENTITY", "MACOS_CERTIFICATE_P12_BASE64", "MACOS_CERTIFICATE_PASSWORD",
+    )}
+    if args.github_release:
+        for key, value in signing_env.items():
+            if not value:
+                parser.error(f"Missing GitHub Actions secret: {key}")
+        if not re.fullmatch(r"[0-9A-Fa-f]{40}", signing_env["MACOS_SIGN_IDENTITY"]):
+            parser.error("GitHub releases require a full SHA-1 fingerprint in MACOS_SIGN_IDENTITY.")
+    else:
+        signing_env = {"MACOS_SIGN_IDENTITY": signing_env["MACOS_SIGN_IDENTITY"]}
     try:
         if not args.no_check:
             run(*script("version.py", "check"))
@@ -188,6 +197,7 @@ def main():
             work_dir = Path(directory)
             try:
                 app = build_app(work_dir, build_dir / "build.log", version, args.arch)
+                sign_app(app, work_dir, signing_env, args.github_release)
                 package_app(build_dir, app, version)
             finally:
                 unregister_build_app(work_dir / BUILT_APP)

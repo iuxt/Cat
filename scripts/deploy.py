@@ -20,7 +20,7 @@ from version import version_parts
 
 INSTALL_NOTES = """Apple Silicon (arm64), macOS 27 or later.
 
-This build uses ad-hoc signing and is not notarized by Apple.
+This build is signed with an Apple Development certificate and is not notarized by Apple.
 Download the DMG and drag Cat to Applications. If macOS blocks the
 first launch, follow [Apple's instructions](https://support.apple.com/en-gb/102445)
 to allow it in System Settings → Privacy & Security → Open Anyway.

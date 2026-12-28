@@ -17,13 +17,30 @@
 
 直接运行脚本或指定 `get` 都会输出当前版本。手动编辑 `VERSION` 后运行 `sync`。`check` 只校验，版本的每一段必须在 0 到 65534 之间。升级次版本或主版本会清零低位。提交 `VERSION` 和 `Cat.xcodeproj/project.pbxproj`，然后按常规流程合入 `main`。
 
+## GitHub Actions 签名配置
+
+在仓库的 **Settings → Secrets and variables → Actions → Secrets** 中配置以下 Repository secrets。
+
+| 名称 | 内容 |
+| --- | --- |
+| `MACOS_SIGN_IDENTITY` | 本机 `security find-identity -v -p codesigning` 输出中所选 Apple Development 身份的 40 位 SHA-1 指纹 |
+| `MACOS_CERTIFICATE_P12_BASE64` | 含同一张证书及其私钥的加密 `.p12` 文件的 Base64 内容 |
+| `MACOS_CERTIFICATE_PASSWORD` | 上述文件的密码 |
+| `SPARKLE_PRIVATE_KEY` | 原有 Sparkle 更新签名密钥，与 Apple 证书分开管理 |
+
+在 Mac 上可用 `base64 -i "/path/to/signing.p12" | pbcopy` 复制已有加密文件的 Base64 内容，粘贴到相应 Secret 后清空剪贴板。Base64 仅为编码。请勿将文件、编码内容或密码写入仓库、构建日志或 Release。
+
+托管 runner 通过 `python3 scripts/build.py --github-release` 构建。只有签名脚本接收证书和密码，Xcode 构建子进程不继承这些值。脚本将证书导入临时钥匙串，核对指纹，从内到外签名并验签，退出时删除临时钥匙串。缺少配置、密码错误、证书无效或指纹不匹配都会停止发布。更换证书时需同步更新三个 Apple 签名 Secret。PR 工作流无需这些值。
+
+公开的应用签名包含证书持有人信息，可能包括邮箱。Apple Development 是开发证书，不能替代面向 Mac App Store 外分发的 [Developer ID 与公证](https://developer.apple.com/macos/distribution/)。
+
 ## 本地打包
 
 ```bash
 bash scripts/build.py
 ```
 
-打包需要 Xcode 27 和 Go 1.26 或更新版本。脚本默认构建 macOS 27+ 的 Apple Silicon（arm64）版本，嵌入 OpenPGP 引擎，并使用 ad-hoc 签名。产物默认放在 `.build/release/packages/`，可用 `--build-dir` 指定构建目录。默认先校验版本一致性，`--no-check` 可跳过这一步。以 `3.0.1` 为例，产物包括：
+打包需要 Xcode 27 和 Go 1.26 或更新版本。脚本默认构建 macOS 27+ 的 Apple Silicon（arm64）版本，嵌入 OpenPGP 引擎。与 `./build.sh` 一样，默认选择钥匙串中唯一的 Apple Development 身份，也可通过 `MACOS_SIGN_IDENTITY` 指定完整名称或指纹。仅本地临时打包可用 `MACOS_SIGN_IDENTITY=- bash scripts/build.py`。产物默认放在 `.build/release/packages/`，可用 `--build-dir` 指定构建目录。默认先校验版本一致性，`--no-check` 可跳过这一步。以 `3.0.1` 为例，产物包括：
 
 ```text
 Cat-v3.0.1.dmg
@@ -91,9 +108,9 @@ python3 scripts/deploy.py assets --ed-key-file "/path/to/sparkle.key"
 
 ## 安装与重试
 
-此版本采用 ad-hoc 签名，无需 Apple Developer ID 证书、provisioning profile 或公证密钥。首次启动若被 Gatekeeper 拦截，将应用拖到 Applications 并尝试启动后，按照 Apple 的说明在「系统设置 → 隐私与安全性」中允许打开。随后在系统设置中启用 Cat 的 Finder 扩展。[Apple 安装说明](https://support.apple.com/en-gb/102445)
+GitHub Release 使用 Apple Development 签名，未经 Apple 公证。从旧的 ad-hoc 版本升级后可能需要重新授予隐私权限。首次启动若被 Gatekeeper 拦截，将应用拖到 Applications 并尝试启动后，按照 Apple 的说明在「系统设置 → 隐私与安全性」中允许打开。随后在系统设置中启用 Cat 的 Finder 扩展。[Apple 安装说明](https://support.apple.com/en-gb/102445)
 
-ad-hoc 主应用没有 Team ID，需在签名时添加 `com.apple.security.cs.disable-library-validation` 以加载 Sparkle。开发者签名构建保留系统的动态库验证。主程序与归档工具关闭 App Sandbox，Finder 扩展保留系统要求的沙盒。此版本将设置存储在 `~/Library/Application Support/CatLocal/`，与 Developer ID 签名版本的 App Group 数据各自独立。
+发布包沿用本地模式的权限配置，包括 `com.apple.security.cs.disable-library-validation`。主程序与归档工具关闭 App Sandbox，Finder 扩展保留系统要求的沙盒。此版本将设置存储在 `~/Library/Application Support/CatLocal/`，与 Developer ID 签名版本的 App Group 数据各自独立。
 
 从旧名称的版本切换到 Cat 时，请手动安装。Cat 使用新的应用标识 `iuxt.cat` 和独立数据库 `CatDatabase.sqlite`。此前从 v3.0.1 或更早版本升级到 v3.0.2 时也曾切换应用标识和数据库。
 

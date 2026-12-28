@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build-and-release:
-    name: Build and Release (no Apple certificate required)
+    name: Build and Release (Apple Development)
     runs-on: xcode-27
     timeout-minutes: 30
     defaults:
@@ -61,11 +61,17 @@ jobs:
         if: steps.release.outputs.publish == 'true'
         run: python3 scripts/test-local-ipc.py
 
-      - name: Build and Package
+      - name: Prepare DMG Tool
         if: steps.release.outputs.publish == 'true'
-        run: |
-          brew list --versions create-dmg >/dev/null || brew install create-dmg || echo "::warning::Using the hdiutil fallback"
-          bash scripts/build.py
+        run: brew list --versions create-dmg >/dev/null || brew install create-dmg || echo "::warning::Using the hdiutil fallback"
+
+      - name: Build, Sign and Package Cat
+        if: steps.release.outputs.publish == 'true'
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: python3 scripts/build.py --github-release
 
       - name: Sign Sparkle Appcast and Verify Release Assets
         if: steps.release.outputs.publish == 'true'
