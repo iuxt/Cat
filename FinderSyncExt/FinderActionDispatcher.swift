@@ -27,10 +27,6 @@ extension FinderSyncExt {
 
     // MARK: - Menu Item Hash Functions
 
-    func hashForAction(_ action: ActionMenuItem) -> Int {
-        return "action_\(action.id)".hash
-    }
-
     func hashForApp(_ app: AppMenuItem) -> Int {
         return "app_\(app.id)".hash
     }
@@ -47,19 +43,16 @@ extension FinderSyncExt {
 
     @objc func handleActionClick(_ sender: NSMenuItem) {
         let optionPressed = NSEvent.modifierFlags.contains(.option)
-        guard let config = connection.cachedMenuConfig,
-              let action = config.actions.first(where: { hashForAction($0) == sender.tag }) else {
+        guard let action = connection.action(for: sender.tag) else {
             finderLogger.warning("Action not found for tag: \(sender.tag)")
             return
         }
 
-        finderLogger.debug("Action clicked: \(action.name) (id: \(action.id))")
+        let trigger = action.trigger
+        finderLogger.debug("Action clicked: \(action.id, privacy: .public) (\(trigger.rawValue, privacy: .public))")
 
         // 获取选中的文件/目录
         let selectedItems = FIFinderSyncController.default().selectedItemURLs() ?? []
-        let transfer = sender.representedObject as? [String: String]
-        guard let rawTrigger = transfer?["trigger"] ?? sender.representedObject as? String,
-              let trigger = MenuTrigger(rawValue: rawTrigger) else { return }
         if (action.id == "hide" || action.id == "unhide") && !FinderActionTargets.canSetHidden(trigger: trigger) { return }
         if action.id == Self.deleteDirectActionId,
            !FinderActionTargets.canDelete(trigger: trigger, hasSelection: !selectedItems.isEmpty) { return }
@@ -81,7 +74,7 @@ extension FinderSyncExt {
             target: itemPaths,
             trigger: trigger,
             optionKeyPressed: action.id == Self.deleteDirectActionId && optionPressed,
-            destinationID: transfer?["destination"]
+            destinationID: action.destinationID
         )
         connection.sendClickEvent(event)
     }

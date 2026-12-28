@@ -190,11 +190,9 @@ struct FinderMenuBuilder {
 
     private func makeActionItem(_ action: ActionMenuItem) -> NSMenuItem {
         let item = NSMenuItem(title: action.name, action: #selector(FinderSyncExt.handleActionClick(_:)), keyEquivalent: "")
-        item.tag = target.hashForAction(action)
         item.target = target
-        // Another menu can be built before this item is invoked.
         let trigger = target.getTriggerForMenuKind()
-        item.representedObject = trigger.rawValue
+        item.tag = target.connection.actionTag(action.id, trigger: trigger)
         // Replace the built-in copy icon for existing configurations too.
         let symbolName = action.id == FinderSyncExt.copyPathActionId && action.icon == "doc.on.doc"
             ? "rectangle.portrait.on.rectangle.portrait"
@@ -215,11 +213,8 @@ struct FinderMenuBuilder {
                 func add(_ title: String, id: String? = nil) {
                     let child = menu.addItem(withTitle: title, action: item.action, keyEquivalent: "")
                     child.target = target
-                    child.tag = item.tag
+                    child.tag = target.connection.actionTag(action.id, trigger: trigger, destinationID: id)
                     child.isEnabled = enabled
-                    var data = ["trigger": trigger.rawValue]
-                    data["destination"] = id
-                    child.representedObject = data
                 }
                 for folder in folders { add(folder.name, id: folder.id) }
                 menu.addItem(.separator())

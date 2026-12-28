@@ -88,6 +88,39 @@ struct MenuSynchronizationTests {
         #expect(received == ["checksum"])
     }
 
+    @Test func finderClickNeedsOnlyTheTagFromTheOriginalMenu() {
+        var session = FinderMenuSession()
+        _ = session.receive(MenuConfigPayload(actions: [RCAction.pgpEncrypt, .copyPath].map { $0.toActionMenuItem() }))
+        let pgp = FinderMenuSession.Action(id: RCAction.pgpEncryptID, trigger: .contextualItems, destinationID: nil)
+        let item = FinderMenuSession.Action(id: "copy-path", trigger: .contextualItems, destinationID: nil)
+        let toolbar = FinderMenuSession.Action(id: "copy-path", trigger: .toolbar, destinationID: nil)
+        let pgpTag = session.tag(for: pgp)
+        let itemTag = session.tag(for: item)
+        let toolbarTag = session.tag(for: toolbar)
+        #expect(session.action(for: pgpTag) == pgp)
+        #expect(session.action(for: itemTag) == item)
+        #expect(session.action(for: toolbarTag) == toolbar)
+        #expect(session.tag(for: pgp) == pgpTag)
+        #expect(session.action(for: 0) == nil)
+    }
+
+    @Test func transferTagsDistinguishDestinationsAndExpireWithTheMenu() {
+        var session = FinderMenuSession()
+        let move = RCAction.moveTo.toActionMenuItem()
+        let folders = ["one", "two"].map { CommonDirMenuItem(id: $0, name: $0, icon: "folder") }
+        _ = session.receive(MenuConfigPayload(actions: [move], commonDirs: folders))
+        let destinations = [nil, "one", "two"].map {
+            FinderMenuSession.Action(id: move.id, trigger: .contextualItems, destinationID: $0)
+        }
+        let tags = destinations.map { session.tag(for: $0) }
+        #expect(tags.compactMap { session.action(for: $0) } == destinations)
+        _ = session.receive(MenuConfigPayload(version: 2, actions: [move]))
+        let newTag = session.tag(for: destinations[0])
+        #expect(tags.allSatisfy { session.action(for: $0) == nil })
+        session.rejectOversizedMenu(version: 3)
+        #expect(session.action(for: newTag) == nil)
+    }
+
     @Test func staleMenusAreIgnoredUntilTheNextConnection() {
         var session = FinderMenuSession()
         let first = session.receive(MenuConfigPayload(version: 7))
