@@ -131,10 +131,10 @@ nonisolated extension PGPService {
     }
 
     @concurrent
-    static func deleteKey(_ fingerprint: String, home: URL = keyringHome) async throws {
-        guard isFingerprint(fingerprint) else { throw PGPError.failed("") }
+    static func deleteKeys(_ fingerprints: [String], home: URL = keyringHome) async throws {
+        guard !fingerprints.isEmpty, fingerprints.allSatisfy(isFingerprint) else { throw PGPError.failed("") }
         var request = PGPEngine.Request(operation: "delete", home: home.path)
-        request.fingerprint = fingerprint
+        request.fingerprints = fingerprints
         _ = try await PGPEngine.run(request)
     }
 

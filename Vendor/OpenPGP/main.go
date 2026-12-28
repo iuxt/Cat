@@ -23,7 +23,6 @@ type request struct {
 	SigningKey        string
 	SigningPassphrase string
 	Password          string
-	Fingerprint       string
 	Fingerprints      []string
 	Name              string
 	Email             string
@@ -84,7 +83,7 @@ func perform(req request, out *response) error {
 		}
 		return updateKeys(req.Home, keys...)
 	case "delete":
-		return deleteKey(req.Home, req.Fingerprint)
+		return deleteKeys(req.Home, req.Fingerprints)
 	case "list", "export", "protect", "inspect", "decrypt", "verify":
 		keys, err := loadKeys(req.Home)
 		if err != nil {

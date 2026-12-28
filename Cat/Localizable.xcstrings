@@ -21654,6 +21654,146 @@
         }
       }
     },
+    "Delete %lld PGP Keys…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %lld PGP Keys…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar %lld claves PGP…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer %lld clés PGP…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個の PGP 鍵を削除…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除 %lld 把 PGP 密钥…"
+          }
+        }
+      }
+    },
+    "Delete the %lld selected public keys?": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the %lld selected public keys?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar las %lld claves públicas seleccionadas?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer les %lld clés publiques sélectionnées ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した %lld 個の公開鍵を削除しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要删除选中的 %lld 把公钥吗？"
+          }
+        }
+      }
+    },
+    "Delete the %lld selected PGP keys? This will also delete the private keys for %lld of them. Back up the private keys first so you can still decrypt your files.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the %lld selected PGP keys? This will also delete the private keys for %lld of them. Back up the private keys first so you can still decrypt your files."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar las %lld claves PGP seleccionadas? También se eliminarán las claves privadas de %lld de ellas. Haz una copia de seguridad de las claves privadas antes de continuar para poder seguir descifrando tus archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer les %lld clés PGP sélectionnées ? Les clés privées de %lld d’entre elles seront également supprimées. Sauvegardez d’abord les clés privées pour pouvoir continuer à déchiffrer vos fichiers."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択した %lld 個の PGP 鍵を削除しますか？このうち %lld 個は秘密鍵も削除されます。引き続きファイルを復号できるように、先に秘密鍵をバックアップしてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要删除选中的 %lld 把 PGP 密钥吗？其中 %lld 把密钥的私钥也会被删除。请先备份私钥，以便日后解密文件。"
+          }
+        }
+      }
+    },
+    "Deleted %lld PGP keys.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted %lld PGP keys."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminaron %lld claves PGP."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld clés PGP supprimées."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 個の PGP 鍵を削除しました。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除 %lld 把 PGP 密钥。"
+          }
+        }
+      }
+    },
     "Confirm PGP Key Deletion": {
       "extractionState": "manual",
       "localizations": {

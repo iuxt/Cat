@@ -259,12 +259,23 @@ func updateKeys(home string, added ...*openpgp.Entity) error {
 	})
 }
 
-func deleteKey(home, id string) error {
+func deleteKeys(home string, ids []string) error {
+	if len(ids) == 0 {
+		return errKeyNotFound
+	}
+	pending := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		pending[strings.ToUpper(id)] = struct{}{}
+	}
 	return editKeyring(home, func(keys openpgp.EntityList) (openpgp.EntityList, error) {
 		remaining := slices.DeleteFunc(keys, func(key *openpgp.Entity) bool {
-			return strings.EqualFold(fingerprint(key.PrimaryKey), id)
+			id := fingerprint(key.PrimaryKey)
+			_, selected := pending[id]
+			delete(pending, id)
+			return selected
 		})
-		if len(remaining) == len(keys) {
+		// Abort the entire edit if the selection was stale.
+		if len(pending) != 0 {
 			return nil, errKeyNotFound
 		}
 		return remaining, nil

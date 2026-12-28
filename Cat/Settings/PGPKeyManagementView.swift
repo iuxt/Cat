@@ -15,7 +15,7 @@ struct PGPKeyManagementView: View {
     @State private var filter = KeyFilter.all
     @State private var selection: Set<PGPKey.ID> = []
     @State private var details: PGPKey?
-    @State private var keyToDelete: PGPKey?
+    @State private var keysToDelete: [PGPKey]?
     @State private var importing = false
     @State private var generating = false
     @State private var busy = false
@@ -36,10 +36,14 @@ struct PGPKeyManagementView: View {
 
     var body: some View {
         let rows = filteredKeys
+        let selected = rows.filter { selection.contains($0.id) }
         VStack(alignment: .leading, spacing: 12) {
-            toolbar(selected: rows.filter { selection.contains($0.id) })
+            toolbar(selected: selected)
             searchBar
             keyTable(rows)
+                .onDeleteCommand {
+                    if !busy, !selected.isEmpty { keysToDelete = selected }
+                }
             if let loadError {
                 Label(loadError, systemImage: "exclamationmark.circle")
                     .font(.callout)
@@ -69,16 +73,13 @@ struct PGPKeyManagementView: View {
         }
         .sheet(item: $details) { PGPKeyDetailsSheet(key: $0) }
         .alert(Text(appLocalized: "Confirm PGP Key Deletion"), isPresented: Binding(
-            get: { keyToDelete != nil },
-            set: { if !$0 { keyToDelete = nil } }
-        ), presenting: keyToDelete) { key in
+            get: { keysToDelete != nil },
+            set: { if !$0 { keysToDelete = nil } }
+        ), presenting: keysToDelete) { selected in
             Button(AppLocalization.localized("Cancel"), role: .cancel) {}
-            Button(AppLocalization.localized("Delete"), role: .destructive) { deleteKey(key) }
-        } message: { key in
-            let message = key.hasSecret
-                ? "Delete the public and private key for %@ (%@)? Keep a backup of the private key to decrypt files encrypted with this key."
-                : "Delete the public key for %@ (%@)?"
-            Text(String(format: AppLocalization.localized(message), key.name, key.keyID))
+            Button(AppLocalization.localized("Delete"), role: .destructive) { deleteKeys(selected) }
+        } message: { selected in
+            Text(deletionMessage(for: selected))
         }
         .alert(Text(appLocalized: "The PGP operation failed."), isPresented: Binding(
             get: { operationError != nil },
@@ -109,9 +110,12 @@ struct PGPKeyManagementView: View {
             if selected.count > 1 {
                 exportButton(for: selected)
                     .disabled(busy)
+                deleteButton(for: selected)
+                    .labelStyle(.iconOnly)
+                    .disabled(busy)
             } else {
                 Menu {
-                    if let key = selected.first { keyActions(for: key) }
+                    keyActions(for: selected)
                 } label: {
                     Label(AppLocalization.localized("Key Actions"), systemImage: "ellipsis.circle")
                         .labelStyle(.iconOnly)
@@ -172,12 +176,7 @@ struct PGPKeyManagementView: View {
         }
         .contextMenu(forSelectionType: PGPKey.ID.self) { selection in
             if !busy {
-                let selected = rows.filter { selection.contains($0.id) }
-                if selected.count > 1 {
-                    exportButton(for: selected)
-                } else if let key = selected.first {
-                    keyActions(for: key)
-                }
+                keyActions(for: rows.filter { selection.contains($0.id) })
             }
         } primaryAction: { selection in
             if !busy, selection.count == 1, let id = selection.first { details = rows.first { $0.id == id } }
@@ -199,12 +198,16 @@ struct PGPKeyManagementView: View {
             .help(value)
     }
 
-    @ViewBuilder private func keyActions(for key: PGPKey) -> some View {
-        Button(AppLocalization.localized("Key Details")) { details = key }
-        Button(AppLocalization.localized("Copy Fingerprint")) { copyPGPFingerprint(key.fingerprint) }
-        exportButton(for: [key])
-        Divider()
-        Button(AppLocalization.localized("Delete PGP Key…"), role: .destructive) { keyToDelete = key }
+    @ViewBuilder private func keyActions(for selected: [PGPKey]) -> some View {
+        if selected.count == 1, let key = selected.first {
+            Button(AppLocalization.localized("Key Details")) { details = key }
+            Button(AppLocalization.localized("Copy Fingerprint")) { copyPGPFingerprint(key.fingerprint) }
+        }
+        if !selected.isEmpty {
+            exportButton(for: selected)
+            Divider()
+            deleteButton(for: selected)
+        }
     }
 
     private func refresh(selecting fingerprint: String? = nil) {
@@ -279,15 +282,41 @@ struct PGPKeyManagementView: View {
         }
     }
 
-    private func deleteKey(_ key: PGPKey) {
-        guard !busy else { return }
+    private func deleteButton(for selected: [PGPKey]) -> some View {
+        let title = selected.count == 1
+            ? AppLocalization.localized("Delete PGP Key…")
+            : String(format: AppLocalization.localized("Delete %lld PGP Keys…"), Int64(selected.count))
+        return Button(title, systemImage: "trash", role: .destructive) { keysToDelete = selected }
+            .help(title)
+    }
+
+    private func deletionMessage(for selected: [PGPKey]) -> String {
+        if selected.count == 1, let key = selected.first {
+            let message = key.hasSecret
+                ? "Delete the public and private key for %@ (%@)? Keep a backup of the private key to decrypt files encrypted with this key."
+                : "Delete the public key for %@ (%@)?"
+            return String(format: AppLocalization.localized(message), key.name, key.keyID)
+        }
+        let privateCount = selected.count(where: \.hasSecret)
+        if privateCount == 0 {
+            return String(format: AppLocalization.localized("Delete the %lld selected public keys?"), Int64(selected.count))
+        }
+        let message = "Delete the %lld selected PGP keys? This will also delete the private keys for %lld of them. Back up the private keys first so you can still decrypt your files."
+        return String(format: AppLocalization.localized(message), Int64(selected.count), Int64(privateCount))
+    }
+
+    private func deleteKeys(_ selected: [PGPKey]) {
+        guard !busy, !selected.isEmpty else { return }
         busy = true
         feedback = nil
         Task {
             defer { busy = false }
             do {
-                try await PGPService.deleteKey(key.fingerprint)
-                feedback = AppLocalization.localized("PGP key deleted.")
+                try await PGPService.deleteKeys(selected.map(\.fingerprint))
+                selection.subtract(selected.map(\.id))
+                feedback = selected.count == 1
+                    ? AppLocalization.localized("PGP key deleted.")
+                    : String(format: AppLocalization.localized("Deleted %lld PGP keys."), Int64(selected.count))
             } catch {
                 operationError = error.localizedDescription
             }

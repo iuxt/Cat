@@ -74,18 +74,55 @@ struct PGPServiceTests {
         try await PGPService.exportPublicKeys([publicID], to: exported, home: otherHome)
         try await PGPService.importKeys(from: exported, home: home)
 
-        try await PGPService.deleteKey(privateID.lowercased(), home: home)
-        await #expect(throws: PGPError.self) { try await PGPService.deleteKey(privateID, home: home) }
+        try await PGPService.deleteKeys([privateID.lowercased()], home: home)
+        await #expect(throws: PGPError.self) { try await PGPService.deleteKeys([privateID], home: home) }
         let remaining = try await PGPService.keys(home: home)
         #expect(remaining.map(\.fingerprint) == [publicID])
         #expect(remaining.first?.hasSecret == false)
         #expect(try await PGPService.recipients(home: home).map(\.fingerprint) == [publicID])
 
-        try await PGPService.deleteKey(publicID, home: home)
+        try await PGPService.deleteKeys([publicID], home: home)
         #expect(try await PGPService.keys(home: home).isEmpty)
         #expect(!fm.fileExists(atPath: home.appendingPathComponent("keyring.pgp").path))
         try await PGPService.importKeys(from: exported, home: home)
         #expect(try await PGPService.keys(home: home).map(\.fingerprint) == [publicID])
+    }
+
+    @Test func batchDeletionRequiresEverySelectedKeyAndPreservesOtherKeys() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("pgp-batch-delete-\(UUID())")
+        try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: root) }
+        let home = root.appendingPathComponent("keyring")
+        let other = root.appendingPathComponent("other")
+        let exported = root.appendingPathComponent("public.asc")
+        func generate(_ name: String, in directory: URL) async throws -> String {
+            let identity = PGPKeyIdentity(name: name, email: "\(name)@example.test")
+            return try await PGPService.generateKey(identity: identity, passphrase: "test passphrase", expires: .never, home: directory)
+        }
+        let keep = try await generate("Alice", in: home)
+        let privateID = try await generate("Bob", in: home)
+        let publicID = try await generate("Carol", in: other)
+        try await PGPService.exportPublicKeys([publicID], to: exported, home: other)
+        try await PGPService.importKeys(from: exported, home: home)
+
+        let ring = home.appendingPathComponent("keyring.pgp")
+        let original = try Data(contentsOf: ring)
+        await #expect(throws: PGPError.self) { try await PGPService.deleteKeys([], home: home) }
+        await #expect(throws: PGPError.self) {
+            try await PGPService.deleteKeys([privateID, String(repeating: "0", count: 40)], home: home)
+        }
+        #expect(try Data(contentsOf: ring) == original)
+
+        try await PGPService.deleteKeys([privateID.lowercased(), publicID], home: home)
+        let remaining = try await PGPService.keys(home: home)
+        #expect(remaining.map(\.fingerprint) == [keep])
+        #expect(remaining.first?.hasSecret == true)
+
+        try await PGPService.importKeys(from: exported, home: home)
+        try await PGPService.deleteKeys([keep, publicID], home: home)
+        #expect(try await PGPService.keys(home: home).isEmpty)
+        #expect(!fm.fileExists(atPath: ring.path))
     }
 
     @Test func exportsOnlySelectedPublicKeysInOneArmoredBlock() async throws {
