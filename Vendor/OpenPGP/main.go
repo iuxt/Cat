@@ -24,6 +24,7 @@ type request struct {
 	SigningPassphrase string
 	Password          string
 	Fingerprint       string
+	Fingerprints      []string
 	Name              string
 	Email             string
 	Years             int
@@ -93,7 +94,7 @@ func perform(req request, out *response) error {
 		case "list":
 			out.Keys = describeKeys(keys)
 		case "export":
-			return exportKey(req, findKey(keys, req.Fingerprint))
+			return exportKeys(req, keys)
 		case "protect":
 			return protect(req, keys)
 		case "inspect":

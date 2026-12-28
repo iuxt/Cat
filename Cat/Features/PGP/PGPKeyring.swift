@@ -139,15 +139,15 @@ nonisolated extension PGPService {
     }
 
     @concurrent
-    static func exportPublicKey(_ fingerprint: String, to destination: URL, home: URL = keyringHome) async throws {
-        guard isFingerprint(fingerprint) else { throw PGPError.failed("") }
+    static func exportPublicKeys(_ fingerprints: [String], to destination: URL, home: URL = keyringHome) async throws {
+        guard !fingerprints.isEmpty, fingerprints.allSatisfy(isFingerprint) else { throw PGPError.failed("") }
         let fm = FileManager.default
         let directory = fm.temporaryDirectory.appendingPathComponent("cat-public-key-\(UUID())", isDirectory: true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: directory) }
         let file = directory.appendingPathComponent("public.asc")
         var request = PGPEngine.Request(operation: "export", home: home.path)
-        request.fingerprint = fingerprint
+        request.fingerprints = fingerprints
         request.output = file.path
         _ = try await PGPEngine.run(request)
         let scoped = destination.startAccessingSecurityScopedResource()

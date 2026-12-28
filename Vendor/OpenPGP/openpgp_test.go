@@ -214,7 +214,7 @@ func TestDetachedSignatureVerifiesWithExportedPublicKey(t *testing.T) {
 	}
 	id := fingerprint(entity.PrimaryKey)
 	publicKey := filepath.Join(root, "public.asc")
-	if err := exportKey(request{Output: publicKey}, entity); err != nil {
+	if err := writePublicKeys(publicKey, entity); err != nil {
 		t.Fatal(err)
 	}
 	verificationKeys, err := readImport(publicKey)
@@ -257,7 +257,7 @@ func TestKeyringRetainsRevocationAndPrivateKeyAcrossPublicImports(t *testing.T) 
 		t.Fatal(err)
 	}
 	original := filepath.Join(root, "original.asc")
-	if err := exportKey(request{Output: original}, entity); err != nil {
+	if err := writePublicKeys(original, entity); err != nil {
 		t.Fatal(err)
 	}
 	home := filepath.Join(root, "keyring")
@@ -271,7 +271,7 @@ func TestKeyringRetainsRevocationAndPrivateKeyAcrossPublicImports(t *testing.T) 
 		t.Fatal(err)
 	}
 	revoked := filepath.Join(root, "revoked.asc")
-	if err := exportKey(request{Output: revoked}, entity); err != nil {
+	if err := writePublicKeys(revoked, entity); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{revoked, original, revoked} {

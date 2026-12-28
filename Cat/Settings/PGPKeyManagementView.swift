@@ -13,7 +13,7 @@ struct PGPKeyManagementView: View {
     @State private var keys: [PGPKey] = []
     @State private var search = ""
     @State private var filter = KeyFilter.all
-    @State private var selection: PGPKey.ID?
+    @State private var selection: Set<PGPKey.ID> = []
     @State private var details: PGPKey?
     @State private var keyToDelete: PGPKey?
     @State private var importing = false
@@ -34,13 +34,12 @@ struct PGPKeyManagementView: View {
         }
     }
 
-    private var selectedKey: PGPKey? { filteredKeys.first { $0.id == selection } }
-
     var body: some View {
+        let rows = filteredKeys
         VStack(alignment: .leading, spacing: 12) {
-            toolbar
+            toolbar(selected: rows.filter { selection.contains($0.id) })
             searchBar
-            keyTable
+            keyTable(rows)
             if let loadError {
                 Label(loadError, systemImage: "exclamationmark.circle")
                     .font(.callout)
@@ -53,6 +52,7 @@ struct PGPKeyManagementView: View {
             }
         }
         .onChange(of: isActive, initial: true) { if isActive { refresh() } }
+        .onChange(of: rows.map(\.id)) { _, ids in selection.formIntersection(ids) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let files): importFiles(files)
@@ -90,7 +90,7 @@ struct PGPKeyManagementView: View {
         }
     }
 
-    private var toolbar: some View {
+    private func toolbar(selected: [PGPKey]) -> some View {
         HStack(spacing: 8) {
             Button(AppLocalization.localized("New Key Pair…"), systemImage: "plus") {
                 generating = true
@@ -106,13 +106,18 @@ struct PGPKeyManagementView: View {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel(AppLocalization.localized("Working…"))
             }
-            Menu {
-                if let key = selectedKey { keyActions(for: key) }
-            } label: {
-                Label(AppLocalization.localized("Key Actions"), systemImage: "ellipsis.circle")
-                    .labelStyle(.iconOnly)
+            if selected.count > 1 {
+                exportButton(for: selected)
+                    .disabled(busy)
+            } else {
+                Menu {
+                    if let key = selected.first { keyActions(for: key) }
+                } label: {
+                    Label(AppLocalization.localized("Key Actions"), systemImage: "ellipsis.circle")
+                        .labelStyle(.iconOnly)
+                }
+                .disabled(busy || selected.isEmpty)
             }
-            .disabled(busy || selectedKey == nil)
             Button {
                 refresh()
             } label: {
@@ -135,9 +140,8 @@ struct PGPKeyManagementView: View {
         .disabled(keys.isEmpty)
     }
 
-    private var keyTable: some View {
-        let rows = filteredKeys
-        return Table(rows, selection: $selection) {
+    private func keyTable(_ rows: [PGPKey]) -> some View {
+        Table(rows, selection: $selection) {
             TableColumn(AppLocalization.localized("Name")) { key in
                 Label(key.name, systemImage: key.hasSecret ? "key.fill" : "key")
                     .lineLimit(1)
@@ -167,11 +171,16 @@ struct PGPKeyManagementView: View {
             .width(min: 100, ideal: 104)
         }
         .contextMenu(forSelectionType: PGPKey.ID.self) { selection in
-            if !busy, let id = selection.first, let key = rows.first(where: { $0.id == id }) {
-                keyActions(for: key)
+            if !busy {
+                let selected = rows.filter { selection.contains($0.id) }
+                if selected.count > 1 {
+                    exportButton(for: selected)
+                } else if let key = selected.first {
+                    keyActions(for: key)
+                }
             }
         } primaryAction: { selection in
-            if !busy, let id = selection.first { details = rows.first { $0.id == id } }
+            if !busy, selection.count == 1, let id = selection.first { details = rows.first { $0.id == id } }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay {
@@ -193,7 +202,7 @@ struct PGPKeyManagementView: View {
     @ViewBuilder private func keyActions(for key: PGPKey) -> some View {
         Button(AppLocalization.localized("Key Details")) { details = key }
         Button(AppLocalization.localized("Copy Fingerprint")) { copyPGPFingerprint(key.fingerprint) }
-        Button(AppLocalization.localized("Export Public Key…")) { exportKey(key) }
+        exportButton(for: [key])
         Divider()
         Button(AppLocalization.localized("Delete PGP Key…"), role: .destructive) { keyToDelete = key }
     }
@@ -203,7 +212,7 @@ struct PGPKeyManagementView: View {
         busy = true
         Task {
             await reloadKeys()
-            if let fingerprint, keys.contains(where: { $0.id == fingerprint }) { selection = fingerprint }
+            if let fingerprint, keys.contains(where: { $0.id == fingerprint }) { selection = [fingerprint] }
             busy = false
         }
     }
@@ -212,7 +221,6 @@ struct PGPKeyManagementView: View {
         loadError = nil
         do {
             keys = try await PGPService.keys()
-            if let selection, !keys.contains(where: { $0.id == selection }) { self.selection = nil }
         } catch {
             loadError = error.localizedDescription
         }
@@ -242,20 +250,29 @@ struct PGPKeyManagementView: View {
         }
     }
 
-    private func exportKey(_ key: PGPKey) {
-        guard !busy else { return }
+    private func exportButton(for selected: [PGPKey]) -> some View {
+        let title = selected.count == 1
+            ? AppLocalization.localized("Export Public Key…")
+            : String(format: AppLocalization.localized("Export %lld Public Keys…"), Int64(selected.count))
+        return Button(title) { exportKeys(selected, title: title) }
+    }
+
+    private func exportKeys(_ selected: [PGPKey], title: String) {
+        guard !busy, let first = selected.first else { return }
         let panel = NSSavePanel()
-        panel.title = AppLocalization.localized("Export Public Key…")
+        panel.title = title
         panel.allowedContentTypes = [UTType(filenameExtension: "asc") ?? .plainText]
-        panel.nameFieldStringValue = key.keyID + ".asc"
+        panel.nameFieldStringValue = selected.count == 1 ? first.keyID + ".asc" : "public-keys.asc"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         busy = true
         feedback = nil
         Task {
             defer { busy = false }
             do {
-                try await PGPService.exportPublicKey(key.fingerprint, to: destination)
-                feedback = AppLocalization.localized("Public key exported.")
+                try await PGPService.exportPublicKeys(selected.map(\.fingerprint), to: destination)
+                feedback = selected.count == 1
+                    ? AppLocalization.localized("Public key exported.")
+                    : String(format: AppLocalization.localized("Exported %lld public keys."), Int64(selected.count))
             } catch {
                 operationError = error.localizedDescription
             }

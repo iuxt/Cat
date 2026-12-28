@@ -71,7 +71,7 @@ struct PGPServiceTests {
         let privateID = try await PGPService.generateKey(identity: identity, passphrase: password, expires: .never, home: home)
         let publicID = try await PGPService.generateKey(identity: identity, passphrase: password, expires: .never, home: otherHome)
         let exported = root.appendingPathComponent("public.asc")
-        try await PGPService.exportPublicKey(publicID, to: exported, home: otherHome)
+        try await PGPService.exportPublicKeys([publicID], to: exported, home: otherHome)
         try await PGPService.importKeys(from: exported, home: home)
 
         try await PGPService.deleteKey(privateID.lowercased(), home: home)
@@ -86,6 +86,40 @@ struct PGPServiceTests {
         #expect(!fm.fileExists(atPath: home.appendingPathComponent("keyring.pgp").path))
         try await PGPService.importKeys(from: exported, home: home)
         #expect(try await PGPService.keys(home: home).map(\.fingerprint) == [publicID])
+    }
+
+    @Test func exportsOnlySelectedPublicKeysInOneArmoredBlock() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("pgp-export-\(UUID())")
+        try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: root) }
+        let home = root.appendingPathComponent("source")
+        let destination = root.appendingPathComponent("destination")
+        let exported = root.appendingPathComponent("public-keys.asc")
+        var ids: [String] = []
+        for name in ["Alice", "Bob", "Carol"] {
+            let identity = PGPKeyIdentity(name: name, email: "\(name)@example.test")
+            let id = try await PGPService.generateKey(identity: identity, passphrase: "test passphrase", expires: .never, home: home)
+            ids.append(id)
+        }
+
+        try await PGPService.exportPublicKeys([ids[2].lowercased(), ids[0]], to: exported, home: home)
+        let armor = try String(contentsOf: exported, encoding: .utf8)
+        #expect(armor.components(separatedBy: "-----BEGIN PGP PUBLIC KEY BLOCK-----").count == 2)
+        #expect(armor.components(separatedBy: "-----END PGP PUBLIC KEY BLOCK-----").count == 2)
+        try await PGPService.importKeys(from: exported, home: destination)
+        let imported = try await PGPService.keys(home: destination)
+        #expect(imported.map(\.fingerprint) == [ids[0], ids[2]])
+        #expect(imported.allSatisfy { !$0.hasSecret && !$0.hasEncryptionSecret })
+
+        // A key removed after selection must not cause a partial overwrite.
+        await #expect(throws: PGPError.self) {
+            try await PGPService.exportPublicKeys([ids[0], ids[1]], to: exported, home: destination)
+        }
+        await #expect(throws: PGPError.self) {
+            try await PGPService.exportPublicKeys([], to: exported, home: home)
+        }
+        #expect(try String(contentsOf: exported, encoding: .utf8) == armor)
     }
 
     @Test func generateExportImportEncryptAndDecryptUsingIsolatedKeyrings() async throws {
@@ -109,7 +143,7 @@ struct PGPServiceTests {
         #expect(personalKeys.first?.hasEncryptionSecret == true)
 
         let exported = root.appendingPathComponent("recipient.asc")
-        try await PGPService.exportPublicKey(id, to: exported, home: personalHome)
+        try await PGPService.exportPublicKeys([id], to: exported, home: personalHome)
         #expect(try String(contentsOf: exported, encoding: .utf8).hasPrefix("-----BEGIN PGP PUBLIC KEY BLOCK-----"))
         try await PGPService.importKeys(from: exported, home: recipientHome)
         try await PGPService.importKeys(from: exported, home: recipientHome)
@@ -240,7 +274,7 @@ struct PGPServiceTests {
         #expect(try Data(contentsOf: #require(symmetric.output)) == Data(contentsOf: source))
 
         let signerPublicKey = root.appendingPathComponent("signer.asc")
-        try await PGPService.exportPublicKey(signer, to: signerPublicKey, home: recipientHome)
+        try await PGPService.exportPublicKeys([signer], to: signerPublicKey, home: recipientHome)
         try await PGPService.importKeys(from: signerPublicKey, home: personalHome)
         try await PGPService.importKeys(from: signerPublicKey, home: passwordHome)
         let secondSource = root.appendingPathComponent("second.txt")

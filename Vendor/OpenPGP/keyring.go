@@ -315,11 +315,27 @@ func editKeyring(home string, edit func(openpgp.EntityList) (openpgp.EntityList,
 	return os.Rename(staged.Name(), keyring)
 }
 
-func exportKey(req request, key *openpgp.Entity) error {
-	if key == nil {
+func exportKeys(req request, keys openpgp.EntityList) error {
+	if len(req.Fingerprints) == 0 {
 		return errKeyNotFound
 	}
-	file, err := createOutput(req.Output)
+	byID := make(map[string]*openpgp.Entity, len(keys))
+	for _, key := range keys {
+		byID[fingerprint(key.PrimaryKey)] = key
+	}
+	selected := make(openpgp.EntityList, 0, len(req.Fingerprints))
+	for _, id := range req.Fingerprints {
+		key := byID[strings.ToUpper(id)]
+		if key == nil {
+			return errKeyNotFound
+		}
+		selected = append(selected, key)
+	}
+	return writePublicKeys(req.Output, selected...)
+}
+
+func writePublicKeys(path string, keys ...*openpgp.Entity) error {
+	file, err := createOutput(path)
 	if err != nil {
 		return err
 	}
@@ -328,8 +344,10 @@ func exportKey(req request, key *openpgp.Entity) error {
 	if err != nil {
 		return err
 	}
-	if err := key.Serialize(armored); err != nil {
-		return err
+	for _, key := range keys {
+		if err := key.Serialize(armored); err != nil {
+			return err
+		}
 	}
 	if err := armored.Close(); err != nil {
 		return err

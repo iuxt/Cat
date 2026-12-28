@@ -17,6 +17,7 @@ nonisolated enum PGPEngine {
         var signingPassphrase: String?
         var password: String?
         var fingerprint: String?
+        var fingerprints: [String]?
         var name: String?
         var email: String?
         var years: Int?
