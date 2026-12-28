@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Kit
 import SwiftUI
 import Testing
 @testable import Cat
@@ -22,12 +23,117 @@ struct SettingsNavigationTests {
                 [.actions, .apps, .newFile, .cdirs, .archiveMenu, .pgpPreferences])
     }
 
+    @Test func finderInstructionsOnlyAppearWhenTheExtensionIsInactive() {
+        #expect(FinderExtensionStatus.unknown.instructions == nil)
+        #expect(FinderExtensionStatus.enabled.instructions == nil)
+        #expect(FinderExtensionStatus.inactive.instructions == FinderExtensionStatus.checkInstructions)
+        #expect(FinderExtensionStatus.enabled.description == AppLocalization.localized("Extension enabled"))
+        #expect(FinderExtensionStatus.inactive.description == AppLocalization.localized("Extension inactive"))
+    }
+
+    @Test func resourceMonitorSearchFindsMenuLabelsAndLocalizedControls() {
+        let monitors = SettingsModule.resourceMonitor.tabs
+        for (label, tab) in [("CPU", Tabs.monitorCPU), ("ram", .monitorMemory), (" SSD ", .monitorDisk), ("net", .monitorNetwork)] {
+            #expect(monitors.filter { $0.matches(label) } == [tab])
+            #expect(tab.matches(AppLocalization.localized(tab.titleKey)))
+            #expect(tab.monitorKind?.settingsTab == tab)
+        }
+        for key in ["Look up public IP address", "Check Internet connectivity"] {
+            #expect(monitors.filter { $0.matches(Kit.localizedString(key)) } == [.monitorNetwork])
+        }
+        #expect(monitors.allSatisfy { $0.matches("Stats") && $0.matches(AppLocalization.localized("Resource Monitor")) })
+        for kind in ResourceMonitorKind.allCases {
+            #expect(kind.settingsPane(matching: Kit.localizedString("Keyboard shortcut")) == .popup)
+            #expect(kind.settingsPane(matching: AppLocalization.localized("Widgets")) == .widgets)
+        }
+        #expect(ResourceMonitorKind.cpu.settingsPane(matching: "Line chart widget") == .widgets)
+        #expect(ResourceMonitorKind.memory.settingsPane(matching: Kit.localizedString("Show RAM label")) == .widgets)
+        #expect(ResourceMonitorKind.disk.settingsPane(matching: "SMART") == .module)
+        #expect(ResourceMonitorKind.network.settingsPane(matching: Kit.localizedString("Address display")) == .popup)
+    }
+
+    @Test func monitorSettingsMountOnlyTheRequestedNativeControls() async throws {
+        let suite = "cat-monitor-navigation-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let modules = Dictionary(uniqueKeysWithValues: ResourceMonitorKind.allCases.map { ($0, MonitorSpy()) })
+        let monitors = ResourceMonitorService(defaults: defaults, center: NotificationCenter()) { modules[$0]! }
+        monitors.start()
+        defer { monitors.stop() }
+
+        // A gear request can arrive before the settings scene exists.
+        monitors.requestSettings(for: .cpu)
+        let content = SettingsView(initialTab: .monitorDisk, decryption: PGPDecryptionWindowPresenter())
+            .environmentObject(monitors)
+            .environmentObject(AppState(menuDefaults: defaults))
+            .frame(width: 960, height: 700)
+        let host = NSHostingView(rootView: content)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 700),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+
+        func checkMounted(_ kind: ResourceMonitorKind?) async throws {
+            let target = kind.flatMap { modules[$0]?.controls.first }
+            for _ in 0..<60 {
+                host.layoutSubtreeIfNeeded()
+                let mounted = modules.values.flatMap(\.controls).filter { $0.window === window }
+                if monitors.requestedSettings == nil,
+                   mounted.count == (target == nil ? 0 : 1), mounted.first === target { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            Issue.record("Unexpected native settings controls for \(String(describing: kind))")
+        }
+        try await checkMounted(.cpu)
+        for kind in [ResourceMonitorKind.memory, .disk, .network, .cpu] {
+            monitors.requestSettings(for: kind)
+            try await checkMounted(kind)
+        }
+        monitors.setEnabled(false, for: .cpu)
+        try await checkMounted(nil)
+        monitors.setEnabled(true, for: .cpu)
+        try await checkMounted(.cpu)
+        #expect(modules.values.allSatisfy { !$0.previewVisible })
+    }
+
+    @Test func monitorPreviewGearRequestsTheMatchingSettingsPage() async throws {
+        let suite = "cat-monitor-window-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = NotificationCenter()
+        let requests = SettingsWindowRequests(center: center)
+        let monitors = ResourceMonitorService(defaults: defaults, center: center) { _ in MonitorSpy() }
+        monitors.start()
+        defer { monitors.stop() }
+
+        for (index, kind) in ResourceMonitorKind.allCases.enumerated() {
+            monitors.openModule(kind)
+            let window = try #require(monitors.monitorWindow)
+            let module = try #require(monitors.module(for: kind))
+            #expect(module.previewView.window === window)
+            monitors.setEnabled(false, for: kind)
+            #expect(module.previewView.window == nil)
+            monitors.setEnabled(true, for: kind)
+            #expect(module.previewView.window === window)
+            window.openSettings()
+            #expect(!window.isVisible)
+            #expect(module.previewView.window == nil)
+            #expect(monitors.requestedSettings == kind)
+            for _ in 0..<50 {
+                if requests.generation == index + 1 { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(requests.generation == index + 1)
+        }
+    }
+
     @Test func settingsTabsAreGroupedByFeatureModule() {
         let groupedTabs = SettingsModule.allCases.flatMap(\.tabs)
 
         #expect(groupedTabs.count == Tabs.allCases.count)
         #expect(Set(groupedTabs) == Set(Tabs.allCases))
         #expect(SettingsModule.rightClickTools.tabs == [.actions, .apps, .newFile, .cdirs])
+        #expect(SettingsModule.resourceMonitor.tabs == [.monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork])
         #expect(SettingsModule.general.tabs == [.general, .management, .about])
         #expect(SettingsModule.archives.tabs == [.archives, .archiveMenu, .archiveAssociations])
         #expect(SettingsModule.openPGP.tabs == [.pgpPreferences, .pgpKeys, .pgpAssociations])

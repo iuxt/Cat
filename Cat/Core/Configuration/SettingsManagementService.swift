@@ -35,7 +35,7 @@ nonisolated enum SettingsBackupError: LocalizedError {
 final class SettingsManagementService {
     static let booleanKeys = ["foldAppsMenu", "foldActionsMenu", "foldArchivesMenu", "foldNewFileMenu",
                               "foldCommonDirMenu", "showCommonDirs", Key.showMenuBarExtra, "archiveExcludeFiles",
-                              PGPOutputFormat.separateFilesKey]
+                              PGPOutputFormat.separateFilesKey] + ResourceMonitorService.backupKeys
     static let integerKeys = ["appIconStyle", "archiveCompressionLevel", "archiveCompressionThreads"]
     static let stringKeys = ["archiveCompressionFormat", "archiveExclusionList",
                              Key.globalApplicationArgumentsString, Key.globalApplicationEnvironmentString,

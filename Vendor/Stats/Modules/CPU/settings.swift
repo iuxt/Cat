@@ -1,0 +1,97 @@
+//
+//  Settings.swift
+//  CPU
+//
+//  Created by Serhiy Mytrovtsiy on 18/04/2020.
+//  Using Swift 5.0.
+//  Running on macOS 10.15.
+//
+//  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
+//
+
+import Cocoa
+import Kit
+
+internal class Settings: NSStackView, Settings_v {
+    private var updateIntervalValue: Int = 1
+    private var updateTopIntervalValue: Int = 1
+    private var numberOfProcesses: Int = 8
+
+    private let title: String
+    private weak var processSection: PreferencesSection?
+
+    public var callbackWhenUpdateNumberOfProcesses: (() -> Void) = {}
+    public var setInterval: ((_ value: Int) -> Void) = {_ in }
+    public var setTopInterval: ((_ value: Int) -> Void) = {_ in }
+
+    public init(_ module: ModuleType) {
+        self.title = module.stringValue
+        self.updateIntervalValue = Store.shared.int(key: "\(self.title)_updateInterval", defaultValue: self.updateIntervalValue)
+        self.updateTopIntervalValue = Store.shared.int(key: "\(self.title)_updateTopInterval", defaultValue: self.updateTopIntervalValue)
+        self.numberOfProcesses = Store.shared.int(key: "\(self.title)_processes", defaultValue: self.numberOfProcesses)
+
+        super.init(frame: NSRect(x: 0, y: 0, width: 0, height: 0))
+
+        self.orientation = .vertical
+        self.translatesAutoresizingMaskIntoConstraints = false
+        self.spacing = Constants.Settings.margin
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    public func load(widgets: [widget_t]) {
+        self.subviews.forEach{ $0.removeFromSuperview() }
+
+        self.addArrangedSubview(PreferencesSection(group: "Data collection", [
+            PreferencesRow(localizedString("CPU usage update interval"), component: self.selectView(
+                action: #selector(self.changeUpdateInterval),
+                items: ReaderUpdateIntervals,
+                selected: "\(self.updateIntervalValue)"
+            ))
+        ]))
+
+        let processes = PreferencesSection(group: "Top processes", [
+            PreferencesRow(localizedString("Process update interval"), component: self.selectView(
+                action: #selector(self.changeUpdateTopInterval),
+                items: ReaderUpdateIntervals,
+                selected: "\(self.updateTopIntervalValue)"
+            )),
+            self.processCountRow(self.numberOfProcesses, action: #selector(self.changeNumberOfProcesses))
+        ])
+        self.addArrangedSubview(processes)
+        self.processSection = processes
+        self.updateProcessSummary()
+    }
+
+    private func updateProcessSummary() {
+        self.processSection?.setFooter(self.numberOfProcesses == 0
+            ? localizedString("The process list is hidden in the popup.")
+            : localizedString("The popup lists the %0 processes using the most CPU.", String(self.numberOfProcesses)))
+    }
+
+    @objc private func changeUpdateInterval(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
+        self.updateIntervalValue = value
+        Store.shared.set(key: "\(self.title)_updateInterval", value: value)
+        self.setInterval(value)
+    }
+
+    @objc private func changeUpdateTopInterval(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
+        self.updateTopIntervalValue = value
+        Store.shared.set(key: "\(self.title)_updateTopInterval", value: value)
+        self.setTopInterval(value)
+    }
+
+    @objc private func changeNumberOfProcesses(_ sender: NSMenuItem) {
+        if let key = sender.representedObject as? String, let value = Int(key) {
+            self.numberOfProcesses = value
+            Store.shared.set(key: "\(self.title)_processes", value: value)
+            self.updateProcessSummary()
+            self.callbackWhenUpdateNumberOfProcesses()
+        }
+    }
+
+}

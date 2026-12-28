@@ -130,6 +130,29 @@ struct SettingsManagementTests {
         }
     }
 
+    @Test func monitorBackupRestoresChartsWithoutEnablingExternalRequests() async throws {
+        try await withFixture { root, _, defaults, manager in
+            let backup = root.appendingPathComponent("monitor.plist")
+            let monitors = ResourceMonitorService(defaults: defaults, center: NotificationCenter()) { _ in MonitorSpy() }
+            monitors.setEnabled(false, for: .memory)
+            monitors.publicIPEnabled = true
+            monitors.connectivityEnabled = true
+            try await manager.export(AppConfigData(), to: backup)
+
+            _ = try manager.reset()
+            monitors.resetConfiguration {}
+            #expect(monitors.isEnabled(.memory))
+            _ = try await manager.restore(from: backup)
+            monitors.reloadConfiguration()
+            let restored = ResourceMonitorService(defaults: defaults, center: NotificationCenter())
+            for service in [monitors, restored] {
+                #expect(!service.isEnabled(.memory))
+                #expect(!service.publicIPEnabled)
+                #expect(!service.connectivityEnabled)
+            }
+        }
+    }
+
     @Test func oldBackupMigratesBeforeTheFirstMenuAndNewActionsCanBeDisabled() async throws {
         try await withFixture { root, config, defaults, manager in
             let file = root.appendingPathComponent("legacy.plist")

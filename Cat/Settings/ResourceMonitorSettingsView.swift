@@ -1,0 +1,189 @@
+import AppKit
+import Kit
+import SwiftUI
+
+extension ResourceMonitorKind {
+    var menuBarTitle: String {
+        switch self {
+        case .cpu: "Show CPU in menu bar"
+        case .memory: "Show memory in menu bar"
+        case .disk: "Show disk in menu bar"
+        case .network: "Show network in menu bar"
+        }
+    }
+
+    // Search labels without constructing modules or starting their readers.
+    @MainActor func settingsPane(matching search: String) -> MonitorSettingsPane? {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return nil }
+        let abbreviations: [String: Self] = ["CPU": .cpu, "RAM": .memory, "SSD": .disk, "NET": .network]
+        if let kind = abbreviations[query.uppercased()] {
+            return self == kind ? .module : nil
+        }
+        func matches(_ key: String) -> Bool {
+            key.localizedStandardContains(query) || AppLocalization.localized(key).localizedStandardContains(query)
+        }
+        if matches(menuBarTitle) || "Stats".localizedStandardContains(query) { return .module }
+        if let pane = MonitorSettingsPane.allCases.first(where: { matches($0.titleKey) }) { return pane }
+        return MonitorSettingsPane.allCases.first { pane in
+            settingsKeys(for: pane).contains {
+                $0.localizedStandardContains(query) || Kit.localizedString($0).localizedStandardContains(query)
+            }
+        }
+    }
+
+    private func settingsKeys(for pane: MonitorSettingsPane) -> [String] {
+        switch pane {
+        case .module:
+            var keys = ["Top processes", "Processes to show"]
+            switch self {
+            case .cpu, .memory:
+                keys += ["Data collection", "Process update interval"]
+                keys += self == .cpu ? ["CPU usage update interval"]
+                    : ["RAM", "Memory usage update interval", "Combine processes from the same app"]
+            case .disk:
+                keys += ["SSD", "Disk monitoring", "Disk to monitor", "Show removable disks", "Read/write update interval",
+                         "Disk health", "Read SMART data", "Update interval", "ATA SMART"]
+            case .network:
+                keys += ["Network Access", "Look up public IP address", "Check Internet connectivity",
+                         "Network traffic", "Traffic source", "Network interface", "Measurement base", "Speed units",
+                         "Reset data usage", "VPN mode", "Auto-refresh public IP address", "Check method", "Check address",
+                         "Check interval", "Widget visibility", "Widget activation threshold"]
+            }
+            return keys
+        case .widgets:
+            let chart = ["Show vertical label", "Show background", "Show border", "Gradient fill",
+                         "Chart range", "Sample count", "Scaling"]
+            switch self {
+            case .cpu: return chart + ["Line chart widget", "Line color", "Show CPU usage", "Colorize value"]
+            case .memory: return ["Memory percentage", "Show RAM label", "Value color", "Alignment"]
+            case .disk: return chart + ["Read/write chart", "Swap reads and writes", "Read color", "Write color"]
+            case .network:
+                return ["Upload and download speeds", "Display content", "Display mode", "Pictogram", "Icon color",
+                        "Icon position", "Show speed", "Value alignment", "Value color", "Show units",
+                        "Monochrome accent", "Color of upload", "Color of download"]
+            }
+        case .popup:
+            var keys = ["Open popup", "Keyboard shortcut", "Chart history settings", "Chart history", "Colors"]
+            if self != .disk { keys += ["Main chart scaling", "Scale value"] }
+            switch self {
+            case .cpu:
+                keys += ["Chart color", "System color", "User color", "Idle color", "Core colors",
+                         "Efficiency cores color", "Performance cores color", "Super cores color"]
+            case .memory: keys += ["Chart color", "App color", "Wired color", "Compressed color", "Free color"]
+            case .disk: keys += ["Used space", "Disks to show"]
+            case .network: keys += ["Swap upload and download", "Address display", "Show country code instead of emoji"]
+            }
+            return keys
+        }
+    }
+}
+
+enum MonitorSettingsPane: Int, CaseIterable {
+    case module, widgets, popup
+
+    var titleKey: String {
+        switch self {
+        case .module: "Module"
+        case .widgets: "Widgets"
+        case .popup: "Popup"
+        }
+    }
+}
+
+struct ResourceMonitorSettingsView: View {
+    let kind: ResourceMonitorKind
+    let showPreview: Bool
+    @Binding var pane: MonitorSettingsPane
+    @EnvironmentObject private var monitors: ResourceMonitorService
+    @Environment(\.isSettingsPageActive) private var isActive
+
+    private var isEnabled: Binding<Bool> {
+        Binding(get: { monitors.isEnabled(kind) }, set: { monitors.setEnabled($0, for: kind) })
+    }
+
+    var body: some View {
+        // Visited pages remain in SettingsPageStack. Detach hidden native controls
+        // (including any shortcut recorder) and stop updating their thumbnails.
+        if isActive {
+            let module = monitors.module(for: kind)
+            SettingsSection(footer: isEnabled.wrappedValue
+                ? "Click an icon for details. Hold ⌘ and drag an icon to move it."
+                : "Monitoring is off. Sampling has stopped. Your settings will be kept when you turn it back on."
+            ) {
+                if showPreview, let module {
+                    ResourceMonitorPreview(kind: kind, module: module)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 18)
+                }
+                SettingsRow {
+                    menuBarPreview
+                    SettingsSwitch(kind.menuBarTitle, isOn: isEnabled)
+                }
+            }
+            if let module {
+                panePicker
+                if let controls = module.settingsView(for: pane.rawValue) {
+                    MonitorNativeControls(controls: controls)
+                        .id(ObjectIdentifier(controls))
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text(appLocalized: "Unavailable").foregroundStyle(.secondary)
+                }
+            } else if isEnabled.wrappedValue {
+                SettingsEmptyState(title: "Unavailable", symbol: kind.symbol)
+            }
+            HStack {
+                Spacer()
+                Link("Stats · MIT", destination: URL(string: "https://github.com/exelban/stats")!)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var panePicker: some View {
+        Picker(AppLocalization.localized("Monitor settings"), selection: $pane) {
+            ForEach(MonitorSettingsPane.allCases, id: \.self) { item in
+                Text(appLocalized: item.titleKey).tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 342)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var menuBarPreview: some View {
+        Group {
+            if monitors.module(for: kind) != nil {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    if let image = monitors.chartPreview(for: kind) {
+                        Image(nsImage: image).interpolation(.high)
+                    } else {
+                        Image(systemName: kind.symbol).foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Image(systemName: kind.symbol).foregroundStyle(.secondary)
+            }
+        }
+        .frame(minWidth: 40, minHeight: 22)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Cat supplies the scroll view. Each Stats pane keeps its controls and targets
+/// across visits, and its intrinsic height changes as dependent rows appear.
+private struct MonitorNativeControls: NSViewRepresentable {
+    let controls: NSView
+
+    func makeNSView(context: Context) -> NSView { controls }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        let fitting = nsView.fittingSize
+        return CGSize(width: proposal.width ?? fitting.width, height: fitting.height)
+    }
+}

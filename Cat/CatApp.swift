@@ -27,7 +27,7 @@ struct CatApp: App {
 
     var body: some Scene {
         SettingsWindow(appState: appDelegate.runtime.state, inputMethods: appDelegate.runtime.inputMethods,
-                       decryption: appDelegate.runtime.decryption)
+                       decryption: appDelegate.runtime.decryption, monitors: appDelegate.runtime.monitors)
             .defaultAppStorage(.group)
             .environmentObject(updateManager)
             .modelContainer(SharedDataManager.sharedModelContainer)
@@ -73,6 +73,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // as well as start input method switching against real preferences.
         guard ProcessInfo.processInfo.environment["CAT_TESTING"] != "1" else { return }
         runtime.inputMethods.start()
+        runtime.monitors.start()
 
         // 设置窗口打开策略。注意 Cat 是 LSUIElement 应用，启动时系统不会
         // 激活它（NSApp.isActive 恒为 false），无法用激活状态区分启动来源，
@@ -141,6 +142,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["CAT_TESTING"] != "1" else { return }
+        runtime.monitors.stop()
         runtime.inputMethods.stop()
         runtime.connection.sendQuit()
         logger.info("applicationWillTerminate")

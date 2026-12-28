@@ -5,6 +5,7 @@ import Foundation
 final class RCRuntime {
     let state: AppState
     let inputMethods: InputMethodService
+    let monitors = ResourceMonitorService()
     let decryption = PGPDecryptionWindowPresenter()
     let archiveBrowser: ArchiveBrowserPresenter
     let connection: HostConnection

@@ -12,6 +12,21 @@
 		5C969FB92F8A494600D022F8 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 5C969FB22F8A494600D022F8 /* LICENSE */; };
 		5C969FBC2F8A494600D022F8 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 5C969FB22F8A494600D022F8 /* LICENSE */; };
 		5C969FBF2F8A494600D022F8 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 5C969FB22F8A494600D022F8 /* LICENSE */; };
+		CA7A00000000000000000035 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = CA7A00000000000000000034 /* LICENSE */; };
+		CA7A00000000000000000003 /* Kit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A00000000000000000001 /* Kit.framework */; };
+		CA7A00000000000000000004 /* Kit.framework in Embed Monitor Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A00000000000000000001 /* Kit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		CA7A01000000000000000003 /* CPU.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A01000000000000000001 /* CPU.framework */; };
+		CA7A01000000000000000004 /* CPU.framework in Embed Monitor Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A01000000000000000001 /* CPU.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		CA7A0100000000000000000B /* Kit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A00000000000000000001 /* Kit.framework */; };
+		CA7A02000000000000000003 /* RAM.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A02000000000000000001 /* RAM.framework */; };
+		CA7A02000000000000000004 /* RAM.framework in Embed Monitor Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A02000000000000000001 /* RAM.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		CA7A0200000000000000000B /* Kit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A00000000000000000001 /* Kit.framework */; };
+		CA7A03000000000000000003 /* Disk.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A03000000000000000001 /* Disk.framework */; };
+		CA7A03000000000000000004 /* Disk.framework in Embed Monitor Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A03000000000000000001 /* Disk.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		CA7A0300000000000000000B /* Kit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A00000000000000000001 /* Kit.framework */; };
+		CA7A04000000000000000003 /* Net.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A04000000000000000001 /* Net.framework */; };
+		CA7A04000000000000000004 /* Net.framework in Embed Monitor Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A04000000000000000001 /* Net.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		CA7A0400000000000000000B /* Kit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA7A00000000000000000001 /* Kit.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -29,6 +44,15 @@
 			remoteGlobalIDString = 5C8A29172F83D74A00FE687C;
 			remoteInfo = FinderSyncExt;
 		};
+		CA7A00000000000000000006 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 5C8A28D22F83D65900FE687C /* Project object */; proxyType = 1; remoteGlobalIDString = CA7A00000000000000000000; remoteInfo = Kit; };
+		CA7A01000000000000000006 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 5C8A28D22F83D65900FE687C /* Project object */; proxyType = 1; remoteGlobalIDString = CA7A01000000000000000000; remoteInfo = CPU; };
+		CA7A01000000000000000008 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 5C8A28D22F83D65900FE687C /* Project object */; proxyType = 1; remoteGlobalIDString = CA7A00000000000000000000; remoteInfo = Kit; };
+		CA7A02000000000000000006 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 5C8A28D22F83D65900FE687C /* Project object */; proxyType = 1; remoteGlobalIDString = CA7A02000000000000000000; remoteInfo = RAM; };
+		CA7A02000000000000000008 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 5C8A28D22F83D65900FE687C /* Project object */; proxyType = 1; remoteGlobalIDString = CA7A00000000000000000000; remoteInfo = Kit; };
+		CA7A03000000000000000006 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 5C8A28D22F83D65900FE687C /* Project object */; proxyType = 1; remoteGlobalIDString = CA7A03000000000000000000; remoteInfo = Disk; };
+		CA7A03000000000000000008 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 5C8A28D22F83D65900FE687C /* Project object */; proxyType = 1; remoteGlobalIDString = CA7A00000000000000000000; remoteInfo = Kit; };
+		CA7A04000000000000000006 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 5C8A28D22F83D65900FE687C /* Project object */; proxyType = 1; remoteGlobalIDString = CA7A04000000000000000000; remoteInfo = Net; };
+		CA7A04000000000000000008 /* PBXContainerItemProxy */ = {isa = PBXContainerItemProxy; containerPortal = 5C8A28D22F83D65900FE687C /* Project object */; proxyType = 1; remoteGlobalIDString = CA7A00000000000000000000; remoteInfo = Kit; };
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -43,6 +67,18 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CA7A00000000000000000038 /* Embed Monitor Frameworks */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				CA7A00000000000000000004 /* Kit.framework in Embed Monitor Frameworks */,
+				CA7A01000000000000000004 /* CPU.framework in Embed Monitor Frameworks */,
+				CA7A02000000000000000004 /* RAM.framework in Embed Monitor Frameworks */,
+				CA7A03000000000000000004 /* Disk.framework in Embed Monitor Frameworks */,
+				CA7A04000000000000000004 /* Net.framework in Embed Monitor Frameworks */,
+			);
+			name = "Embed Monitor Frameworks";
+			runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -53,6 +89,13 @@
 		5C969FB22F8A494600D022F8 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		5C969FB32F8A494600D022F8 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		5C969FC82F8A496000D022F8 /* git-branch-strategy.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "git-branch-strategy.md"; sourceTree = "<group>"; };
+		CA7A00000000000000000033 /* Framework.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Framework.xcconfig; sourceTree = "<group>"; };
+		CA7A00000000000000000034 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
+		CA7A00000000000000000001 /* Kit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Kit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		CA7A01000000000000000001 /* CPU.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = CPU.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		CA7A02000000000000000001 /* RAM.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = RAM.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		CA7A03000000000000000001 /* Disk.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Disk.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		CA7A04000000000000000001 /* Net.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Net.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -84,6 +127,11 @@
 			);
 			target = 5C8A29172F83D74A00FE687C /* FinderSyncExt */;
 		};
+		CA7A00000000000000000009 /* Exceptions for Kit */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = ("Supporting Files/Info.plist", ); publicHeaders = ("Supporting Files/Kit.h", ); target = CA7A00000000000000000000 /* Kit */; };
+		CA7A01000000000000000009 /* Exceptions for CPU */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = CA7A01000000000000000000 /* CPU */; };
+		CA7A02000000000000000009 /* Exceptions for RAM */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = CA7A02000000000000000000 /* RAM */; };
+		CA7A03000000000000000009 /* Exceptions for Disk */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = CA7A03000000000000000000 /* Disk */; };
+		CA7A04000000000000000009 /* Exceptions for Net */ = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = CA7A04000000000000000000 /* Net */; };
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -115,6 +163,12 @@
 			path = Shared;
 			sourceTree = "<group>";
 		};
+		CA7A00000000000000000036 /* SMC */ = {isa = PBXFileSystemSynchronizedRootGroup; path = SMC; sourceTree = "<group>"; };
+		CA7A00000000000000000002 /* Kit */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (CA7A00000000000000000009 /* Exceptions for Kit */, ); path = Kit; sourceTree = "<group>"; };
+		CA7A01000000000000000002 /* CPU */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (CA7A01000000000000000009 /* Exceptions for CPU */, ); path = Modules/CPU; sourceTree = "<group>"; };
+		CA7A02000000000000000002 /* RAM */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (CA7A02000000000000000009 /* Exceptions for RAM */, ); path = Modules/RAM; sourceTree = "<group>"; };
+		CA7A03000000000000000002 /* Disk */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (CA7A03000000000000000009 /* Exceptions for Disk */, ); path = Modules/Disk; sourceTree = "<group>"; };
+		CA7A04000000000000000002 /* Net */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (CA7A04000000000000000009 /* Exceptions for Net */, ); path = Modules/Net; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -123,6 +177,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				7A1200000000000000000001 /* Sparkle in Frameworks */,
+				CA7A00000000000000000003 /* Kit.framework in Frameworks */,
+				CA7A01000000000000000003 /* CPU.framework in Frameworks */,
+				CA7A02000000000000000003 /* RAM.framework in Frameworks */,
+				CA7A03000000000000000003 /* Disk.framework in Frameworks */,
+				CA7A04000000000000000003 /* Net.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -140,6 +199,11 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CA7A0000000000000000000E /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0100000000000000000E /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CA7A0100000000000000000B /* Kit.framework in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0200000000000000000E /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CA7A0200000000000000000B /* Kit.framework in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0300000000000000000E /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CA7A0300000000000000000B /* Kit.framework in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0400000000000000000E /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CA7A0400000000000000000B /* Kit.framework in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -150,6 +214,7 @@
 				5C8A28EC2F83D65B00FE687C /* CatTests */,
 				5C8A29192F83D74A00FE687C /* FinderSyncExt */,
 				5C8A29302F83D85000FE687C /* Shared */,
+				CA7A00000000000000000037 /* Stats */,
 				5C8A28DB2F83D65900FE687C /* Products */,
 				5C969FB12F8A494600D022F8 /* CLAUDE.md */,
 				5C969FB22F8A494600D022F8 /* LICENSE */,
@@ -164,6 +229,11 @@
 				5C8A28DA2F83D65900FE687C /* Cat.app */,
 				5C8A28E92F83D65B00FE687C /* CatTests.xctest */,
 				5C8A29182F83D74A00FE687C /* FinderSyncExt.appex */,
+				CA7A00000000000000000001 /* Kit.framework */,
+				CA7A01000000000000000001 /* CPU.framework */,
+				CA7A02000000000000000001 /* RAM.framework */,
+				CA7A03000000000000000001 /* Disk.framework */,
+				CA7A04000000000000000001 /* Net.framework */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -184,7 +254,28 @@
 			path = specs;
 			sourceTree = "<group>";
 		};
+		CA7A00000000000000000037 /* Stats */ = {isa = PBXGroup; children = (
+				CA7A00000000000000000002 /* Kit */,
+				CA7A01000000000000000002 /* CPU */,
+				CA7A02000000000000000002 /* RAM */,
+				CA7A03000000000000000002 /* Disk */,
+				CA7A04000000000000000002 /* Net */,
+				CA7A00000000000000000036 /* SMC */,
+				CA7A00000000000000000033 /* Framework.xcconfig */,
+				CA7A00000000000000000034 /* LICENSE */,
+			);
+			name = Stats;
+			path = Vendor/Stats;
+			sourceTree = "<group>"; };
 /* End PBXGroup section */
+
+/* Begin PBXHeadersBuildPhase section */
+		CA7A0000000000000000000C /* Headers */ = {isa = PBXHeadersBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0100000000000000000C /* Headers */ = {isa = PBXHeadersBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0200000000000000000C /* Headers */ = {isa = PBXHeadersBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0300000000000000000C /* Headers */ = {isa = PBXHeadersBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0400000000000000000C /* Headers */ = {isa = PBXHeadersBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXHeadersBuildPhase section */
 
 /* Begin PBXNativeTarget section */
 		5C8A28D92F83D65900FE687C /* Cat */ = {
@@ -194,6 +285,7 @@
 				5C8A28D62F83D65900FE687C /* Sources */,
 				5C8A28D72F83D65900FE687C /* Frameworks */,
 				5C8A28D82F83D65900FE687C /* Resources */,
+				CA7A00000000000000000038 /* Embed Monitor Frameworks */,
 				7A1100000000000000000001 /* Embed Bundled Helpers */,
 				5C8A29202F83D74A00FE687C /* Embed Foundation Extensions */,
 			);
@@ -201,6 +293,11 @@
 			);
 			dependencies = (
 				5C8A291E2F83D74A00FE687C /* PBXTargetDependency */,
+				CA7A00000000000000000005 /* Kit */,
+				CA7A01000000000000000005 /* CPU */,
+				CA7A02000000000000000005 /* RAM */,
+				CA7A03000000000000000005 /* Disk */,
+				CA7A04000000000000000005 /* Net */,
 			);
 			fileSystemSynchronizedGroups = (
 				5C8A28DC2F83D65900FE687C /* Cat */,
@@ -256,6 +353,111 @@
 			productReference = 5C8A29182F83D74A00FE687C /* FinderSyncExt.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		CA7A00000000000000000000 /* Kit */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CA7A00000000000000000010 /* Build configuration list for PBXNativeTarget "Kit" */;
+			buildPhases = (
+				CA7A0000000000000000000C /* Headers */,
+				CA7A0000000000000000000D /* Sources */,
+				CA7A0000000000000000000E /* Frameworks */,
+				CA7A0000000000000000000F /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				CA7A00000000000000000002 /* Kit */,
+				CA7A00000000000000000036 /* SMC */,
+			);
+			name = Kit;
+			productName = Kit;
+			productReference = CA7A00000000000000000001 /* Kit.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+		CA7A01000000000000000000 /* CPU */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CA7A01000000000000000010 /* Build configuration list for PBXNativeTarget "CPU" */;
+			buildPhases = (
+				CA7A0100000000000000000C /* Headers */,
+				CA7A0100000000000000000D /* Sources */,
+				CA7A0100000000000000000E /* Frameworks */,
+				CA7A0100000000000000000F /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				CA7A01000000000000000007 /* Kit */,
+			);
+			fileSystemSynchronizedGroups = (
+				CA7A01000000000000000002 /* CPU */,
+			);
+			name = CPU;
+			productName = CPU;
+			productReference = CA7A01000000000000000001 /* CPU.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+		CA7A02000000000000000000 /* RAM */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CA7A02000000000000000010 /* Build configuration list for PBXNativeTarget "RAM" */;
+			buildPhases = (
+				CA7A0200000000000000000C /* Headers */,
+				CA7A0200000000000000000D /* Sources */,
+				CA7A0200000000000000000E /* Frameworks */,
+				CA7A0200000000000000000F /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				CA7A02000000000000000007 /* Kit */,
+			);
+			fileSystemSynchronizedGroups = (
+				CA7A02000000000000000002 /* RAM */,
+			);
+			name = RAM;
+			productName = RAM;
+			productReference = CA7A02000000000000000001 /* RAM.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+		CA7A03000000000000000000 /* Disk */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CA7A03000000000000000010 /* Build configuration list for PBXNativeTarget "Disk" */;
+			buildPhases = (
+				CA7A0300000000000000000C /* Headers */,
+				CA7A0300000000000000000D /* Sources */,
+				CA7A0300000000000000000E /* Frameworks */,
+				CA7A0300000000000000000F /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				CA7A03000000000000000007 /* Kit */,
+			);
+			fileSystemSynchronizedGroups = (
+				CA7A03000000000000000002 /* Disk */,
+			);
+			name = Disk;
+			productName = Disk;
+			productReference = CA7A03000000000000000001 /* Disk.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+		CA7A04000000000000000000 /* Net */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CA7A04000000000000000010 /* Build configuration list for PBXNativeTarget "Net" */;
+			buildPhases = (
+				CA7A0400000000000000000C /* Headers */,
+				CA7A0400000000000000000D /* Sources */,
+				CA7A0400000000000000000E /* Frameworks */,
+				CA7A0400000000000000000F /* Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				CA7A04000000000000000007 /* Kit */,
+			);
+			fileSystemSynchronizedGroups = (
+				CA7A04000000000000000002 /* Net */,
+			);
+			name = Net;
+			productName = Net;
+			productReference = CA7A04000000000000000001 /* Net.framework */;
+			productType = "com.apple.product-type.framework";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -301,6 +503,11 @@
 				5C8A28D92F83D65900FE687C /* Cat */,
 				5C8A28E82F83D65B00FE687C /* CatTests */,
 				5C8A29172F83D74A00FE687C /* FinderSyncExt */,
+				CA7A00000000000000000000 /* Kit */,
+				CA7A01000000000000000000 /* CPU */,
+				CA7A02000000000000000000 /* RAM */,
+				CA7A03000000000000000000 /* Disk */,
+				CA7A04000000000000000000 /* Net */,
 			);
 		};
 /* End PBXProject section */
@@ -330,6 +537,11 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CA7A0000000000000000000F /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (CA7A00000000000000000035 /* LICENSE in Resources */, ); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0100000000000000000F /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0200000000000000000F /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0300000000000000000F /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0400000000000000000F /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -395,6 +607,11 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CA7A0000000000000000000D /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0100000000000000000D /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0200000000000000000D /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0300000000000000000D /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CA7A0400000000000000000D /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -408,6 +625,15 @@
 			target = 5C8A29172F83D74A00FE687C /* FinderSyncExt */;
 			targetProxy = 5C8A291D2F83D74A00FE687C /* PBXContainerItemProxy */;
 		};
+		CA7A00000000000000000005 /* Kit */ = {isa = PBXTargetDependency; target = CA7A00000000000000000000 /* Kit */; targetProxy = CA7A00000000000000000006 /* PBXContainerItemProxy */; };
+		CA7A01000000000000000005 /* CPU */ = {isa = PBXTargetDependency; target = CA7A01000000000000000000 /* CPU */; targetProxy = CA7A01000000000000000006 /* PBXContainerItemProxy */; };
+		CA7A01000000000000000007 /* Kit */ = {isa = PBXTargetDependency; target = CA7A00000000000000000000 /* Kit */; targetProxy = CA7A01000000000000000008 /* PBXContainerItemProxy */; };
+		CA7A02000000000000000005 /* RAM */ = {isa = PBXTargetDependency; target = CA7A02000000000000000000 /* RAM */; targetProxy = CA7A02000000000000000006 /* PBXContainerItemProxy */; };
+		CA7A02000000000000000007 /* Kit */ = {isa = PBXTargetDependency; target = CA7A00000000000000000000 /* Kit */; targetProxy = CA7A02000000000000000008 /* PBXContainerItemProxy */; };
+		CA7A03000000000000000005 /* Disk */ = {isa = PBXTargetDependency; target = CA7A03000000000000000000 /* Disk */; targetProxy = CA7A03000000000000000006 /* PBXContainerItemProxy */; };
+		CA7A03000000000000000007 /* Kit */ = {isa = PBXTargetDependency; target = CA7A00000000000000000000 /* Kit */; targetProxy = CA7A03000000000000000008 /* PBXContainerItemProxy */; };
+		CA7A04000000000000000005 /* Net */ = {isa = PBXTargetDependency; target = CA7A04000000000000000000 /* Net */; targetProxy = CA7A04000000000000000006 /* PBXContainerItemProxy */; };
+		CA7A04000000000000000007 /* Kit */ = {isa = PBXTargetDependency; target = CA7A00000000000000000000 /* Kit */; targetProxy = CA7A04000000000000000008 /* PBXContainerItemProxy */; };
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -735,6 +961,84 @@
 			};
 			name = Release;
 		};
+		CA7A00000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+				INFOPLIST_FILE = "Vendor/Stats/Kit/Supporting Files/Info.plist";
+			};
+			name = Debug;
+		};
+		CA7A00000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+				INFOPLIST_FILE = "Vendor/Stats/Kit/Supporting Files/Info.plist";
+			};
+			name = Release;
+		};
+		CA7A01000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+				SWIFT_OBJC_BRIDGING_HEADER = Vendor/Stats/Modules/CPU/bridge.h;
+				OTHER_LDFLAGS = "$(inherited) -lIOReport";
+			};
+			name = Debug;
+		};
+		CA7A01000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+				SWIFT_OBJC_BRIDGING_HEADER = Vendor/Stats/Modules/CPU/bridge.h;
+				OTHER_LDFLAGS = "$(inherited) -lIOReport";
+			};
+			name = Release;
+		};
+		CA7A02000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		CA7A02000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		CA7A03000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+				SWIFT_OBJC_BRIDGING_HEADER = Vendor/Stats/Modules/Disk/header.h;
+			};
+			name = Debug;
+		};
+		CA7A03000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+				SWIFT_OBJC_BRIDGING_HEADER = Vendor/Stats/Modules/Disk/header.h;
+			};
+			name = Release;
+		};
+		CA7A04000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		CA7A04000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = CA7A00000000000000000033 /* Framework.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -774,6 +1078,11 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		CA7A00000000000000000010 /* Build configuration list for PBXNativeTarget "Kit" */ = {isa = XCConfigurationList; buildConfigurations = (CA7A00000000000000000011 /* Debug */, CA7A00000000000000000012 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CA7A01000000000000000010 /* Build configuration list for PBXNativeTarget "CPU" */ = {isa = XCConfigurationList; buildConfigurations = (CA7A01000000000000000011 /* Debug */, CA7A01000000000000000012 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CA7A02000000000000000010 /* Build configuration list for PBXNativeTarget "RAM" */ = {isa = XCConfigurationList; buildConfigurations = (CA7A02000000000000000011 /* Debug */, CA7A02000000000000000012 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CA7A03000000000000000010 /* Build configuration list for PBXNativeTarget "Disk" */ = {isa = XCConfigurationList; buildConfigurations = (CA7A03000000000000000011 /* Debug */, CA7A03000000000000000012 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CA7A04000000000000000010 /* Build configuration list for PBXNativeTarget "Net" */ = {isa = XCConfigurationList; buildConfigurations = (CA7A04000000000000000011 /* Debug */, CA7A04000000000000000012 /* Release */, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */

@@ -8,8 +8,23 @@
 import AppKit
 import SwiftUI
 
+extension ResourceMonitorKind {
+    var settingsTab: Tabs {
+        switch self {
+        case .cpu: .monitorCPU
+        case .memory: .monitorMemory
+        case .disk: .monitorDisk
+        case .network: .monitorNetwork
+        }
+    }
+}
+
 enum Tabs: String, CaseIterable, Identifiable {
     case general = "Startup & Finder"
+    case monitorCPU = "CPU"
+    case monitorMemory = "Memory"
+    case monitorDisk = "Disk"
+    case monitorNetwork = "Network"
     case management = "Settings Management"
     case apps = "Open With"
     case actions = "Common Actions"
@@ -27,6 +42,9 @@ enum Tabs: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var titleKey: String { rawValue }
+    var monitorKind: ResourceMonitorKind? {
+        ResourceMonitorKind.allCases.first { $0.settingsTab == self }
+    }
 
     @MainActor func matches(_ search: String) -> Bool {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -35,8 +53,10 @@ enum Tabs: String, CaseIterable, Identifiable {
             let formats = self == .archiveAssociations ? FileAssociationFormat.archives : FileAssociationFormat.pgp
             if formats.contains(where: { $0.id.localizedStandardContains(query) }) { return true }
         }
+        if monitorKind?.settingsPane(matching: query) != nil { return true }
         let keywords: [String] = switch self {
-        case .general: ["Startup & Menu Bar", "Finder Extension", "Launch at login", "Show icon in menu bar"]
+        case .general: ["Startup & Menu Bar", "Finder Extension", "Launch at login", "Show Cat tools icon in menu bar"]
+        case .monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork: ["Menu Bar"]
         case .management: ["Backup", "Export Settings", "Import Settings", "Logs", "Reset All Settings…"]
         case .actions: RCAction.all.filter { !$0.isArchive && $0.id != RCAction.pgpEncryptID }.map(\.name)
         case .archiveMenu: RCAction.all.filter(\.isArchive).map(\.name)
@@ -68,6 +88,7 @@ enum Tabs: String, CaseIterable, Identifiable {
         case .inputMethods: "character.bubble"
         case .inputRules: "app.badge"
         case .general: "power"
+        case .monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork: monitorKind?.symbol ?? "waveform.path.ecg"
         case .management: "externaldrive"
         case .apps: "app.badge"
         case .actions: "bolt"
@@ -89,13 +110,14 @@ enum Tabs: String, CaseIterable, Identifiable {
         case .archives, .archiveMenu, .archiveAssociations: .archives
         case .pgpPreferences, .pgpKeys, .pgpAssociations: .openPGP
         case .inputMethods, .inputRules: .inputMethods
+        case .monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork: .resourceMonitor
         case .general, .management, .about: .general
         }
     }
 }
 
 enum SettingsModule: String, CaseIterable, Identifiable {
-    case rightClickTools, archives, openPGP, inputMethods, general
+    case rightClickTools, archives, openPGP, inputMethods, resourceMonitor, general
 
     var id: String { rawValue }
 
@@ -105,6 +127,7 @@ enum SettingsModule: String, CaseIterable, Identifiable {
         case .archives: "Archive Tools"
         case .openPGP: "OpenPGP"
         case .inputMethods: "Input Method Switching"
+        case .resourceMonitor: "Resource Monitor"
         case .general: "General"
         }
     }
@@ -115,6 +138,7 @@ enum SettingsModule: String, CaseIterable, Identifiable {
         case .archives: .orange
         case .openPGP: .teal
         case .inputMethods: .purple
+        case .resourceMonitor: .green
         case .general: .gray
         }
     }
@@ -125,6 +149,7 @@ enum SettingsModule: String, CaseIterable, Identifiable {
         case .archives: [.archives, .archiveMenu, .archiveAssociations]
         case .openPGP: [.pgpPreferences, .pgpKeys, .pgpAssociations]
         case .inputMethods: [.inputMethods, .inputRules]
+        case .resourceMonitor: [.monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork]
         case .general: [.general, .management, .about]
         }
     }
@@ -145,8 +170,11 @@ struct SettingsView: View {
     @State private var search = ""
     @FocusState private var searchFocused: Bool
     @State private var removal: SettingsRemoval?
+    @State private var showMonitorPreview = true
+    @State private var monitorPane = MonitorSettingsPane.module
     @State private var finderExtensionStatus: FinderExtensionStatus = .unknown
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var monitors: ResourceMonitorService
     @EnvironmentObject private var updateManager: UpdateManager
 
     private let decryption: PGPDecryptionWindowPresenter
@@ -164,6 +192,10 @@ struct SettingsView: View {
             InputMethodSettingsView(section: .applicationRules, removal: $removal)
         case .general:
             GeneralSettingsTabView(section: .startup, finderExtensionStatus: finderExtensionStatus)
+        case .monitorCPU, .monitorMemory, .monitorDisk, .monitorNetwork:
+            if let kind = tab.monitorKind {
+                ResourceMonitorSettingsView(kind: kind, showPreview: showMonitorPreview, pane: $monitorPane)
+            }
         case .management:
             GeneralSettingsTabView(section: .management)
         case .apps:
@@ -210,7 +242,7 @@ struct SettingsView: View {
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 20) {
-                                if finderExtensionStatus == .disabled && tab.showsFinderNotice {
+                                if finderExtensionStatus == .inactive && tab.showsFinderNotice {
                                     finderExtensionNotice
                                 }
                                 page(for: tab)
@@ -259,6 +291,18 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle(Text(appLocalized: selectedTab.titleKey))
+            .toolbar {
+                if let kind = selectedTab.monitorKind, monitors.isEnabled(kind) {
+                    ToolbarItem(placement: .primaryAction) {
+                        Toggle(isOn: $showMonitorPreview) {
+                            Label(AppLocalization.localized("Monitor preview"), systemImage: "eye")
+                        }
+                        .toggleStyle(.button)
+                        .labelStyle(.titleAndIcon)
+                        .help(AppLocalization.localized("Monitor preview"))
+                    }
+                }
+            }
             .buttonStyle(.automatic)
             .toggleStyle(.switch)
             .pickerStyle(.menu)
@@ -273,6 +317,15 @@ struct SettingsView: View {
         }
         .onSubmit(of: .search) { submitSearch() }
         .onChange(of: selectedTab) { removal = nil }
+        .onChange(of: monitors.requestedSettings, initial: true) {
+            guard let kind = monitors.requestedSettings else { return }
+            monitors.requestedSettings = nil
+            search = ""
+            searchFocused = false
+            visibility = .all
+            monitorPane = .module
+            selectedTab = kind.settingsTab
+        }
         // The switch can change while this window is visible behind System Settings.
         .task {
             while !Task.isCancelled {
@@ -303,9 +356,9 @@ struct SettingsView: View {
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(appLocalized: "The Finder extension is off")
+                Text(appLocalized: "The Finder extension is inactive")
                     .fontWeight(.semibold)
-                Text(appLocalized: FinderExtensionStatus.enableInstructions)
+                Text(appLocalized: FinderExtensionStatus.checkInstructions)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -323,7 +376,14 @@ struct SettingsView: View {
 
     private func submitSearch() {
         guard !search.isEmpty, let first = matchingTabs.first else { return }
-        selectedTab = first
+        select(first)
+    }
+
+    private func select(_ tab: Tabs) {
+        if let kind = tab.monitorKind {
+            monitorPane = kind.settingsPane(matching: search) ?? .module
+        }
+        selectedTab = tab
     }
 
     private var sidebar: some View {
@@ -332,18 +392,26 @@ struct SettingsView: View {
         // Filtering can remove the current row. Keep its detail alive until a new selection.
         let selection = Binding<Tabs?>(
             get: { matches.contains(selectedTab) ? selectedTab : nil },
-            set: { if let tab = $0 { selectedTab = tab } }
+            set: { if let tab = $0 { select(tab) } }
         )
         return List(selection: selection) {
             ForEach(SettingsModule.allCases.filter { modules.contains($0) }) { module in
                 Section {
                     ForEach(matches.filter { $0.module == module }) { tab in
-                        Label {
-                            Text(appLocalized: tab.titleKey)
-                                .lineLimit(2)
-                        } icon: {
-                            Image(systemName: tab.icon)
-                                .foregroundStyle(module.color)
+                        HStack {
+                            Label {
+                                Text(appLocalized: tab.titleKey)
+                                    .lineLimit(2)
+                            } icon: {
+                                Image(systemName: tab.icon)
+                                    .foregroundStyle(module.color)
+                            }
+                            if let kind = tab.monitorKind, !monitors.isEnabled(kind) {
+                                Spacer(minLength: 4)
+                                Text(appLocalized: "Monitoring off")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         .tag(tab)
                     }
@@ -371,6 +439,7 @@ struct SettingsView: View {
     SettingsView(decryption: PGPDecryptionWindowPresenter())
         .environmentObject(AppState())
         .environmentObject(InputMethodService())
+        .environmentObject(ResourceMonitorService())
         .environmentObject(UpdateManager())
         .frame(width: 960, height: 700)
 }

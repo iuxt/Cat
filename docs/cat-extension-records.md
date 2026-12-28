@@ -2,17 +2,20 @@
 
 ## 检查右键菜单是否已启用
 
-在「系统设置 → 通用 → 登录项与扩展 → 扩展 → Finder」中打开 Cat 的开关。也可以从「Cat 设置 → 通用 → 权限」进入系统设置。回到访达，右键点击本地文件验证菜单。 [Apple 的扩展设置说明](https://support.apple.com/zh-cn/guide/mac-help/mtusr003/mac)
+在「系统设置 → 通用 → 登录项与扩展 → 扩展 → Finder」中打开 Cat 的开关。也可以从「Cat 设置 → 通用 → 启动与 Finder」进入系统设置。回到访达，右键点击本地文件验证菜单。 [Apple 的扩展设置说明](https://support.apple.com/zh-cn/guide/mac-help/mtusr003/mac)
 
-如果扩展已启用、登记路径正确，菜单仍未出现，按 Option–Command–Esc，选择「访达」，点击「重新开启」后再试。
-
-需要核对状态和扩展实际来自哪个应用时，在终端运行：
+如果开关已打开，Cat 却提示「未生效」，分别按扩展 ID 和 Finder 扩展点查询。
 
 ```sh
 /usr/bin/pluginkit -m -v -i iuxt.cat.FinderSyncExt
+/usr/bin/pluginkit -m -v -p com.apple.FinderSync | grep -F ' iuxt.cat.FinderSyncExt('
 ```
 
-行首的 `+` 表示已启用，`-` 表示已禁用。输出的路径应指向平时使用的 Cat。终端中也可以为当前用户启用扩展：
+行首的 `+` 表示用户选择启用，`-` 表示禁用。两条命令应当都能查到日常使用的同一个 Cat。若第一条显示 `+`，第二条却没有结果，说明系统保留了启用选择，但 Finder 的候选列表中缺少 Cat。旧版安装备份即使已从磁盘删除，仍可能留下同版本的登记。使用新版 `./build.sh` 更新即可清理这类失效记录。其他副本见下文的「查找重复登记」。
+
+若两条命令都显示已启用、路径正确，菜单仍未出现，可在访达完成文件操作后按 Option–Command–Esc，选择「访达」，点击「重新开启」后再试。
+
+如果开关未开启，也可以在终端中为当前用户启用扩展：
 
 ```sh
 /usr/bin/pluginkit -e use -i iuxt.cat.FinderSyncExt
@@ -20,7 +23,7 @@
 
 ## 本地构建如何避免重复登记
 
-日常使用建议固定从 `/Applications/Cat.app` 启动，用 `./build.sh` 更新。脚本会登记安装版并检查扩展路径和启用状态。仅编译时，在 Xcode 选择项目自带的 `Cat` 或 `FinderSyncExt` 方案，命令行也请使用 `-scheme`。
+日常使用建议固定从 `/Applications/Cat.app` 启动，用 `./build.sh` 更新。脚本在替换成功后撤销旧包的登记，清理失效备份，再登记安装版，按 Finder 扩展点核对路径和启用状态。脚本保留扩展开关。仅编译时，在 Xcode 选择项目自带的 `Cat` 或 `FinderSyncExt` 方案，命令行也请使用 `-scheme`。
 
 ```sh
 xcodebuild -project Cat.xcodeproj -scheme Cat -configuration Debug -destination 'platform=macOS' build
@@ -30,12 +33,14 @@ Xcode 会在构建末尾将应用登记到 Launch Services。[Swift Build 的应
 
 两个共享方案都在构建结束后调用[清理脚本](../scripts/clean-extension-records.py)，仅撤销本次 `Build/Products/<配置>/Cat.app` 的登记。测试和调试启动 Cat 时，macOS 可能再次登记这个副本。两个方案都会在停止运行后再次清理，`Cat` 方案也会在测试结束后清理。脚本保留构建文件和访达扩展开关。[Xcode 方案的后置操作](https://developer.apple.com/documentation/xcode/customizing-the-build-schemes-for-a-project)
 
+启动测试副本有时也会让系统停止安装版的扩展。清理后，如果在 `/Applications` 和 `~/Applications` 中只有一个已启用的 Cat 扩展，且对应的主程序正在运行、扩展进程已经退出，脚本会重新登记该扩展，让访达再次加载它。安装脚本的临时构建跳过这一步，由安装流程统一处理。
+
 直接用 `-target` 构建、手动打开其他副本或挂载安装镜像不会触发方案的后置操作。自定义输出目录不符合上述路径结构、构建被强制中断时也可能留下记录。若有旧登记，在项目根目录先预览以下两条命令，确认路径后去掉 `--dry-run` 执行。
 
 ```sh
 # 已失效的 Cat 或 RClick 路径
 python3 scripts/clean-extension-records.py --dry-run
-# 当前项目的 Xcode 构建副本，保留日常使用的安装版
+# 当前项目的 Xcode 构建副本和安装目录内已不存在的 .Cat-install.XXXXXX/previous.app 登记
 python3 scripts/clean-extension-records.py --dry-run --keep-installed /Applications/Cat.app
 ```
 

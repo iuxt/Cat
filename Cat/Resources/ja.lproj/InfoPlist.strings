@@ -1,0 +1,2 @@
+"NSLocationUsageDescription" = "Cat はネットワークモニタで Wi-Fi 名の表示をリクエストした場合にのみ、位置情報へのアクセスを求めます。";
+"NSLocationWhenInUseUsageDescription" = "Cat はネットワークモニタで Wi-Fi 名の表示をリクエストした場合にのみ、位置情報へのアクセスを求めます。";

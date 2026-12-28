@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationUsageDescription</key>
+	<string>Cat asks for location access only when you request the Wi-Fi network name in the network monitor.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Cat asks for location access only when you request the Wi-Fi network name in the network monitor.</string>
 	<key>SUFeedURL</key>
 	<string>https://github.com/iuxt/Cat/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>

@@ -71,11 +71,11 @@ struct MenuBarView: View {
             case .enabled:
                 Label(AppLocalization.localized("Finder Extension Enabled"), systemImage: "checkmark.circle")
                     .disabled(true)
-            case .disabled:
-                Button(AppLocalization.localized("Enable Finder Extension…"), systemImage: "arrow.up.forward.square") {
+            case .inactive:
+                Button(AppLocalization.localized("Check Finder Extension…"), systemImage: "arrow.up.forward.square") {
                     FinderExtensionStatus.openSystemSettings()
                 }
-                .help(AppLocalization.localized(FinderExtensionStatus.enableInstructions))
+                .help(AppLocalization.localized(FinderExtensionStatus.checkInstructions))
             case .unknown:
                 EmptyView()
             }

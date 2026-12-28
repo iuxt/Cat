@@ -24,6 +24,7 @@ struct GeneralSettingsTabView: View {
 
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var inputMethods: InputMethodService
+    @EnvironmentObject private var monitors: ResourceMonitorService
     @State private var managingSettings = false
     @State private var managementMessage: String?
     @State private var managementFailed = false
@@ -36,15 +37,18 @@ struct GeneralSettingsTabView: View {
         Group {
             switch section {
             case .startup:
-                SettingsSection("Startup & Menu Bar", footer: "If you hide the menu bar icon, open Cat again to access settings.") {
+                SettingsSection(
+                    "Startup & Menu Bar",
+                    footer: "Hiding the Cat tools icon leaves monitoring charts visible. Reopen Cat to access settings."
+                ) {
                     SettingsRow {
                         LaunchAtLogin.Toggle { Text(appLocalized: "Launch at login") }
                     }
                     SettingsRow {
-                        SettingsSwitch("Show icon in menu bar", isOn: $showMenuBarExtra)
+                        SettingsSwitch("Show Cat tools icon in menu bar", isOn: $showMenuBarExtra)
                     }
                 }
-                SettingsSection("Finder Extension", footer: FinderExtensionStatus.enableInstructions) {
+                SettingsSection("Finder Extension", footer: finderExtensionStatus.instructions) {
                     SettingsRow {
                         SettingsItemLabel(title: finderExtensionStatus.description) {
                             Image(systemName: finderExtensionStatus.icon).foregroundStyle(finderExtensionStatus.color)
@@ -147,6 +151,7 @@ struct GeneralSettingsTabView: View {
         performManagement {
             try await appState.restoreSettings(from: url)
             inputMethods.reloadConfiguration()
+            monitors.reloadConfiguration()
             return AppLocalization.localized("Settings imported.")
         }
     }
@@ -168,6 +173,7 @@ struct GeneralSettingsTabView: View {
         performManagement {
             try appState.resetSettings()
             inputMethods.reloadConfiguration()
+            monitors.resetConfiguration()
             return AppLocalization.localized("Default settings restored.")
         }
     }
@@ -192,17 +198,23 @@ struct GeneralSettingsTabView: View {
 
 }
 
-// MARK: - 权限状态枚举
+// MARK: - Finder 扩展状态
 
 enum FinderExtensionStatus {
     case enabled
-    case disabled
+    case inactive
     case unknown
 
-    static let enableInstructions = "Enable Cat under Finder in System Settings > General > Login Items & Extensions."
+    static let checkInstructions = "Check Cat under Finder in System Settings > General > Login Items & Extensions. If it’s already on, check for duplicate copies of Cat."
+
+    var instructions: String? {
+        self == .inactive ? Self.checkInstructions : nil
+    }
 
     static var current: Self {
-        FIFinderSyncController.isExtensionEnabled ? .enabled : .disabled
+        // Finder may not discover the installed extension even when the user
+        // has enabled it. A negative result doesn't imply a permission denial.
+        FIFinderSyncController.isExtensionEnabled ? .enabled : .inactive
     }
 
     static func openSystemSettings() {
@@ -213,7 +225,7 @@ enum FinderExtensionStatus {
         switch self {
         case .enabled:
             return "checkmark.circle.fill"
-        case .disabled:
+        case .inactive:
             return "circle"
         case .unknown:
             return "exclamationmark.triangle"
@@ -224,7 +236,7 @@ enum FinderExtensionStatus {
         switch self {
         case .enabled:
             return .green
-        case .disabled:
+        case .inactive:
             return .gray
         case .unknown:
             return .yellow
@@ -234,9 +246,9 @@ enum FinderExtensionStatus {
     var description: String {
         switch self {
         case .enabled:
-            return AppLocalization.localized("Authorized")
-        case .disabled:
-            return AppLocalization.localized("Not Authorized")
+            return AppLocalization.localized("Extension enabled")
+        case .inactive:
+            return AppLocalization.localized("Extension inactive")
         case .unknown:
             return AppLocalization.localized("Unknown")
         }

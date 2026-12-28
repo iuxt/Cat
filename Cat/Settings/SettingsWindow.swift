@@ -12,6 +12,7 @@ struct SettingsWindow: Scene {
     @ObservedObject var appState: AppState
     let inputMethods: InputMethodService
     let decryption: PGPDecryptionWindowPresenter
+    let monitors: ResourceMonitorService
     @StateObject private var windowRequests = SettingsWindowRequests()
     @Environment(\.openWindow) private var openWindow
     
@@ -22,6 +23,7 @@ struct SettingsWindow: Scene {
             SettingsView(decryption: decryption)
                 .environmentObject(appState)
                 .environmentObject(inputMethods)
+                .environmentObject(monitors)
                 .environmentObject(updateManager)
                 .frame(minWidth: 900, minHeight: 640)
         }

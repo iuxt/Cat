@@ -1,0 +1,172 @@
+import AppKit
+import Combine
+import Kit
+import Testing
+@testable import Cat
+
+@MainActor
+final class MonitorSpy: ResourceMonitorModule {
+    let previewView = NSView()
+    private(set) var previewVisible = false
+    var requests: [[Bool]] = []
+    var events: [String] = []
+    let chartPreview: NSImage? = NSImage(size: NSSize(width: 40, height: 22))
+    let controls = MonitorSettingsPane.allCases.map { _ in NSTextField(labelWithString: "Settings") }
+
+    func settingsView(for index: Int) -> NSView? {
+        controls.indices.contains(index) ? controls[index] : nil
+    }
+
+    func setPreviewVisible(_ visible: Bool) { previewVisible = visible }
+    func enable() { events.append("enable") }
+    func disable() { events.append("disable") }
+    func terminate() { events.append("terminate") }
+    func configureNetwork(publicIP: Bool, connectivity: Bool) { requests.append([publicIP, connectivity]) }
+}
+
+@MainActor
+struct ResourceMonitorServiceTests {
+    private func withService(_ work: (ResourceMonitorService, NotificationCenter, UserDefaults,
+                                       [ResourceMonitorKind: MonitorSpy]) throws -> Void) throws {
+        let suite = "cat-monitor-test-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = NotificationCenter()
+        let modules = Dictionary(uniqueKeysWithValues: ResourceMonitorKind.allCases.map { ($0, MonitorSpy()) })
+        let service = ResourceMonitorService(defaults: defaults, center: center) { modules[$0]! }
+        defer { service.stop() }
+        try work(service, center, defaults, modules)
+    }
+
+    @Test func lifecycleAndNetworkOptInAreIndependentOfTheFileToolsMenu() throws {
+        try withService { service, _, defaults, modules in
+            #expect(modules.values.allSatisfy { $0.events.isEmpty })
+            defaults.set(false, forKey: Key.showMenuBarExtra)
+            service.start()
+            service.start()
+            #expect(modules.count == 4)
+            #expect(modules.values.allSatisfy { $0.events == ["enable"] })
+            let network = try #require(modules[.network])
+            #expect(network.requests == [[false, false]])
+            service.publicIPEnabled = true
+            service.setEnabled(false, for: .network)
+            service.connectivityEnabled = true
+            #expect(network.requests.last == [true, false])
+            #expect(service.module(for: .network)?.settingsView(for: 0) == nil)
+            #expect(service.chartPreview(for: .network) == nil)
+            service.setEnabled(true, for: .network)
+            #expect(network.requests.last == [true, true])
+            #expect(service.module(for: .network)?.settingsView(for: 0) === network.controls[0])
+            #expect(service.chartPreview(for: .network) === network.chartPreview)
+            service.stop()
+            service.stop()
+            #expect(network.events == ["enable", "disable", "enable", "terminate"])
+            #expect(modules[.cpu]?.events == ["enable", "terminate"])
+            #expect(!defaults.bool(forKey: Key.showMenuBarExtra))
+        }
+    }
+
+    @Test func disabledModuleIsLazyAndSettingsSurviveRelaunch() throws {
+        try withService { service, center, defaults, modules in
+            service.setEnabled(false, for: .disk)
+            service.connectivityEnabled = true
+            var created: [ResourceMonitorKind] = []
+            let restored = ResourceMonitorService(defaults: defaults, center: center) { kind in
+                created.append(kind)
+                return modules[kind]!
+            }
+            restored.start()
+            defer { restored.stop() }
+            #expect(created == [.network, .memory, .cpu])
+            #expect(!restored.isEnabled(.disk))
+            #expect(modules[.network]?.requests == [[false, true]])
+            for key in ResourceMonitorService.backupKeys { defaults.removeObject(forKey: key) }
+            restored.reloadConfiguration()
+            #expect(restored.isEnabled(.disk))
+            #expect(restored.connectivityEnabled)
+            var resets = 0
+            restored.resetConfiguration { resets += 1 }
+            #expect(resets == 1)
+            #expect(modules[.network]?.events == ["enable", "terminate", "enable"])
+            #expect(modules[.network]?.requests.last == [false, false])
+        }
+    }
+
+    @Test func popupOpensTheMatchingLiveModuleAndSharesOneWindow() throws {
+        try withService { service, center, _, modules in
+            service.start()
+            for kind in ResourceMonitorKind.allCases {
+                center.post(name: .toggleSettings, object: nil, userInfo: ["module": kind.rawValue])
+                let window = try #require(service.monitorWindow)
+                #expect(window.selected == kind)
+                #expect(service.requestedSettings == nil)
+                #expect(modules.filter { $0.value.previewVisible }.map(\.key) == [kind])
+            }
+            let window = try #require(service.monitorWindow)
+            center.post(name: .toggleSettings, object: nil, userInfo: ["module": "unrelated"])
+            #expect(window.selected == .disk)
+            service.setEnabled(false, for: .cpu)
+            center.post(name: .toggleSettings, object: nil, userInfo: ["module": "CPU"])
+            #expect(window.selected == .disk)
+            service.stop()
+            center.post(name: .toggleSettings, object: nil, userInfo: ["module": "RAM"])
+            #expect(service.monitorWindow == nil)
+            #expect(!window.isVisible)
+        }
+    }
+
+    @Test func pendingMonitorSettingsRequestClearsOnDisableAndReset() throws {
+        try withService { service, _, _, _ in
+            service.start()
+            service.requestSettings(for: .memory)
+            #expect(service.requestedSettings == .memory)
+            service.setEnabled(false, for: .memory)
+            #expect(service.requestedSettings == nil)
+            service.requestSettings(for: .memory)
+            #expect(service.requestedSettings == nil)
+            service.requestSettings(for: .disk)
+            service.resetConfiguration {}
+            #expect(service.requestedSettings == nil)
+        }
+    }
+
+    @Test func widgetsFitTheNativeStatusButton() {
+        let widgets: [Kit.WidgetWrapper] = [
+            Kit.LineChart(title: "CPU", config: [:]),
+            Kit.Mini(title: "RAM", config: [:]),
+            Kit.SpeedWidget(title: "Network", config: [:]),
+            Kit.NetworkChart(title: "Disk", config: ["Title": "SSD"])
+        ]
+        let buttonHeight = NSStatusBar.system.thickness
+        for widget in widgets {
+            #expect(widget.frame.minY == 2)
+            #expect(widget.frame.maxY == buttonHeight - 2)
+            #expect(widget.bounds.height == widget.frame.height)
+        }
+    }
+
+    @Test func appEmbedsTheFourChartConfigurationsAndLocalizedResources() throws {
+        let frameworks = try #require(Bundle.main.privateFrameworksURL)
+        for kind in ResourceMonitorKind.allCases {
+            let product = kind == .network ? "Net" : kind.rawValue
+            let bundle = try #require(Bundle(url: frameworks.appendingPathComponent("\(product).framework")))
+            let url = try #require(bundle.url(forResource: "config", withExtension: "plist"))
+            let config = try #require(NSDictionary(contentsOf: url))
+            #expect(config["Name"] as? String == kind.rawValue)
+            let widgets = try #require(config["Widgets"] as? NSDictionary)
+            let key = switch kind {
+            case .cpu: "line_chart"
+            case .memory: "mini"
+            case .network: "speed"
+            case .disk: "network_chart"
+            }
+            #expect(widgets[key] != nil)
+        }
+        let kit = try #require(Bundle(url: frameworks.appendingPathComponent("Kit.framework")))
+        for language in ["en", "es", "fr", "ja", "zh-Hans"] {
+            #expect(kit.localizations.contains(language))
+            #expect(Bundle.main.url(forResource: "InfoPlist", withExtension: "strings", subdirectory: nil, localization: language) != nil)
+        }
+        #expect(kit.url(forResource: "LICENSE", withExtension: nil) != nil)
+    }
+}

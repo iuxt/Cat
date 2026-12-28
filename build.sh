@@ -257,30 +257,49 @@ if [[ -e "$TARGET_APP" || -L "$TARGET_APP" ]]; then
 fi
 as_installer mv "$STAGING_DIR/Cat.app" "$TARGET_APP"
 
-# 更新已安装版本的文件关联登记。
-"$LSREGISTER" -f "$TARGET_APP"
-
-# 清理此前由当前项目登记的 Xcode 构建副本。
-if ! python3 "$ROOT_DIR/scripts/clean-extension-records.py" --keep-installed "$TARGET_APP"; then
-    printf '提示：部分旧构建的 Finder 扩展登记可能仍在，请按 docs/cat-extension-records.md 检查。\n' >&2
+# Launch Services 会跟着旧包移动。先撤销备份登记，否则同版本的旧扩展
+# 可能挡住新版。此时替换已成功，退出清理也不会再用到备份。
+if [[ -d "$STAGING_DIR/previous.app" && ! -L "$STAGING_DIR/previous.app" ]]; then
+    "$LSREGISTER" -u "$STAGING_DIR/previous.app" 2>/dev/null || true
+    as_installer rm -rf "$STAGING_DIR/previous.app"
 fi
 
-# 注册新路径，保留用户在系统设置中选择的扩展开关状态。
+# 在刷新 Finder 前清理项目的 Xcode 副本和历史安装留下的失效备份登记。
+if ! python3 "$ROOT_DIR/scripts/clean-extension-records.py" --keep-installed "$TARGET_APP"; then
+    printf '提示：部分旧版 Finder 扩展登记可能仍在，请按 docs/cat-extension-records.md 检查。\n' >&2
+fi
+
+# 仅按 ID 查询时，即使 Finder 的候选列表里没有 Cat，也可能返回「+」。
+# 按扩展点检查实际匹配的安装路径，不改变用户选择的扩展开关。
 TARGET_EXTENSION="$TARGET_APP/Contents/PlugIns/FinderSyncExt.appex"
-if ! pluginkit -a "$TARGET_EXTENSION"; then
-    printf '提示：Finder 扩展注册失败，可在系统设置中检查扩展状态。\n' >&2
+finder_extension_match() {
+    local matches entry uuid timestamp registered_path
+    matches="$(/usr/bin/pluginkit -m -v -p com.apple.FinderSync)" || return 1
+    while IFS=$'\t' read -r entry uuid timestamp registered_path; do
+        if [[ "$entry" == *" iuxt.cat.FinderSyncExt("* && "$registered_path" -ef "$TARGET_EXTENSION" ]]; then
+            printf '%s\n' "$entry"
+            return 0
+        fi
+    done <<< "$matches"
+    return 1
+}
+
+# 注册主包也会刷新内嵌扩展。仅在未匹配时单独补登记，避免连续重启扩展。
+"$LSREGISTER" -f "$TARGET_APP"
+for ((attempt = 0; attempt < 6; attempt++)); do
+    if election="$(finder_extension_match)"; then break; fi
+    if [[ "$attempt" -eq 2 ]]; then
+        /usr/bin/pluginkit -a "$TARGET_EXTENSION" || true
+    fi
+    sleep 0.25
+done
+if [[ -z "$election" ]]; then
+    printf '提示：Finder 未匹配到本次安装的扩展。请按 docs/cat-extension-records.md 检查登记路径。\n' >&2
+elif [[ "$election" != +* ]]; then
+    printf '提示：Finder 扩展尚未启用。请在系统设置 → 通用 → 登录项与扩展中开启 Cat，右键菜单才会显示。\n' >&2
+else
+    printf 'Finder 已匹配到启用的扩展：%s\n' "$TARGET_EXTENSION"
 fi
 log '启动 Cat'
 open "$TARGET_APP"
-
-if extension_match="$(pluginkit -m -v -i iuxt.cat.FinderSyncExt)"; then
-    IFS=$'\t' read -r election uuid timestamp registered_path <<< "$extension_match"
-    if [[ ! "$registered_path" -ef "$TARGET_EXTENSION" ]]; then
-        printf '提示：系统未匹配到本次安装的 Finder 扩展。请按 docs/cat-extension-records.md 检查登记路径。\n' >&2
-    elif [[ "$election" != +* ]]; then
-        printf '提示：Finder 扩展尚未启用。请在系统设置 → 通用 → 登录项与扩展中开启 Cat，右键菜单才会显示。\n' >&2
-    fi
-else
-    printf '提示：无法查询 Finder 扩展状态，可在系统设置中检查。\n' >&2
-fi
 log '完成'

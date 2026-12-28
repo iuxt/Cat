@@ -83,6 +83,9 @@ for component in "$SPARKLE"/XPCServices/*.xpc "$SPARKLE/Autoupdate" "$SPARKLE/Up
     sign --preserve-metadata=identifier,entitlements "$component"
 done
 sign "$SPARKLE"
+for framework in Kit CPU RAM Disk Net; do
+    sign "$APP_PATH/Contents/Frameworks/$framework.framework"
+done
 # Xcode 的 Debug 构建还会在主应用和扩展中生成动态库。
 for dylib in "$APP_PATH"/Contents/MacOS/*.dylib "$EXTENSION_PATH"/Contents/MacOS/*.dylib; do
     [[ -f "$dylib" ]] || continue

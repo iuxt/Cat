@@ -1,6 +1,256 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Resource Monitor": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Resource Monitor"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "资源监视器"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "リソースモニタ"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Monitor de recursos"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Moniteur de ressources"}}
+      }
+    },
+    "Menu Bar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Menu Bar"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "菜单栏"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "メニューバー"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Barra de menús"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Barre des menus"}}
+      }
+    },
+    "CPU": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "CPU"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "CPU"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "CPU"}},
+        "es": {"stringUnit": {"state": "translated", "value": "CPU"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Processeur"}}
+      }
+    },
+    "Memory": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Memory"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "内存"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "メモリ"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Memoria"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Mémoire"}}
+      }
+    },
+    "Disk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Disk"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "磁盘"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ディスク"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Disco"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Disque"}}
+      }
+    },
+    "Network": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Network"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "网络"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ネットワーク"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Red"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Réseau"}}
+      }
+    },
+    "Monitor preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Preview"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "预览"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "プレビュー"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Vista previa"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Aperçu"}}
+      }
+    },
+    "Show CPU in menu bar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Show CPU in menu bar"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在菜单栏显示 CPU"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "メニューバーに CPU を表示"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar la CPU en la barra de menús"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Afficher le processeur dans la barre des menus"}}
+      }
+    },
+    "Show memory in menu bar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Show memory in menu bar"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在菜单栏显示内存"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "メニューバーにメモリを表示"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar la memoria en la barra de menús"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Afficher la mémoire dans la barre des menus"}}
+      }
+    },
+    "Show disk in menu bar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Show disk in menu bar"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在菜单栏显示磁盘"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "メニューバーにディスクを表示"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar el disco en la barra de menús"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Afficher le disque dans la barre des menus"}}
+      }
+    },
+    "Show network in menu bar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Show network in menu bar"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在菜单栏显示网络"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "メニューバーにネットワークを表示"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar la red en la barra de menús"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Afficher le réseau dans la barre des menus"}}
+      }
+    },
+    "Monitoring is off. Sampling has stopped. Your settings will be kept when you turn it back on.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Monitoring is off. Sampling has stopped. Your settings will be kept when you turn it back on."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "监视已关闭，已停止采样。重新开启后将沿用之前的设置。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "監視がオフのため、サンプリングを停止しました。再度オンにすると、以前の設定が適用されます。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "La monitorización está desactivada y el muestreo se ha detenido. Cuando la vuelvas a activar, se conservarán los ajustes."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "La surveillance est désactivée et l’échantillonnage s’est arrêté. Vos réglages seront conservés lorsque vous réactiverez la surveillance."}}
+      }
+    },
+    "Monitoring off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Off"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已关闭"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "オフ"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Desactivado"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Désactivé"}}
+      }
+    },
+    "Module": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Module"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "模块"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "モジュール"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Módulo"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Module"}}
+      }
+    },
+    "Widgets": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Widgets"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "小组件"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ウィジェット"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Widgets"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Widgets"}}
+      }
+    },
+    "Popup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Popup"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "弹出窗口"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "ポップアップ"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Ventana emergente"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Fenêtre surgissante"}}
+      }
+    },
+    "Monitor settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Monitor settings"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "监视器设置"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "モニタ設定"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Ajustes del monitor"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Réglages du moniteur"}}
+      }
+    },
+    "Open in Cat Settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Open in Cat Settings"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "在 Cat 设置中打开"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Cat の設定で開く"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Abrir en los ajustes de Cat"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Ouvrir dans les réglages de Cat"}}
+      }
+    },
+    "Usage history": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Usage history"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "使用率历史"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "使用率の履歴"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Historial de uso"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Historique d’utilisation"}}
+      }
+    },
+    "Traffic history": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Traffic history"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "流量历史"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "通信量の履歴"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Historial de tráfico"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Historique du trafic"}}
+      }
+    },
+    "Read / Write history": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Read / Write history"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "读写历史"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "読み書きの履歴"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Historial de lectura y escritura"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Historique de lecture et d’écriture"}}
+      }
+    },
+    "Usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Usage"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "使用率"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "使用率"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Uso"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Utilisation"}}
+      }
+    },
+    "Used space": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Used space"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已用空间"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "使用済み領域"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Espacio usado"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Espace utilisé"}}
+      }
+    },
+    "Now": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Now"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "现在"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "現在"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Ahora"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Maintenant"}}
+      }
+    },
+    "Click an icon for details. Hold ⌘ and drag an icon to move it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Click an icon for details. Hold ⌘ and drag an icon to move it."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "点击菜单栏图标查看详情。按住 ⌘ 键拖动图标可调整位置。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "アイコンをクリックすると詳細が表示されます。⌘ キーを押しながらドラッグすると移動できます。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Haz clic en un icono para ver los detalles. Mantén pulsada la tecla ⌘ y arrástralo para moverlo."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Cliquez sur une icône pour en voir les détails. Pour la déplacer, faites-la glisser en maintenant la touche ⌘ enfoncée."}}
+      }
+    },
     "Could not copy files. Please try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -1741,37 +1991,37 @@
         }
       }
     },
-    "Enable Finder Extension…": {
+    "Check Finder Extension…": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enable Finder Extension…"
+            "value": "Check Finder Extension…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activar extensión de Finder…"
+            "value": "Comprobar la extensión de Finder…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activer l’extension du Finder…"
+            "value": "Vérifier l’extension du Finder…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finder 機能拡張を有効にする…"
+            "value": "Finder 機能拡張を確認…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "启用 Finder 扩展…"
+            "value": "检查 Finder 扩展…"
           }
         }
       }
@@ -2196,37 +2446,37 @@
       }
     }
   },
-  "If you hide the menu bar icon, open Cat again to access settings.": {
+  "Hiding the Cat tools icon leaves monitoring charts visible. Reopen Cat to access settings.": {
     "extractionState": "manual",
     "localizations": {
       "en": {
         "stringUnit": {
           "state": "translated",
-          "value": "If you hide the menu bar icon, open Cat again to access settings."
+          "value": "Hiding the Cat tools icon leaves monitoring charts visible. Reopen Cat to access settings."
         }
       },
       "zh-Hans": {
         "stringUnit": {
           "state": "translated",
-          "value": "隐藏菜单栏图标后，重新打开 Cat 即可进入设置。"
+          "value": "隐藏 Cat 工具图标不会隐藏监视图表。重新打开 Cat 即可进入设置。"
         }
       },
       "ja": {
         "stringUnit": {
           "state": "translated",
-          "value": "メニューバーのアイコンを隠した場合は、Cat を再度開くと設定が表示されます。"
+          "value": "Cat のツールアイコンを隠しても、監視グラフは表示されます。設定を開くには Cat を再度開いてください。"
         }
       },
       "es": {
         "stringUnit": {
           "state": "translated",
-          "value": "Si ocultas el icono de la barra de menús, vuelve a abrir Cat para acceder a los ajustes."
+          "value": "Si ocultas el icono de herramientas de Cat, los gráficos seguirán visibles. Vuelve a abrir Cat para acceder a los ajustes."
         }
       },
       "fr": {
         "stringUnit": {
           "state": "translated",
-          "value": "Si vous masquez l’icône de la barre des menus, rouvrez Cat pour accéder aux réglages."
+          "value": "Les graphiques restent visibles si vous masquez l’icône des outils de Cat. Rouvrez Cat pour accéder aux réglages."
         }
       }
     }
@@ -13876,37 +14126,37 @@
         }
       }
     },
-    "Authorized" : {
+    "Extension enabled" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Authorized"
+            "value" : "Extension enabled"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Autorizado"
+            "value" : "Activada"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Autorisé"
+            "value" : "Activée"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "許可済み"
+            "value" : "有効"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已授权"
+            "value" : "已启用"
           }
         }
       }
@@ -15241,37 +15491,37 @@
         }
       }
     },
-    "Enable Cat under Finder in System Settings > General > Login Items & Extensions." : {
+    "Check Cat under Finder in System Settings > General > Login Items & Extensions. If it’s already on, check for duplicate copies of Cat." : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enable Cat under Finder in System Settings > General > Login Items & Extensions."
+            "value" : "Check Cat under Finder in System Settings > General > Login Items & Extensions. If it’s already on, check for duplicate copies of Cat."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activa Cat en Finder, en Ajustes del Sistema > General > Ítems de inicio y extensiones."
+            "value" : "Comprueba Cat en Ajustes del Sistema > General > Ítems de inicio y extensiones > Finder. Si ya está activada, comprueba si hay varias copias de Cat."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Activez Cat dans Finder sous Réglages Système > Général > Ouverture et extensions."
+            "value" : "Vérifiez Cat dans Réglages Système > Général > Ouverture et extensions > Finder. Si l’extension est déjà activée, vérifiez si plusieurs copies de Cat sont installées."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "システム設定 > 一般 > ログイン項目と機能拡張の「Finder」で Cat を有効にしてください。"
+            "value" : "「システム設定」＞「一般」＞「ログイン項目と機能拡張」＞「Finder」で Cat を確認してください。すでにオンの場合は、Cat が複数インストールされていないか確認してください。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在「系统设置 → 通用 → 登录项与扩展 → Finder」中开启 Cat。"
+            "value" : "在「系统设置 → 通用 → 登录项与扩展 → Finder」中检查 Cat 的开关。如果已开启，请检查是否安装了多个 Cat 副本。"
           }
         }
       }
@@ -15836,37 +16086,37 @@
         }
       }
     },
-    "The Finder extension is off" : {
+    "The Finder extension is inactive" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The Finder extension is off"
+            "value" : "The Finder extension is inactive"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La extensión del Finder está desactivada"
+            "value" : "La extensión del Finder está inactiva"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’extension Finder est désactivée"
+            "value" : "L’extension du Finder est inactive"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finder 機能拡張がオフになっています"
+            "value" : "Finder 機能拡張が動作していません"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Finder 扩展未启用"
+            "value" : "Finder 扩展未生效"
           }
         }
       }
@@ -17341,37 +17591,37 @@
         }
       }
     },
-    "Not Authorized" : {
+    "Extension inactive" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not Authorized"
+            "value" : "Extension inactive"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin autorización"
+            "value" : "Inactiva"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Non autorisé"
+            "value" : "Inactive"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未許可"
+            "value" : "動作していません"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "未授权"
+            "value" : "未生效"
           }
         }
       }
@@ -19090,37 +19340,37 @@
         }
       }
     },
-    "Show icon in menu bar" : {
+    "Show Cat tools icon in menu bar" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show icon in menu bar"
+            "value" : "Show Cat tools icon in menu bar"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar el icono en la barra de menús"
+            "value" : "Mostrar el icono de herramientas de Cat en la barra de menús"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Afficher l’icône dans la barre des menus"
+            "value" : "Afficher l’icône des outils de Cat dans la barre des menus"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "メニューバーにアイコンを表示"
+            "value" : "メニューバーに Cat のツールアイコンを表示"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在菜单栏显示图标"
+            "value" : "在菜单栏显示 Cat 工具图标"
           }
         }
       }
