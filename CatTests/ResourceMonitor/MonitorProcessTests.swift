@@ -46,6 +46,33 @@ struct MonitorProcessTests {
         #expect(rows.map { $0.identity?.pid } == [103, 102, nil])
     }
 
+    @Test func compactRowKeepsColumnsAndUpdatesLockedUsage() throws {
+        let view = ProcessesView(frame: NSRect(x: 0, y: 0, width: 280, height: 44),
+                                 values: [("CPU", nil)], n: 1)
+        let row = try #require(view.arrangedSubviews.last as? ProcessView)
+        var sample = Sample(pid: 101, startTime: 1)
+        update(view, [sample])
+        view.layoutSubtreeIfNeeded()
+        let fields = row.subviews.flatMap(\.subviews)
+        let label = try #require(fields.compactMap { $0 as? LabelField }.first)
+        let usage = try #require(fields.compactMap { $0 as? ValueField }.first)
+        let icon = try #require(fields.compactMap { $0 as? NSImageView }.first)
+        let button = try #require(fields.compactMap { $0 as? NSButton }.first)
+        let frame = usage.frame
+        #expect(usage.stringValue == "10%" && frame.width == 68)
+        #expect(!label.frame.intersects(frame) && !icon.frame.intersects(label.frame))
+        #expect(button.isHidden && !icon.isHidden)
+        try click(row)
+        #expect(!button.isHidden && icon.isHidden && button.frame.intersects(icon.frame))
+        sample.usage = "135.7%"
+        update(view, [sample])
+        view.layoutSubtreeIfNeeded()
+        #expect(usage.stringValue == "135.7%" && usage.frame == frame)
+        update(view, [])
+        #expect(!row.lock && button.isHidden && !button.isEnabled)
+        #expect(usage.stringValue.isEmpty && label.stringValue.isEmpty)
+    }
+
     @Test func reusedOrUnverifiablePIDsDoNotInheritALock() throws {
         let view = ProcessesView(values: [("CPU", nil)], n: 1)
         let row = try #require(view.arrangedSubviews.last as? ProcessView)

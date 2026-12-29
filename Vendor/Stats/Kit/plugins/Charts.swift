@@ -244,10 +244,12 @@ public final class LineChartData {
         let n = self.points.count
         guard n > 0 else { return }
 
-        if let value, let stats = self.intervalStatsLocked() {
-            let gap = value.ts.timeIntervalSince(stats.lastTs)
-            if gap >= 2.0, gap > stats.typical * 1.5 {
-                let missing = min(Int((gap / stats.typical).rounded()) - 1, n - 1)
+        // The usual one-second tick can never create a gap. Avoid scanning
+        // and sorting the entire history unless a gap is possible.
+        if let value, let last = self.points[self.head == 0 ? n - 1 : self.head - 1] {
+            let gap = value.ts.timeIntervalSince(last.ts)
+            if gap >= 2.0, let typical = self.typicalIntervalLocked(), gap > typical * 1.5 {
+                let missing = min(Int((gap / typical).rounded()) - 1, n - 1)
                 for _ in 0..<max(0, missing) {
                     self.points[self.head] = nil
                     self.head = (self.head + 1) % n
@@ -298,7 +300,7 @@ public final class LineChartData {
         return result
     }
 
-    private func intervalStatsLocked() -> (lastTs: Date, typical: TimeInterval)? {
+    private func typicalIntervalLocked() -> TimeInterval? {
         var deltas: [TimeInterval] = []
         var prev: Date?
         let n = self.points.count
@@ -314,10 +316,9 @@ public final class LineChartData {
                 prev = nil
             }
         }
-        // Explicit gaps already occupy a slot. Only infer gaps after a sample.
-        guard let lastTs = prev, deltas.count >= 2 else { return nil }
+        guard deltas.count >= 2 else { return nil }
         deltas.sort()
-        return (lastTs, deltas[deltas.count / 2])
+        return deltas[deltas.count / 2]
     }
 
 }
@@ -1159,9 +1160,11 @@ public class PieChartView: ChartView {
         }
     }
 
-    public func setValue(_ value: Double) {
+    public func setValue(_ value: Double, segments: [ColorValue]? = nil, nonActiveSegmentColor: NSColor? = nil) {
         let sanitized = value.isFinite ? value : 0
         self.write {
+            if let segments { self.segments = segments }
+            if let nonActiveSegmentColor { self.nonActiveSegmentColor = nonActiveSegmentColor }
             if sanitized > 1 {
                 if sanitized > self.maxValue {
                     self.maxValue = sanitized

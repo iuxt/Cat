@@ -369,10 +369,13 @@ internal class PopupView: NSView {
     }
 
     internal func appear() {
-        self.view?.appear()
-
-        self.display()
-        self.body.subviews.first?.display()
+        // The module prepares the view before measuring the window. Reuse
+        // that pass instead of replaying and drawing every reading twice.
+        if let wrapper = self.view as? PopupWrapper {
+            wrapper.prepareForDisplay()
+        } else {
+            self.view?.appear()
+        }
 
         if let screenHeight = visibleFrame?.height, let size = self.body.documentView?.frame.size {
             if screenHeight != self.windowHeight {

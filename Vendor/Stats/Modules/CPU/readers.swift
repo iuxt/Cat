@@ -249,10 +249,7 @@ public class FrequencyReader: Reader<CPU_Frequency> {
     }
 
     private struct IOSample {
-        let group: String
-        let subGroup: String
         let channel: String
-        let unit: String
         let delta: CFDictionary
     }
 
@@ -291,13 +288,12 @@ public class FrequencyReader: Reader<CPU_Frequency> {
             var sCores: [Double] = []
             var pCores: [Double] = []
 
-            for (samples, _) in await self.getSamples() {
+            for samples in await self.getSamples() {
                 var eCore: [Double] = []
                 var pCore: [Double] = []
                 var sCore: [Double] = []
 
                 for sample in samples {
-                    guard sample.group == "CPU Stats" else { continue }
                     if sample.channel.contains("ECPU"), let frequency = self.calculateFrequencies(dict: sample.delta, freqs: self.eCoreFreqs) {
                         eCore.append(frequency)
                     }
@@ -405,12 +401,16 @@ public class FrequencyReader: Reader<CPU_Frequency> {
         return channel
     }
 
-    private func getSamples() async -> [([IOSample], TimeInterval)] {
+    private func getSamples() async -> [[IOSample]] {
         let duration = 500
         let step = UInt64(duration / self.measurementCount)
-        var samples = [([IOSample], TimeInterval)]()
-        guard let initialSample = self.getSample() else { return samples }
-        var prev = self.prev ?? initialSample
+        var samples = [[IOSample]]()
+        // Reuse the last endpoint, but never include a long interval spent
+        // with the popup closed in the first frequency after reopening.
+        let recent = self.prev.flatMap {
+            ProcessInfo.processInfo.systemUptime - $0.time <= (self.interval ?? 1) ? $0 : nil
+        }
+        guard var prev = recent ?? self.getSample() else { return samples }
 
         for _ in 0..<self.measurementCount {
             let milliseconds = UInt64(step) * 1_000_000
@@ -425,8 +425,7 @@ public class FrequencyReader: Reader<CPU_Frequency> {
 
             if let diffCF = IOReportCreateSamplesDelta(prev.samples, next.samples, nil) {
                 let diff = diffCF.takeRetainedValue()
-                let elapsed = next.time - prev.time
-                samples.append((self.collectIOSamples(data: diff), max(elapsed, TimeInterval(1))))
+                samples.append(self.collectIOSamples(data: diff))
             }
             prev = next
         }
@@ -439,7 +438,7 @@ public class FrequencyReader: Reader<CPU_Frequency> {
         guard let sample = IOReportCreateSamples(self.subscription, self.channels, nil)?.takeRetainedValue() else {
             return nil
         }
-        return (sample, Date().timeIntervalSince1970)
+        return (sample, ProcessInfo.processInfo.systemUptime)
     }
 
     private func collectIOSamples(data: CFDictionary) -> [IOSample] {
@@ -457,11 +456,9 @@ public class FrequencyReader: Reader<CPU_Frequency> {
             let item = unsafeBitCast(dict, to: CFDictionary.self)
 
             let group = IOReportChannelGetGroup(item)?.takeUnretainedValue() ?? ("" as CFString)
-            let subGroup = IOReportChannelGetSubGroup(item)?.takeUnretainedValue() ?? ("" as CFString)
+            guard group as String == "CPU Stats" else { continue }
             let channel = IOReportChannelGetChannelName(item)?.takeUnretainedValue() ?? ("" as CFString)
-            let unit = IOReportChannelGetUnitLabel(item)?.takeUnretainedValue() ?? ("" as CFString)
-
-            samples.append(IOSample(group: group as String, subGroup: subGroup as String, channel: channel as String, unit: unit as String, delta: item))
+            samples.append(IOSample(channel: channel as String, delta: item))
         }
 
         return samples

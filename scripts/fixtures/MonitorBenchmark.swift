@@ -52,7 +52,7 @@ final class MonitorBenchmark {
             switch mode {
             case "off": enabled = false
             case "default": enabled = service.isEnabled(kind)
-            case "default-sensors": enabled = service.isEnabled(kind) || kind == .sensors
+            case "default-sensors", "popup-CPU": enabled = service.isEnabled(kind) || kind == .sensors
             case "detail-RAM-5s", "detail-RAM-hidden", "detail-RAM-combined": enabled = kind == .memory
             case "all", "details", "toggle": enabled = true
             default: enabled = mode == kind.rawValue || mode == "detail-" + kind.rawValue
@@ -231,6 +231,15 @@ final class MonitorBenchmark {
         }
         let launch = now
         configure(mode)
+        // A settings preview omits the actual window, CPU temperature, and
+        // process row layout. Exercise the same action as a menu bar click.
+        var cpuPopup: PopupWindow?
+        if mode == "popup-CPU" {
+            let cpu = service.module(for: .cpu) as! Kit.Module
+            cpu.menuBar.activeWidgets.first?.menuBarItem?.button?.performClick(nil)
+            cpuPopup = NSApp.windows.compactMap { $0 as? PopupWindow }.first { $0.isVisible && $0.title == cpu.name }
+            precondition(cpuPopup != nil, "CPU popup did not open")
+        }
         let startup = (now - launch) * 1000
         let active = modules()
         if load { await checksumBatch(file) }
@@ -250,6 +259,7 @@ final class MonitorBenchmark {
         timer.resume()
         defer { timer.cancel() }
         let since = Date()
+        if let cpuPopup { precondition(cpuPopup.isVisible, "CPU popup closed during warmup") }
         let start = Snapshot()
         var batches = 0
         var cycles = 0
@@ -274,6 +284,7 @@ final class MonitorBenchmark {
             try! await Task.sleep(for: .seconds(seconds))
         }
         let end = Snapshot()
+        if let cpuPopup { precondition(cpuPopup.isVisible, "CPU popup closed during measurement") }
         let elapsed = end.time - start.time
         precondition(!gaps.isEmpty, "No main queue ticks during measurement")
         gaps.sort()

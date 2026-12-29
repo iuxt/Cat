@@ -303,6 +303,56 @@ public class ProcessView: NSStackView {
         imageBox.addSubview(self.imageView)
         imageBox.addSubview(self.killView)
 
+        if !header && !self.detailed && values.count == 1 {
+            self.setupCompactRow(in: imageBox, size: size, iconSize: iconSize)
+        } else {
+            self.setupColumns(in: imageBox, size: size, iconSize: iconSize, values: values,
+                              showPID: showPID, showChart: showChart)
+        }
+
+        if header {
+            self.labelView.stringValue = localizedString("Process")
+            let fields: [NSTextField] = [self.labelView] + self.valueViews + [self.pidView].compactMap{ $0 }
+            fields.forEach {
+                $0.font = .systemFont(ofSize: 11, weight: .medium)
+                $0.textColor = .tertiaryLabelColor
+                $0.toolTip = $0.stringValue
+            }
+        } else {
+            self.addTrackingArea(NSTrackingArea(
+                rect: .zero,
+                options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            ))
+        }
+    }
+
+    // The single-value popup has fixed columns. Keep changing text and
+    // icons out of the stack's proportional layout calculation.
+    private func setupCompactRow(in content: NSView, size: CGSize, iconSize: CGFloat) {
+        let rtl = self.userInterfaceLayoutDirection == .rightToLeft
+        let valueWidth: CGFloat = 68
+        let iconX = rtl ? size.width - iconSize - 2 : 2
+        let icon = NSRect(x: iconX, y: (size.height - iconSize) / 2, width: iconSize, height: iconSize)
+        self.imageView.translatesAutoresizingMaskIntoConstraints = true
+        self.killView.translatesAutoresizingMaskIntoConstraints = true
+        self.imageView.frame = icon
+        self.killView.frame = self.killView.frame(forAlignmentRect: icon)
+        let y = (size.height - 16) / 2
+        self.labelView.frame = NSRect(x: rtl ? valueWidth : size.height, y: y,
+                                      width: max(0, size.width - size.height - valueWidth), height: 16)
+        let value = ValueField(frame: NSRect(x: rtl ? 0 : size.width - valueWidth, y: y, width: valueWidth, height: 16))
+        self.valueViews.append(value)
+        content.addSubview(self.labelView)
+        content.addSubview(value)
+        self.addArrangedSubview(content)
+        content.widthAnchor.constraint(equalToConstant: size.width).isActive = true
+        content.heightAnchor.constraint(equalToConstant: size.height).isActive = true
+    }
+
+    private func setupColumns(in imageBox: NSView, size: CGSize, iconSize: CGFloat,
+                              values: [ProcessHeader], showPID: Bool, showChart: Bool) {
         if self.detailed {
             let process = NSStackView()
             process.orientation = .horizontal
@@ -351,22 +401,6 @@ public class ProcessView: NSStackView {
             self.labelView.heightAnchor.constraint(equalToConstant: 16)
         ])
 
-        if header {
-            self.labelView.stringValue = localizedString("Process")
-            let fields: [NSTextField] = [self.labelView] + self.valueViews + [self.pidView].compactMap{ $0 }
-            fields.forEach {
-                $0.font = .systemFont(ofSize: 11, weight: .medium)
-                $0.textColor = .tertiaryLabelColor
-                $0.toolTip = $0.stringValue
-            }
-        } else {
-            self.addTrackingArea(NSTrackingArea(
-                rect: .zero,
-                options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
-                owner: self,
-                userInfo: nil
-            ))
-        }
     }
 
     required init?(coder: NSCoder) {
@@ -450,25 +484,30 @@ public class ProcessView: NSStackView {
     }
 
     fileprivate func set(_ process: Process_p, _ values: [String], usage: ColorValue?) {
-        self.labelView.stringValue = process.name
+        // Most ticks only change the numbers. Reassigning a text field or
+        // image also invalidates the row's intrinsic size and stack layout.
+        if self.labelView.stringValue != process.name { self.labelView.stringValue = process.name }
         for (i, field) in self.valueViews.enumerated() {
-            field.stringValue = values.indices.contains(i) ? values[i] : ""
+            let text = values.indices.contains(i) ? values[i] : ""
+            if field.stringValue != text { field.stringValue = text }
         }
         let identity = ProcessIdentity(process)
         if identity == nil || self.identity != identity || self.imageView.image == nil {
-            self.imageView.image = process.icon
+            let icon = process.icon
+            if self.imageView.image !== icon { self.imageView.image = icon }
         }
         self.identity = identity
-        self.pidView?.stringValue = "\(process.pid)"
-        self.killView.isEnabled = identity != nil
+        if let pidView, pidView.stringValue != "\(process.pid)" { pidView.stringValue = "\(process.pid)" }
+        if self.killView.isEnabled != (identity != nil) { self.killView.isEnabled = identity != nil }
         if let usage {
             let value = usage.value.isFinite ? min(max(usage.value, 0), 1) : 0
             self.bar?.setValue(ColorValue(value, color: usage.color))
         } else {
             self.bar?.setValue(ColorValue(0))
         }
-        self.bar?.toolTip = values.first
-        self.toolTip = self.detailed ? "\(process.name) (PID: \(process.pid)) • \(values.joined(separator: ", "))" : "pid: \(process.pid)"
+        if let bar, bar.toolTip != values.first { bar.toolTip = values.first }
+        let tip = self.detailed ? "\(process.name) (PID: \(process.pid)) • \(values.joined(separator: ", "))" : "pid: \(process.pid)"
+        if self.toolTip != tip { self.toolTip = tip }
     }
 
     fileprivate func clear(_ symbol: String = "") {
@@ -485,7 +524,9 @@ public class ProcessView: NSStackView {
     }
 
     fileprivate func setLock(_ state: Bool) {
-        self.lock = state && self.identity != nil
+        let locked = state && self.identity != nil
+        guard self.lock != locked else { return }
+        self.lock = locked
         self.imageView.isHidden = self.lock
         self.killView.isHidden = !self.lock
         self.needsDisplay = true

@@ -5,6 +5,28 @@ import Kit
 
 @MainActor
 struct MonitorHistoryTests {
+    @Test func chartDetectsMissingSecondsAcrossWrapAndHonorsExplicitGaps() {
+        let history = LineChartData(capacity: 5)
+        func append(_ seconds: Double) {
+            history.append(DoubleValue(seconds, at: Date(timeIntervalSince1970: seconds)))
+        }
+        func samples() -> [Double?] { history.snapshot().map { $0?.value } }
+
+        for second in 1...5 { append(Double(second)) }
+        #expect(samples() == [1, 2, 3, 4, 5])
+        append(7)
+        #expect(samples() == [3, 4, 5, nil, 7])
+        history.append(nil)
+        append(12)
+        #expect(samples() == [5, nil, 7, nil, 12])
+
+        history.clear()
+        for second in [0.0, 3, 6, 9, 12] { append(second) }
+        #expect(samples() == [0, 3, 6, 9, 12])
+        append(18)
+        #expect(samples() == [6, 9, 12, nil, 18])
+    }
+
     @Test func changingGPUSeparatesLiveAndMinuteCharts() throws {
         let preview = Preview(.GPU)
         let date = Date(timeIntervalSince1970: 1_800_000_000)

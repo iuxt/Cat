@@ -204,10 +204,6 @@ internal class Popup: PopupWrapper {
         self.processes?.setLock(false)
     }
 
-    public override func updateLayer() {
-        self.lineChart?.display()
-    }
-
     // MARK: - Views
 
     private func initDashboard() -> NSView {
@@ -416,13 +412,10 @@ internal class Popup: PopupWrapper {
         self.idleField?.stringValue = "\(Int((value.idleLoad * 100).rounded()))%"
 
         self.circle?.toolTip = "\(localizedString("CPU usage")): \(Int((value.totalUsage * 100).rounded()))%"
-        self.circle?.setValue(value.totalUsage)
-        self.circle?.setSegments([
+        self.circle?.setValue(value.totalUsage, segments: [
             ColorValue(value.systemLoad, color: self.systemColor),
             ColorValue(value.userLoad, color: self.userColor)
-        ])
-        self.circle?.setNonActiveSegmentColor(self.idleColor)
-        self.circle?.display()
+        ], nonActiveSegmentColor: self.idleColor)
 
         if let field = self.eCoresField, let usage = value.usageECores {
             field.stringValue = "\(Int((usage * 100).rounded()))%"
@@ -446,10 +439,9 @@ internal class Popup: PopupWrapper {
                 usagePerCore.append(ColorValue(value.usagePerCore[i], color: NSColor.systemBlue))
             }
         }
+        // Both charts invalidate their layers in their setters. The history
+        // plot updates separately once the new point has been appended.
         self.columnChart?.setValues(usagePerCore)
-        self.columnChart?.display()
-
-        self.lineChart?.display()
     }
 
     public func temperatureCallback(_ value: Double?) {
