@@ -448,17 +448,11 @@ struct ArchiveBrowserTests {
         defer { model.close() }
         model.load()
         try await waitUntil { !model.loading }
-        let view = ArchiveOutlineView(model: model, expansionRequest: 0, expandAll: false,
-                                      showsCreatedDate: false, quickLook: model.openQuickLook)
-        let coordinator = view.makeCoordinator()
-        let outline = DoubleClickOutline()
-        outline.dataSource = coordinator
-        coordinator.snapshot = model.outline
-        outline.reloadData()
-        let entry = try #require((outline.item(atRow: 0) as? ArchiveOutlineView.Node)?.entry)
+        let view = ArchiveOutlineView(model: model, showsCreatedDate: false, extractAll: {}, chooseDestination: {})
+        let entry = try #require(model.outline.roots.first)
         model.selection = entry.id
         #expect(model.previewing)
-        coordinator.openItem(outline)
+        view.openItem([entry.id])
         #expect(model.quickLookURL == nil)
         try await waitUntil { !model.previewing }
         let preview = try #require(model.quickLookURL)
@@ -469,7 +463,7 @@ struct ArchiveBrowserTests {
         model.selection = nil
         #expect(model.quickLookURL == nil)
         model.selection = entry.id
-        coordinator.openItem(outline)
+        view.openItem([entry.id])
         #expect(model.previewing)
         model.selection = try #require(model.entries.first { $0.id != entry.id }?.id)
         #expect(!model.previewing)
@@ -680,10 +674,6 @@ struct ArchiveBrowserTests {
         #expect(try await ArchiveBrowserService.preview(archive, entry: selected) == Data("safe".utf8))
         #expect(entries.first { $0.name == "link" }?.canPreview == false)
     }
-}
-
-private final class DoubleClickOutline: NSOutlineView {
-    override var clickedRow: Int { 0 }
 }
 
 // Browsing and preview tests do not invoke full-archive extraction. Tests of

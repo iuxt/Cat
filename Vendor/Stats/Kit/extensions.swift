@@ -9,8 +9,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
-import Carbon
+import SwiftUI
 
 internal final class RegexCache {
     static let shared = RegexCache()
@@ -106,46 +105,6 @@ internal final class FormatterCache {
     }
 }
 
-internal final class WidgetTextCache {
-    struct Entry {
-        let string: NSAttributedString
-        let width: CGFloat
-    }
-
-    private var cache: [String: Entry] = [:]
-    private let lock = NSLock()
-    private let limit: Int
-
-    init(limit: Int = 128) {
-        self.limit = limit
-    }
-
-    func entry(_ value: String, key: String, attributes: () -> [NSAttributedString.Key: Any]) -> Entry {
-        let cacheKey = "\(key)|\(value)"
-
-        self.lock.lock()
-        defer { self.lock.unlock() }
-
-        if let cached = self.cache[cacheKey] {
-            return cached
-        }
-        if self.cache.count >= self.limit {
-            self.cache.removeAll(keepingCapacity: true)
-        }
-
-        let string = NSAttributedString(string: value, attributes: attributes())
-        let entry = Entry(string: string, width: string.size().width)
-        self.cache[cacheKey] = entry
-        return entry
-    }
-
-    func invalidate() {
-        self.lock.lock()
-        self.cache.removeAll(keepingCapacity: true)
-        self.lock.unlock()
-    }
-}
-
 public final class ProcessIconCache {
     public static let shared = ProcessIconCache()
 
@@ -172,12 +131,6 @@ extension String: @retroactive LocalizedError {
 
     public var digits: String {
         return self.components(separatedBy: CharacterSet.decimalDigits.inverted).joined()
-    }
-
-    public func widthOfString(usingFont font: NSFont) -> CGFloat {
-        let fontAttributes = [NSAttributedString.Key.font: font]
-        let size = self.size(withAttributes: fontAttributes)
-        return size.width
     }
 
     public func condenseWhitespace() -> String {
@@ -261,10 +214,10 @@ public extension Double {
         return (self * divisor).rounded() / divisor
     }
 
-    func usageColor(zones: colorZones = (0.6, 0.8), reversed: Bool = false) -> NSColor {
-        let firstColor: NSColor = NSColor.systemBlue
-        let secondColor: NSColor = NSColor.orange
-        let thirdColor: NSColor = NSColor.red
+    func usageColor(zones: colorZones = (0.6, 0.8), reversed: Bool = false) -> Color {
+        let firstColor = Color.blue
+        let secondColor = SColor.orange.color
+        let thirdColor = SColor.red.color
 
         if reversed {
             switch self {
@@ -284,44 +237,6 @@ public extension Double {
             default:
                 return thirdColor
             }
-        }
-    }
-
-    func batteryColor(color: Bool = false, lowPowerMode: Bool? = nil) -> NSColor {
-        if let mode = lowPowerMode, mode {
-            return NSColor.systemOrange
-        }
-
-        switch self {
-        case 0.2...0.4:
-            if !color {
-                return NSColor.textColor
-            }
-            return NSColor.systemOrange
-        case 0.4...1:
-            if self == 1 {
-                return NSColor.textColor
-            }
-            if !color {
-                return NSColor.textColor
-            }
-            return NSColor.systemGreen
-        default:
-            return NSColor.systemRed
-        }
-    }
-
-    func batteryColorV2(lowPowerMode: Bool = false) -> NSColor {
-        if lowPowerMode {
-            return NSColor.systemOrange
-        }
-        switch self {
-        case 0.2...0.4:
-            return NSColor.systemOrange
-        case 0.4...1:
-            return NSColor.systemGreen
-        default:
-            return NSColor.systemRed
         }
     }
 
@@ -367,248 +282,6 @@ public extension Double {
     }
 }
 
-public extension NSView {
-    var isDarkMode: Bool {
-        switch self.effectiveAppearance.name {
-        case .darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark:
-            return true
-        default:
-            return false
-        }
-    }
-
-    func selectView(action: Selector, items: [KeyValue_p], selected: String) -> NSPopUpButton {
-        let select: NSPopUpButton = NSPopUpButton(frame: NSRect(x: 0, y: 4, width: 50, height: 28))
-        select.target = self
-        select.action = action
-
-        let menu = NSMenu()
-        items.forEach { (item) in
-            if item.key.contains("separator") {
-                menu.addItem(NSMenuItem.separator())
-            } else {
-                let interfaceMenu = NSMenuItem(title: localizedString(item.value), action: nil, keyEquivalent: "")
-                interfaceMenu.representedObject = item.key
-                menu.addItem(interfaceMenu)
-                if selected == item.key {
-                    interfaceMenu.state = .on
-                }
-            }
-        }
-        select.menu = menu
-
-        return select
-    }
-
-    func colorSelectView(action: Selector, items: [SColor], selected: String) -> NSView {
-        return SColorSelectView(target: self, action: action, items: items, selected: selected)
-    }
-
-    func switchView(action: Selector, state: Bool) -> NSSwitch {
-        let s = NSSwitch()
-        s.controlSize = .regular
-        s.state = state ? .on : .off
-        s.action = action
-        s.target = self
-        return s
-    }
-
-    func buttonView(_ action: Selector, text: String) -> NSButton {
-        let button = NSButton()
-        button.title = text
-        button.contentTintColor = .labelColor
-        button.action = action
-        button.target = self
-        return button
-    }
-
-    func buttonIconView(_ action: Selector, icon: NSImage, height: CGFloat = 22) -> NSButton {
-        let button = NSButton()
-        button.heightAnchor.constraint(equalToConstant: height).isActive = true
-        button.bezelStyle = .regularSquare
-        button.translatesAutoresizingMaskIntoConstraints = false
-        button.imageScaling = .scaleNone
-        button.image = icon
-        button.contentTintColor = .labelColor
-        button.isBordered = false
-        button.action = action
-        button.target = self
-        button.focusRingType = .none
-        return button
-    }
-
-    func textView(_ value: String, alignment: NSTextAlignment = .natural) -> NSTextField {
-        let field: NSTextField = TextView()
-        field.font = NSFont.systemFont(ofSize: 13, weight: .regular)
-        field.stringValue = value
-        field.isSelectable = true
-        field.alignment = alignment
-        return field
-    }
-
-    func sliderView(action: Selector, value: Int, initialValue: String, min: Double = 1, max: Double = 100, valueWidth: CGFloat = 40) -> NSView {
-        let view: NSStackView = NSStackView()
-        view.orientation = .horizontal
-        view.widthAnchor.constraint(equalToConstant: 195).isActive = true
-
-        let valueField: NSTextField = LabelField(initialValue)
-        valueField.font = NSFont.systemFont(ofSize: 12, weight: .regular)
-        valueField.textColor = .textColor
-        valueField.alignment = .center
-        valueField.widthAnchor.constraint(equalToConstant: valueWidth).isActive = true
-
-        let slider = NSSlider()
-        slider.controlSize = .small
-        slider.minValue = min
-        slider.maxValue = max
-        slider.intValue = Int32(value)
-        slider.target = self
-        slider.isContinuous = true
-        slider.action = action
-        slider.sizeToFit()
-
-        view.addArrangedSubview(slider)
-        view.addArrangedSubview(valueField)
-
-        return view
-    }
-}
-
-private class SColorSelectView: NSStackView {
-    private static let customKey = "custom"
-
-    private weak var callbackTarget: NSObject?
-    private let callbackAction: Selector
-    private let select: NSPopUpButton = NSPopUpButton(frame: NSRect(x: 0, y: 4, width: 50, height: 28))
-    private let colorWell: NSColorWell = NSColorWell(frame: NSRect(x: 0, y: 0, width: 28, height: 24))
-    private var customItem: NSMenuItem?
-
-    init(target: NSObject, action: Selector, items: [SColor], selected: String) {
-        self.callbackTarget = target
-        self.callbackAction = action
-
-        super.init(frame: .zero)
-
-        let selectedColor = SColor.fromString(selected)
-        self.orientation = .horizontal
-        self.alignment = .centerY
-        self.spacing = 6
-
-        self.select.target = self
-        self.select.action = #selector(self.selectColor)
-        self.select.menu = self.menu(items: items, selected: selectedColor)
-        self.select.sizeToFit()
-
-        if selectedColor.isCustom {
-            self.select.select(self.customItem)
-        }
-
-        self.colorWell.color = selectedColor.additional as? NSColor ?? NSColor.controlAccentColor
-        self.colorWell.target = self
-        self.colorWell.action = #selector(self.changeCustomColor)
-        self.colorWell.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        self.colorWell.heightAnchor.constraint(equalToConstant: 24).isActive = true
-
-        self.addArrangedSubview(self.select)
-        self.addArrangedSubview(self.colorWell)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    private func menu(items: [SColor], selected: SColor) -> NSMenu {
-        let menu = NSMenu()
-        items.forEach { (item) in
-            if item.key.contains("separator") {
-                menu.addItem(NSMenuItem.separator())
-            } else {
-                let menuItem = NSMenuItem(title: localizedString(item.value), action: nil, keyEquivalent: "")
-                menuItem.representedObject = item.key
-                menuItem.state = selected.key == item.key ? .on : .off
-                menu.addItem(menuItem)
-            }
-        }
-
-        menu.addItem(NSMenuItem.separator())
-        let customItem = NSMenuItem(title: localizedString("Custom..."), action: nil, keyEquivalent: "")
-        customItem.representedObject = SColorSelectView.customKey
-        customItem.state = selected.isCustom ? .on : .off
-        menu.addItem(customItem)
-        self.customItem = customItem
-
-        return menu
-    }
-
-    @objc private func selectColor(_ sender: NSPopUpButton) {
-        guard let key = sender.selectedItem?.representedObject as? String else { return }
-        if key == SColorSelectView.customKey {
-            self.updateMenuState(selectedKey: key)
-            self.select.select(self.customItem)
-            self.colorWell.activate(true)
-            NSColorPanel.shared.orderFront(nil)
-            return
-        }
-
-        let color = SColor.fromString(key)
-        if let nsColor = color.additional as? NSColor {
-            self.colorWell.color = nsColor
-        }
-        self.updateMenuState(selectedKey: key)
-        self.send(key)
-    }
-
-    @objc private func changeCustomColor(_ sender: NSColorWell) {
-        self.updateMenuState(selectedKey: SColorSelectView.customKey)
-        self.select.select(self.customItem)
-        self.send(SColor.custom(sender.color).key)
-    }
-
-    private func updateMenuState(selectedKey: String) {
-        self.select.menu?.items.forEach { (item) in
-            guard let key = item.representedObject as? String else { return }
-            item.state = key == selectedKey ? .on : .off
-        }
-    }
-
-    private func send(_ key: String) {
-        let item = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        item.representedObject = key
-        _ = self.callbackTarget?.perform(self.callbackAction, with: item)
-    }
-}
-
-public class NSButtonWithPadding: NSButton {
-    public var horizontalPadding: CGFloat = 0
-    public var verticalPadding: CGFloat = 0
-
-    public override var intrinsicContentSize: NSSize {
-        var size = super.intrinsicContentSize
-        size.width += self.horizontalPadding
-        size.height += self.verticalPadding
-        return size
-    }
-}
-
-public class TextView: NSTextField {
-    public override init(frame: NSRect = .zero) {
-        super.init(frame: frame)
-
-        self.isEditable = false
-        self.isSelectable = false
-        self.isBezeled = false
-        self.wantsLayer = true
-        self.textColor = .labelColor
-        self.backgroundColor = .clear
-        self.canDrawSubviewsIntoLayer = true
-        self.alignment = .natural
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-}
-
 public extension OperatingSystemVersion {
     func getFullVersion(separator: String = ".") -> String {
         return "\(self.majorVersion)\(separator)\(self.minorVersion)\(separator)\(self.patchVersion)"
@@ -618,120 +291,6 @@ public extension OperatingSystemVersion {
 extension URL {
     func checkFileExist() -> Bool {
         return FileManager.default.fileExists(atPath: self.path)
-    }
-}
-
-public extension NSColor {
-    convenience init?(hex: String) {
-        var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.hasPrefix("#") {
-            value.removeFirst()
-        }
-        guard value.count == 6 || value.count == 8, let intValue = UInt32(value, radix: 16) else {
-            return nil
-        }
-
-        let red: CGFloat
-        let green: CGFloat
-        let blue: CGFloat
-        let alpha: CGFloat
-        if value.count == 8 {
-            red = CGFloat((intValue >> 24) & 0xff) / 255
-            green = CGFloat((intValue >> 16) & 0xff) / 255
-            blue = CGFloat((intValue >> 8) & 0xff) / 255
-            alpha = CGFloat(intValue & 0xff) / 255
-        } else {
-            red = CGFloat((intValue >> 16) & 0xff) / 255
-            green = CGFloat((intValue >> 8) & 0xff) / 255
-            blue = CGFloat(intValue & 0xff) / 255
-            alpha = 1
-        }
-
-        self.init(deviceRed: red, green: green, blue: blue, alpha: alpha)
-    }
-
-    var hexString: String {
-        guard let color = self.usingColorSpace(.deviceRGB) else {
-            return "#000000FF"
-        }
-
-        let red = Int((color.redComponent * 255).rounded())
-        let green = Int((color.greenComponent * 255).rounded())
-        let blue = Int((color.blueComponent * 255).rounded())
-        let alpha = Int((color.alphaComponent * 255).rounded())
-        return String(format: "#%02X%02X%02X%02X", red, green, blue, alpha)
-    }
-
-    func grayscaled() -> NSColor {
-        guard let space = CGColorSpace(name: CGColorSpace.extendedGray),
-              let cg = self.cgColor.converted(to: space, intent: .perceptual, options: nil),
-              let color = NSColor.init(cgColor: cg) else {
-            return self
-        }
-        return color
-    }
-}
-
-public class FlippedStackView: NSStackView {
-    public override var isFlipped: Bool { return true }
-}
-
-open class ScrollableStackView: NSView {
-    public var stackView: NSStackView = FlippedStackView()
-
-    private let clipView: NSClipView = NSClipView()
-    private let scrollView: NSScrollView = NSScrollView()
-
-    public var scrollWidth: CGFloat? {
-        self.scrollView.verticalScroller?.frame.size.width
-    }
-
-    public init(frame: NSRect = NSRect.zero, orientation: NSUserInterfaceLayoutOrientation = .vertical) {
-        super.init(frame: frame)
-
-        self.clipView.drawsBackground = false
-
-        self.stackView.orientation = orientation
-        self.stackView.setHuggingPriority(.defaultHigh, for: orientation == .vertical ? .horizontal : .vertical)
-        self.stackView.translatesAutoresizingMaskIntoConstraints = false
-
-        self.scrollView.translatesAutoresizingMaskIntoConstraints = false
-        if orientation == .vertical {
-            self.scrollView.hasVerticalScroller = true
-            self.scrollView.hasHorizontalScroller = false
-            self.scrollView.autohidesScrollers = true
-            self.scrollView.horizontalScrollElasticity = .none
-        } else {
-            self.scrollView.hasVerticalScroller = false
-            self.scrollView.hasHorizontalScroller = true
-            self.scrollView.autohidesScrollers = true
-            self.scrollView.verticalScrollElasticity = .none
-        }
-        self.scrollView.drawsBackground = false
-        self.scrollView.contentView = self.clipView
-        self.scrollView.documentView = self.stackView
-
-        self.addSubview(self.scrollView)
-
-        NSLayoutConstraint.activate([
-            self.scrollView.leftAnchor.constraint(equalTo: self.leftAnchor),
-            self.scrollView.rightAnchor.constraint(equalTo: self.rightAnchor),
-            self.scrollView.topAnchor.constraint(equalTo: self.topAnchor),
-            self.scrollView.bottomAnchor.constraint(equalTo: self.bottomAnchor),
-
-            self.stackView.leftAnchor.constraint(equalTo: self.clipView.leftAnchor),
-            self.stackView.topAnchor.constraint(equalTo: self.clipView.topAnchor)
-        ])
-
-        if orientation == .vertical {
-            self.stackView.rightAnchor.constraint(equalTo: self.clipView.rightAnchor).isActive = true
-        } else {
-            self.stackView.bottomAnchor.constraint(equalTo: self.clipView.bottomAnchor).isActive = true
-        }
-    }
-
-    required public init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
     }
 }
 
@@ -786,11 +345,5 @@ public extension TimeZone {
         } else {
             self = TimeZone.current
         }
-    }
-}
-
-extension CGFloat {
-    func roundedUpToNearestTen() -> CGFloat {
-        return ceil(self / 10) * 10
     }
 }

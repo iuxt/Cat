@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 
 /// GitHub provides display text only. The signed Sparkle feed determines which update to offer.
 nonisolated struct GitHubRelease: Decodable {
@@ -53,7 +53,7 @@ struct ReleaseNotes {
         if lines.isEmpty && history == nil { return nil }
     }
 
-    static func render(release: GitHubRelease?, version: String, embedded: String?) -> NSAttributedString? {
+    static func render(release: GitHubRelease?, version: String, embedded: String?) -> AttributedString? {
         let fallback = embedded.flatMap { ReleaseNotes($0, version: version) }
         let remote = release?.notes(for: version).flatMap { ReleaseNotes($0, version: version) }
         guard let content = remote ?? fallback else { return nil }
@@ -62,25 +62,17 @@ struct ReleaseNotes {
         return content.attributedText(history: history)
     }
 
-    private func attributedText(history: URL) -> NSAttributedString {
-        let text = NSMutableAttributedString()
-        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let bold = NSFont.boldSystemFont(ofSize: font.pointSize)
-        let bulletIndent = ("• " as NSString).size(withAttributes: [.font: font]).width
+    private func attributedText(history: URL) -> AttributedString {
+        var text = AttributedString()
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        let link = NSAttributedString(string: AppLocalization.localized("Full commit history"),
-                                      attributes: [.font: font, .link: history])
+        var link = AttributedString(AppLocalization.localized("Full commit history"))
+        link.link = history
         for line in lines {
-            let style = NSMutableParagraphStyle()
-            style.lineBreakMode = .byWordWrapping
-            style.paragraphSpacing = 5
             if line == "## Changelog" {
                 // Keep the link visible above even a 100-entry list.
-                let title = AppLocalization.localized("Changelog")
-                style.paragraphSpacing = 8
-                text.append(NSAttributedString(string: title + "    ", attributes: [.font: bold, .paragraphStyle: style]))
-                text.append(link)
-                text.append(NSAttributedString(string: "\n"))
+                var header = AttributedString(AppLocalization.localized("Changelog") + "    ")
+                header.inlinePresentationIntent = .stronglyEmphasized
+                text += header + link + AttributedString("\n")
                 continue
             }
             let heading = line.hasPrefix("## ") || line.hasPrefix("### ")
@@ -89,16 +81,15 @@ struct ReleaseNotes {
                 value = String(line.drop(while: { $0 == "#" || $0 == " " }))
             } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
                 value = "• " + line.dropFirst(2)
-                style.headIndent = bulletIndent
             }
 
-            // Decode Markdown escapes without making arbitrary links in commit subjects clickable.
+            // Decode escapes, but don't turn arbitrary commit subjects into clickable links.
             let plain = try? AttributedString(markdown: value, options: options)
-            text.append(NSAttributedString(string: (plain.map { String($0.characters) } ?? value) + "\n", attributes: [
-                .font: heading ? bold : font, .paragraphStyle: style
-            ]))
+            var paragraph = AttributedString((plain.map { String($0.characters) } ?? value) + "\n")
+            if heading { paragraph.inlinePresentationIntent = .stronglyEmphasized }
+            text += paragraph
         }
-        if !lines.contains("## Changelog") { text.append(link) }
+        if !lines.contains("## Changelog") { text += link }
         return text
     }
 }

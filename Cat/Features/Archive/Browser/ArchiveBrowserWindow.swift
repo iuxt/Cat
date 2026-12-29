@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 typealias ArchiveExtraction = @MainActor (URL, String?) async throws -> URL
@@ -11,49 +10,36 @@ final class ArchiveBrowserPresenter {
         self.extractArchive = extractArchive
     }
 
-    private var windows: [URL: ArchiveBrowserWindowController] = [:]
+    private var windows: [URL: UUID] = [:]
 
     func open(_ url: URL) {
         let key = url.standardizedFileURL
-        let controller: ArchiveBrowserWindowController
-        if let existing = windows[key] { controller = existing }
-        else {
-            controller = ArchiveBrowserWindowController(
-                url: url, extractArchive: extractArchive,
-                openArchive: { [weak self] in self?.open($0) },
-                onClose: { [weak self] in self?.windows[key] = nil }
-            )
-            windows[key] = controller
+        let id = windows[key] ?? UUID()
+        windows[key] = id
+        ToolWindowRequests.shared.show(id: id) { [weak self, extractArchive] close in
+            ArchiveBrowserWindow(url: url, extractArchive: extractArchive,
+                                 openArchive: { [weak self] in self?.open($0) }, close: close)
+                .onDisappear { [weak self] in self?.windows[key] = nil }
         }
-        controller.showWindow(nil)
-        controller.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 }
 
-@MainActor
-private final class ArchiveBrowserWindowController: NSWindowController, NSWindowDelegate {
-    private let model: ArchiveBrowserModel
-    private let onClose: () -> Void
+private struct ArchiveBrowserWindow: View {
+    @StateObject private var model: ArchiveBrowserModel
+    let openArchive: (URL) -> Void
+    let close: () -> Void
 
     init(url: URL, extractArchive: @escaping ArchiveExtraction, openArchive: @escaping (URL) -> Void,
-         onClose: @escaping () -> Void) {
-        model = ArchiveBrowserModel(url: url, extractArchive: extractArchive)
-        self.onClose = onClose
-        let window = NSWindow()
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        window.toolbarStyle = .unified
-        window.contentViewController = NSHostingController(rootView: ArchiveBrowserView(model: model, openArchive: openArchive) { [weak window] in
-            window?.performClose(nil)
-        })
-        window.title = url.lastPathComponent
-        window.representedURL = url
-        window.setContentSize(NSSize(width: 1280, height: 780))
-        window.contentMinSize = NSSize(width: 1060, height: 500)
-        window.center()
-        super.init(window: window)
-        window.delegate = self
+         close: @escaping () -> Void) {
+        _model = StateObject(wrappedValue: ArchiveBrowserModel(url: url, extractArchive: extractArchive))
+        self.openArchive = openArchive
+        self.close = close
     }
-    required init?(coder: NSCoder) { nil }
-    func windowWillClose(_ notification: Notification) { model.close(); onClose() }
+
+    var body: some View {
+        ArchiveBrowserView(model: model, openArchive: openArchive, close: close)
+            .navigationDocument(model.url)
+            .frame(minWidth: 1060, idealWidth: 1280, minHeight: 500, idealHeight: 780)
+            .onDisappear { model.close() }
+    }
 }

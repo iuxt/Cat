@@ -95,6 +95,10 @@ final class AppState: ObservableObject, ActionStateProviding {
         try await management.export(snapshot, to: url)
     }
 
+    func settingsBackup() async throws -> Data {
+        try await management.backupData(snapshot)
+    }
+
     func restoreSettings(from url: URL) async throws {
         applyConfiguration(try await management.restore(from: url))
         onSettingsReplaced?(.restore)

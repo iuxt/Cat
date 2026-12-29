@@ -5,7 +5,6 @@
 //  Created by 李旭 on 2024/4/10.
 //
 
-import AppKit
 import FinderSync
 import Observation
 import OSLog
@@ -35,7 +34,7 @@ struct GeneralSettingsTabView: View {
                     Image(systemName: finderExtensionStatus.icon).foregroundStyle(finderExtensionStatus.color)
                 }
                 Spacer()
-                Button(AppLocalization.localized("Open System Settings"), action: FinderExtensionStatus.openSystemSettings)
+                FinderSettingsButton()
             }
         }
     }
@@ -49,7 +48,20 @@ final class SettingsManagementState {
     private(set) var message: String?
     private(set) var failed = false
 
-    func perform(_ operation: @escaping @MainActor () async throws -> String) {
+    var export: CatFileExport?
+
+    func completeExport(_ result: Result<String, Error>) {
+        switch result {
+        case .success(let success):
+            message = success
+            failed = false
+        case .failure(let error):
+            message = error.localizedDescription
+            failed = true
+        }
+    }
+
+    func perform(_ operation: @escaping @MainActor () async throws -> String?) {
         guard !isBusy else { return }
         isBusy = true
         Task { @MainActor in
@@ -67,10 +79,11 @@ final class SettingsManagementState {
 }
 
 struct SettingsManagementView: View {
-    let state: SettingsManagementState
+    @Bindable var state: SettingsManagementState
     @EnvironmentObject private var appState: AppState
     @State private var confirmingReset = false
     @State private var backupToImport: URL?
+    @State private var importing = false
 
     var body: some View {
         Group {
@@ -86,7 +99,7 @@ struct SettingsManagementView: View {
                 SettingsRow {
                     Text(appLocalized: "Import Settings")
                     Spacer()
-                    Button(AppLocalization.localized("Import…"), action: chooseSettingsBackup)
+                    Button(AppLocalization.localized("Import…")) { importing = true }
                 }
             }
             .disabled(state.isBusy)
@@ -114,6 +127,10 @@ struct SettingsManagementView: View {
                     .textSelection(.enabled)
             }
         }
+        .catFileExporter($state.export, completion: state.completeExport)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.propertyList]) { result in
+            if case .success(let url) = result { backupToImport = url }
+        }
         .alert(Text(appLocalized: "Reset All Settings?"), isPresented: $confirmingReset) {
             Button(AppLocalization.localized("Cancel"), role: .cancel) {}
             Button(AppLocalization.localized("Reset"), role: .destructive, action: resetAllSettings)
@@ -133,26 +150,12 @@ struct SettingsManagementView: View {
     // MARK: - 设置管理
 
     private func exportSettings() {
-        let savePanel = NSSavePanel()
-        savePanel.allowedContentTypes = [.propertyList]
-        savePanel.nameFieldStringValue = "Cat_Settings.plist"
-        savePanel.begin { [state, appState] response in
-            guard response == .OK, let url = savePanel.url else { return }
-            state.perform {
-                try await appState.exportSettings(to: url)
-                return AppLocalization.localized("Settings exported. OpenPGP keys are not included.")
-            }
-        }
-    }
-
-    private func chooseSettingsBackup() {
-        let openPanel = NSOpenPanel()
-        openPanel.allowedContentTypes = [.propertyList]
-        openPanel.canChooseFiles = true
-        openPanel.canChooseDirectories = false
-        openPanel.allowsMultipleSelection = false
-        openPanel.begin { response in
-            if response == .OK { backupToImport = openPanel.url }
+        state.perform {
+            state.export = try await CatFileExport(
+                data: appState.settingsBackup(), filename: "Cat_Settings.plist", type: .propertyList,
+                success: AppLocalization.localized("Settings exported. OpenPGP keys are not included.")
+            )
+            return nil
         }
     }
 
@@ -164,15 +167,12 @@ struct SettingsManagementView: View {
     }
 
     private func exportLogs() {
-        let savePanel = NSSavePanel()
-        savePanel.allowedContentTypes = [.plainText]
-        savePanel.nameFieldStringValue = "Cat_Log.txt"
-        savePanel.begin { [state] response in
-            guard response == .OK, let url = savePanel.url else { return }
-            state.perform {
-                try await LogExporter.export(to: url)
-                return AppLocalization.localized("Logs exported.")
-            }
+        state.perform {
+            state.export = try await CatFileExport(
+                data: LogExporter.data(), filename: "Cat_Log.txt", type: .plainText,
+                success: AppLocalization.localized("Logs exported.")
+            )
+            return nil
         }
     }
 
@@ -185,6 +185,16 @@ struct SettingsManagementView: View {
 }
 
 // MARK: - Finder 扩展状态
+
+struct FinderSettingsButton: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button(AppLocalization.localized("Open System Settings")) {
+            openURL(FinderExtensionStatus.systemSettingsURL)
+        }
+    }
+}
 
 enum FinderExtensionStatus {
     case enabled
@@ -203,9 +213,7 @@ enum FinderExtensionStatus {
         FIFinderSyncController.isExtensionEnabled ? .enabled : .inactive
     }
 
-    static func openSystemSettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
-    }
+    static let systemSettingsURL = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!
 
     var icon: String {
         switch self {

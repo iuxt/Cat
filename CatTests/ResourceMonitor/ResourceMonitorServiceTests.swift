@@ -1,20 +1,27 @@
-import AppKit
+import SwiftUI
 import Combine
-import Kit
+@testable import Kit
 import Testing
 @testable import Cat
 
 @MainActor
 final class MonitorSpy: ResourceMonitorModule {
-    let previewView = NSView()
+    private(set) var detailRequests = 0
+    var previewView: AnyView {
+        detailRequests += 1
+        return AnyView(Text("Details"))
+    }
     private(set) var previewVisible = false
     var requests: [[Bool]] = []
     var events: [String] = []
-    let chartPreview: NSImage? = NSImage(size: NSSize(width: 40, height: 22))
-    let controls = MonitorSettingsPane.allCases.map { _ in NSTextField(labelWithString: "Settings") }
+    let chartPreview: AnyView? = AnyView(Color.blue.frame(width: 40, height: 22))
+    private(set) var mounted: Set<Int> = []
 
-    func settingsView(for index: Int) -> NSView? {
-        controls.indices.contains(index) ? controls[index] : nil
+    func settingsView(for index: Int) -> AnyView? {
+        guard let pane = MonitorSettingsPane(rawValue: index) else { return nil }
+        return AnyView(Text(pane.titleKey)
+            .onAppear { self.mounted.insert(index) }
+            .onDisappear { self.mounted.remove(index) })
     }
 
     func setPreviewVisible(_ visible: Bool) { previewVisible = visible }
@@ -61,8 +68,8 @@ struct ResourceMonitorServiceTests {
             #expect(service.chartPreview(for: .network) == nil)
             service.setEnabled(true, for: .network)
             #expect(network.requests.last == [true, true])
-            #expect(service.module(for: .network)?.settingsView(for: 0) === network.controls[0])
-            #expect(service.chartPreview(for: .network) === network.chartPreview)
+            #expect(service.module(for: .network)?.settingsView(for: 0) != nil)
+            #expect(service.chartPreview(for: .network) != nil)
             service.stop()
             service.stop()
             #expect(network.events == ["enable", "disable", "enable", "terminate"])
@@ -110,7 +117,7 @@ struct ResourceMonitorServiceTests {
                 service.setEnabled(true, for: kind)
                 center.post(name: .toggleSettings, object: nil, userInfo: ["module": kind.rawValue])
                 #expect(service.requestedSettings == kind)
-                #expect(modules.values.allSatisfy { !$0.previewVisible && $0.previewView.window == nil })
+                #expect(modules.values.allSatisfy { !$0.previewVisible && $0.detailRequests == 0 })
                 service.requestedSettings = nil
             }
             center.post(name: .toggleSettings, object: nil, userInfo: ["module": "unrelated"])
@@ -143,8 +150,8 @@ struct ResourceMonitorServiceTests {
         let date = Date(timeIntervalSince1970: 1_800_000_000)
         let summary = PreviewSummary(
             reading: nil,
-            primary: ([nil], .systemRed),
-            secondary: ([DoubleValue(0, at: date)], .systemBlue)
+            primary: ([nil], .red),
+            secondary: ([DoubleValue(0, at: date)], .blue)
         )
         #expect(summary.hasHistory(at: date, live: true))
         let later = date.addingTimeInterval(61)
@@ -161,9 +168,10 @@ struct ResourceMonitorServiceTests {
         ]
         let buttonHeight = NSStatusBar.system.thickness
         for widget in widgets {
-            #expect(widget.frame.minY == 2)
-            #expect(widget.frame.maxY == buttonHeight - 2)
-            #expect(widget.bounds.height == widget.frame.height)
+            let size = NSHostingView(rootView: WidgetContent(model: widget)).fittingSize
+            #expect(size.height == buttonHeight - 4)
+            #expect(size.width >= 6)
+            #expect(size.width <= 160)
         }
     }
 

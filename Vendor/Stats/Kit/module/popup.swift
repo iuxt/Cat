@@ -9,7 +9,12 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
+import SwiftUI
+
+public extension SColor {
+    var nsColor: NSColor { NSColor(color) }
+}
 
 public final class PopupCache<T> {
     public var value: T?
@@ -30,27 +35,29 @@ public final class PopupCache<T> {
     }
 }
 
-public protocol Popup_p: NSView {
-    var keyboardShortcut: [UInt16] { get }
-    var sizeCallback: ((NSSize) -> Void)? { get set }
-
-    func settings() -> NSView?
-
-    func appear()
-    func disappear()
-}
-
-open class PopupWrapper: NSStackView, Popup_p {
+open class PopupWrapper: NSStackView {
     public var title: String
-    public private(set) var keyboardShortcut: [UInt16]
     public var contentLoaded: Bool = false
     open var sizeCallback: ((NSSize) -> Void)? = nil
 
     public init(_ typ: ModuleType, frame: NSRect) {
         self.title = typ.stringValue
-        self.keyboardShortcut = Store.shared.array(key: "\(typ.stringValue)_popup_keyboardShortcut", defaultValue: []) as? [UInt16] ?? []
-
         super.init(frame: frame)
+        NotificationCenter.default.addObserver(self, selector: #selector(preferencesChanged),
+                                               name: .popupPreferencesChanged, object: nil)
+    }
+
+    @objc private func preferencesChanged(_ notification: Notification) {
+        guard notification.object as? String == title else { return }
+        reloadPreferences()
+    }
+
+    /// The settings page writes to the shared store before notifying this popup.
+    open func reloadPreferences() {}
+
+    public func popupColor(_ key: String, _ fallback: SColor) -> NSColor {
+        let value = Store.shared.string(key: "\(title)_\(key)", defaultValue: fallback.key)
+        return SColor.fromString(value, defaultValue: fallback).nsColor
     }
 
     required public init?(coder: NSCoder) {
@@ -79,23 +86,8 @@ open class PopupWrapper: NSStackView, Popup_p {
     open func loadContent() {}
     open func unloadContent() {}
 
-    open func settings() -> NSView? { return nil }
     open func appear() {}
     open func disappear() {}
-
-    public func setKeyboardShortcut(_ binding: [UInt16]) {
-        self.keyboardShortcut = binding
-        Store.shared.set(key: "\(self.title)_popup_keyboardShortcut", value: binding)
-        PopupHotKeys.shared.refresh()
-    }
-
-    public func keyboardShortcutSettings() -> PreferencesSection {
-        // Some popups retain their settings page to update it as devices change.
-        let recorder = KeyboardShartcutView(callback: { [weak self] in
-            self?.setKeyboardShortcut($0)
-        }, value: self.keyboardShortcut)
-        return PreferencesSection(group: "Open popup", [PreferencesRow(localizedString("Keyboard shortcut"), component: recorder)])
-    }
 
     public func resizeToFitContent() {
         let translatesAutoresizingMask = self.translatesAutoresizingMaskIntoConstraints
@@ -139,7 +131,7 @@ public class PopupWindow: NSPanel, NSWindowDelegate {
         }
     }
 
-    public init(title: String, module: ModuleType, view: Popup_p?, visibilityCallback: @escaping (_ state: Bool) -> Void) {
+    public init(title: String, module: ModuleType, view: PopupWrapper?, visibilityCallback: @escaping (_ state: Bool) -> Void) {
         self.viewController = PopupViewController(module: module)
         self.viewController.setup(title: title, view: view)
 
@@ -239,7 +231,7 @@ internal class PopupViewController: NSViewController {
         NotificationCenter.default.post(name: .popupVisibilityChanged, object: nil, userInfo: ["state": false])
     }
 
-    fileprivate func setup(title: String, view: Popup_p?) {
+    fileprivate func setup(title: String, view: PopupWrapper?) {
         self.title = title
         self.popup.setTitle(title)
         self.popup.setView(view)
@@ -251,7 +243,7 @@ internal class PopupViewController: NSViewController {
 }
 
 internal class PopupView: NSView {
-    private var view: Popup_p? = nil
+    private var view: PopupWrapper? = nil
 
     private var foreground: NSVisualEffectView
     private var background: NSView
@@ -327,7 +319,7 @@ internal class PopupView: NSView {
         self.background.layer?.backgroundColor = self.isDarkMode ? .clear : NSColor.white.cgColor
     }
 
-    fileprivate func setView(_ view: Popup_p?) {
+    fileprivate func setView(_ view: PopupWrapper?) {
         self.view = view
 
         var isScrollVisible: Bool = false
@@ -371,11 +363,7 @@ internal class PopupView: NSView {
     internal func appear() {
         // The module prepares the view before measuring the window. Reuse
         // that pass instead of replaying and drawing every reading twice.
-        if let wrapper = self.view as? PopupWrapper {
-            wrapper.prepareForDisplay()
-        } else {
-            self.view?.appear()
-        }
+        self.view?.prepareForDisplay()
 
         if let screenHeight = visibleFrame?.height, let size = self.body.documentView?.frame.size {
             if screenHeight != self.windowHeight {
@@ -389,7 +377,7 @@ internal class PopupView: NSView {
     }
     internal func disappear() {
         self.view?.disappear()
-        (self.view as? PopupWrapper)?.releaseContent()
+        self.view?.releaseContent()
     }
 
     private func recalculateHeight(_ size: NSSize) {

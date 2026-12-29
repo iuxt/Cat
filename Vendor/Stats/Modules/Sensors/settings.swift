@@ -3,166 +3,128 @@
 //  Sensors
 //
 //  Created by Serhiy Mytrovtsiy on 23/06/2020.
-//  Using Swift 5.0.
-//  Running on macOS 10.15.
-//
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
 import Kit
+import SwiftUI
 
-final class Settings: NSStackView, Settings_v {
+@Observable final class Settings: Settings_v {
+    private let preferences = MonitorPreferences(.sensors)
+    private let popup = MonitorPreferences(.sensors, popup: true)
     var callback: () -> Void = {}
     var refresh: () -> Void = {}
     var setInterval: (Int) -> Void = { _ in }
 
-    private var list: [Sensor] = []
-    private var widgets: [widget_t] = []
-
+    // Render widgets from the latest sample. Settings only need to update when
+    // the available choices change, not when a temperature or fan speed changes.
+    @ObservationIgnored private var samples: [Sensor] = []
+    private var choices: [Sensor] = []
     var fanValue: FanValue { .preferred }
-
     var selection: Sensor? {
-        let key = list.selectedKey
-        return list.first { $0.key == key }
-    }
-
-    init() {
-        super.init(frame: .zero)
-        orientation = .vertical
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+        let key = samples.selectedKey
+        return samples.first { $0.key == key }
     }
 
     func setList(_ sensors: [Sensor]) {
-        let changed = !list.elementsEqual(sensors, by: { $0.key == $1.key })
-        list = sensors
-        if changed && !arrangedSubviews.isEmpty { load(widgets: widgets) }
+        samples = sensors
+        if !choices.elementsEqual(sensors, by: { $0.key == $1.key && $0.maxSpeed == $1.maxSpeed }) {
+            choices = sensors
+        }
     }
 
-    func load(widgets: [widget_t]) {
-        self.widgets = widgets
-        arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let interval = Store.shared.int(key: "Sensors_updateInterval", defaultValue: 3)
-        var rows = [
-            PreferencesRow(localizedString("Update interval"), component: selectView(
-                action: #selector(changeUpdateInterval), items: ReaderUpdateIntervals, selected: String(interval)
-            )),
-            PreferencesRow(localizedString("Temperature units"), component: selectView(
-                action: #selector(changeUnits), items: TemperatureUnits,
-                selected: Store.shared.string(key: "temperature_units", defaultValue: "system")
-            )),
-            PreferencesRow(localizedString("Show unknown sensors"), component: switchView(
-                action: #selector(toggleUnknown), state: Store.shared.bool(key: "Sensors_unknown", defaultValue: false)
-            ))
-        ]
-        #if arch(arm64)
-        rows.append(PreferencesRow(localizedString("HID sensors"), component: switchView(
-            action: #selector(toggleHID), state: SensorsReader.hidEnabled
-        )))
-        #endif
-        addSection(PreferencesSection(group: "Data collection", rows))
-
-        var menuRows: [PreferencesRow] = []
-        if widgets.contains(.mini) {
-            let picker = NSPopUpButton()
-            picker.target = self
-            picker.action = #selector(selectSensor)
-            picker.autoenablesItems = false
-            let selected = list.selectedKey
-            for (type, sensors) in list.byType {
-                let heading = NSMenuItem(title: localizedString(type.rawValue), action: nil, keyEquivalent: "")
-                heading.isEnabled = false
-                picker.menu?.addItem(heading)
-                for sensor in sensors {
-                    let title = "\(localizedString(type.rawValue)) – \(sensor.displayName)"
-                    let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-                    item.indentationLevel = 1
-                    item.representedObject = sensor.key
-                    item.toolTip = sensor.key
-                    picker.menu?.addItem(item)
-                    if sensor.key == selected { picker.select(item) }
+    func moduleSettings(for type: widget_t) -> AnyView {
+        AnyView(VStack(spacing: 21) {
+            MonitorSection("Data collection") {
+                MonitorPicker("Update interval", items: ReaderUpdateIntervals,
+                              selection: preferences.int("updateInterval", default: 3, onChange: setInterval))
+                MonitorPicker("Temperature units", items: TemperatureUnits,
+                              selection: preferences.string(fullKey: "temperature_units", default: "system") { _ in
+                    self.callback()
+                    self.refresh()
+                })
+                MonitorToggle("Show unknown sensors", isOn: preferences.bool("unknown") { _ in self.refresh() })
+                #if arch(arm64)
+                MonitorToggle("HID sensors", isOn: preferences.bool("hid", default: SensorsReader.hidEnabled) { _ in self.refresh() })
+                #endif
+            }
+            let fan = choices.contains { $0.type == .fan }
+            if type == .mini || (type == .stack && fan) {
+                MonitorSection("Menu bar") {
+                    if type == .mini { sensorPicker }
+                    if fan {
+                        MonitorPicker("Fan value", items: FanValues,
+                                      selection: preferences.string("fanValue", default: FanValue.percentage.rawValue) { _ in
+                            self.callback()
+                        })
+                    }
                 }
             }
-            if selection == nil {
-                let title = selected.isEmpty ? localizedString("No results") : "\(localizedString(selected)) –"
-                picker.addItem(withTitle: title)
-                picker.lastItem?.isEnabled = false
-                picker.select(picker.lastItem)
+            if type == .barChart || type == .stack {
+                let bars = type == .barChart
+                let sensors = bars ? choices.filter { $0.speedPercentage != nil } : choices
+                if bars && sensors.isEmpty {
+                    MonitorSection("Fans") {
+                        MonitorRow("Fan value") { Text(localizedString("Unavailable")).foregroundStyle(.secondary) }
+                    }
+                }
+                ForEach(sensors.byType, id: \.0) { kind, group in
+                    self.sensorSection(kind, group) { sensor in
+                        self.preferences.bool(fullKey: "sensor_\(sensor.key)" + (bars ? "_bar" : ""),
+                                              default: bars ? sensor.barState : sensor.stackState) { _ in self.callback() }
+                    }
+                }
             }
-            picker.isEnabled = !list.isEmpty
-            menuRows.append(PreferencesRow(localizedString("Sensor to show"), id: "active_sensor", component: picker))
-        }
-        if list.contains(where: { $0.type == .fan }), widgets.contains(.mini) || widgets.contains(.stack) {
-            menuRows.append(PreferencesRow(localizedString("Fan value"), component: selectView(
-                action: #selector(toggleFanValue), items: FanValues, selected: fanValue.rawValue
-            )))
-        }
-        if !menuRows.isEmpty { addSection(PreferencesSection(group: "Menu bar", menuRows)) }
+        })
+    }
 
-        if widgets.contains(.stack) || widgets.contains(.barChart) {
-            let bars = widgets.contains(.barChart)
-            let choices = bars ? list.filter { $0.speedPercentage != nil } : list
-            if bars && choices.isEmpty {
-                addSection(PreferencesSection(group: "Fans", [
-                    PreferencesRow(localizedString("Fan value"), component: LabelField(localizedString("Unavailable")))
-                ]))
+    @MainActor private var sensorPicker: some View {
+        let selected = choices.selectedKey
+        return MonitorRow("Sensor to show") {
+            Picker(localizedString("Sensor to show"), selection: preferences.string("sensor", default: selected) { _ in
+                self.callback()
+            }) {
+                if !choices.contains(where: { $0.key == selected }) {
+                    Text(selected.isEmpty ? localizedString("No results") : "\(localizedString(selected)) –")
+                        .tag(selected).disabled(true)
+                }
+                ForEach(choices.byType, id: \.0) { type, sensors in
+                    Section(localizedString(type.rawValue)) {
+                        ForEach(sensors, id: \.key) { sensor in
+                            Text("\(localizedString(type.rawValue)) – \(sensor.displayName)").tag(sensor.key).help(sensor.key)
+                        }
+                    }
+                }
             }
-            for (type, sensors) in choices.byType {
-                addSection(sensorSection(type, sensors: sensors, state: bars ? \.barState : \.stackState,
-                                         action: #selector(toggleSensor)))
+            .labelsHidden()
+            .frame(maxWidth: 300)
+            .disabled(choices.isEmpty)
+        }
+    }
+
+    @MainActor private func sensorSection(_ type: SensorType, _ sensors: [Sensor],
+                                          state: @escaping (Sensor) -> Binding<Bool>) -> some View {
+        MonitorSection(type.rawValue) {
+            ForEach(sensors, id: \.key) { sensor in
+                MonitorToggle(sensor.displayName, isOn: state(sensor)).help(sensor.key)
             }
         }
-        invalidateIntrinsicContentSize()
     }
 
-    private func addSection(_ section: PreferencesSection) {
-        addArrangedSubview(section)
-        section.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
-    }
-
-    @objc private func changeUpdateInterval(_ sender: NSPopUpButton) {
-        guard let key = sender.selectedItem?.representedObject as? String, let value = Int(key) else { return }
-        Store.shared.set(key: "Sensors_updateInterval", value: value)
-        setInterval(value)
-    }
-
-    @objc private func toggleHID(_ sender: NSControl) {
-        Store.shared.set(key: "Sensors_hid", value: controlState(sender))
-        refresh()
-    }
-
-    @objc private func toggleUnknown(_ sender: NSControl) {
-        Store.shared.set(key: "Sensors_unknown", value: controlState(sender))
-        refresh()
-    }
-
-    @objc private func changeUnits(_ sender: NSPopUpButton) {
-        guard let key = sender.selectedItem?.representedObject as? String else { return }
-        Store.shared.set(key: "temperature_units", value: key)
-        callback()
-        refresh()
-    }
-
-    @objc private func toggleSensor(_ sender: NSControl) {
-        guard let key = sender.identifier?.rawValue else { return }
-        let suffix = widgets.contains(.barChart) ? "_bar" : ""
-        Store.shared.set(key: "sensor_\(key)\(suffix)", value: controlState(sender))
-        callback()
-    }
-
-    @objc private func toggleFanValue(_ sender: NSPopUpButton) {
-        guard let key = sender.selectedItem?.representedObject as? String else { return }
-        Store.shared.set(key: "Sensors_fanValue", value: key)
-        callback()
-    }
-
-    @objc private func selectSensor(_ sender: NSPopUpButton) {
-        guard let key = sender.selectedItem?.representedObject as? String else { return }
-        Store.shared.set(key: "Sensors_sensor", value: key)
-        callback()
+    func popupSettings() -> AnyView? {
+        AnyView(VStack(spacing: 21) {
+            ForEach(choices.byType, id: \.0) { type, group in
+                if type == .fan {
+                    MonitorSection("Popup") {
+                        MonitorPicker("Fan value", items: FanValues,
+                                      selection: self.popup.string("popup_fanValue", default: FanValue.percentage.rawValue))
+                    }
+                }
+                self.sensorSection(type, group) { sensor in
+                    self.popup.bool(fullKey: "sensor_\(sensor.key)_popup", default: true)
+                }
+            }
+        })
     }
 }
 
@@ -182,18 +144,5 @@ extension Array where Element == Sensor {
             let groups: [SensorGroup] = [.CPU, .GPU, .system, .sensor, .hid, .unknown]
             return (type, groups.flatMap { group in values.filter { $0.group == group } })
         }
-    }
-}
-
-extension NSView {
-    func sensorSection(_ type: SensorType, sensors: [Sensor], state: KeyPath<Sensor, Bool>, action: Selector) -> PreferencesSection {
-        let section = PreferencesSection(group: type.rawValue)
-        for sensor in sensors {
-            let button = switchView(action: action, state: sensor[keyPath: state])
-            button.identifier = NSUserInterfaceItemIdentifier(sensor.key)
-            button.toolTip = sensor.key
-            section.add(PreferencesRow(sensor.displayName, component: button))
-        }
-        return section
     }
 }

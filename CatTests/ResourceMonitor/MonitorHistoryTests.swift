@@ -1,7 +1,8 @@
+import Combine
 import Foundation
 import Testing
 @testable import GPU
-import Kit
+@testable import Kit
 
 @MainActor
 struct MonitorHistoryTests {
@@ -54,6 +55,29 @@ struct MonitorHistoryTests {
         #expect(preview.summary(hours: 0, at: date) == nil)
         preview.loadCallback(first, at: date.addingTimeInterval(3))
         #expect(preview.summary(hours: 0, at: date)?.primary.points.compactMap { $0?.value } == [0.2])
+    }
+
+    @Test func onlyVisibleDetailsRedrawWhenReadingsOrTheirPreferencesChange() {
+        let source = Preview(.GPU)
+        var redraws = 0
+        let subscription = source.objectWillChange.sink { redraws += 1 }
+        defer { subscription.cancel() }
+
+        source.loadCallback(nil, at: .now)
+        #expect(redraws == 0)
+        source.setVisible(true)
+        #expect(redraws == 1)
+        NotificationCenter.default.post(name: .popupPreferencesChanged, object: "CPU")
+        #expect(redraws == 1)
+        NotificationCenter.default.post(name: .popupPreferencesChanged, object: "GPU")
+        #expect(redraws == 2)
+
+        let before = redraws
+        source.loadCallback(nil, at: .now)
+        #expect(redraws == before + 1)
+        source.setVisible(false)
+        source.loadCallback(nil, at: .now)
+        #expect(redraws == before + 1)
     }
 
     @Test func queuedSamplesCannotCrossAnOffOnCycle() async throws {

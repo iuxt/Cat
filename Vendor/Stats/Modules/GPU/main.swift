@@ -6,7 +6,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import SwiftUI
 import Kit
 
 /// An immutable snapshot of a powered, reporting accelerator. Optional metrics
@@ -139,7 +139,7 @@ public final class GPU: Module {
             case let chart as BarChart:
                 chart.setValue(utilization.map { [[ColorValue($0)]] } ?? [])
             case let chart as Tachometer:
-                chart.setValue(utilization.map { [ColorValue($0, color: .systemBlue)] } ?? [])
+                chart.setValue(utilization.map { [ColorValue($0, color: .blue)] } ?? [])
             case let text as TextWidget:
                 text.setValue(selectedGPU?.formatted(settingsView.textValue) ?? "n/a")
             default: break

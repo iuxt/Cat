@@ -3,167 +3,100 @@
 //  Disk
 //
 //  Created by Serhiy Mytrovtsiy on 12/05/2020.
-//  Using Swift 5.0.
-//  Running on macOS 10.15.
-//
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
 import Kit
+import SwiftUI
 
-internal class Settings: NSStackView, Settings_v {
-    private let title: String
+@Observable final class Settings: Settings_v {
+    private struct Device: Equatable, Identifiable {
+        let id: String
+        let name: String
+    }
 
-    private var removableState: Bool = false
-    private var updateIntervalValue: Int = 1
-    private var updateSMARTIntervalValue: Int = 30
-    private var numberOfProcesses: Int = 5
-    private var SMARTState: Bool = true
-    private var ATASMARTState: Bool = false
-
-    public var selectedDiskHandler: (String) -> Void = { _ in }
-    public var callback: (() -> Void) = {}
-    public var setInterval: ((_ value: Int) -> Void) = {_ in }
-    public var setSMARTInterval: ((_ value: Int) -> Void) = {_ in }
-    public var callbackWhenUpdateNumberOfProcesses: (() -> Void) = {}
-
+    private let preferences: MonitorPreferences
+    private let popup: MonitorPreferences
     private var selectedDiskID: String?
-    private weak var button: NSPopUpButton?
-    private weak var healthSection: PreferencesSection?
+    private var devices: [Device] = []
 
-    private var list: [(id: String, name: String)] = []
+    var selectedDiskHandler: (String) -> Void = { _ in }
+    var callback: () -> Void = {}
+    var setInterval: (Int) -> Void = { _ in }
+    var setSMARTInterval: (Int) -> Void = { _ in }
+    var callbackWhenUpdateNumberOfProcesses: () -> Void = {}
 
-    public init(_ module: ModuleType) {
-        self.title = module.stringValue
-
-        self.removableState = Store.shared.bool(key: "\(self.title)_removable", defaultValue: self.removableState)
-        self.updateIntervalValue = Store.shared.int(key: "\(self.title)_updateInterval", defaultValue: self.updateIntervalValue)
-        self.updateSMARTIntervalValue = Store.shared.int(key: "\(self.title)_updateSMARTInterval", defaultValue: self.updateSMARTIntervalValue)
-        self.numberOfProcesses = Store.shared.int(key: "\(self.title)_processes", defaultValue: self.numberOfProcesses)
-        self.SMARTState = Store.shared.bool(key: "\(self.title)_SMART", defaultValue: self.SMARTState)
-        self.ATASMARTState = Store.shared.bool(key: "\(self.title)_ATASMART", defaultValue: self.ATASMARTState)
-
-        super.init(frame: NSRect.zero)
-
-        self.orientation = .vertical
-        self.spacing = Constants.Settings.margin
+    init(_ module: ModuleType) {
+        preferences = MonitorPreferences(module)
+        popup = MonitorPreferences(module, popup: true)
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    func setList(_ list: Disks, mainDiskID: String?) {
+        let items = list.array.map { Device(id: $0.uuid, name: $0.mediaName) }
+        if selectedDiskID != mainDiskID { selectedDiskID = mainDiskID }
+        if devices != items { devices = items }
     }
 
-    public func load(widgets: [widget_t]) {
-        self.subviews.forEach{ $0.removeFromSuperview() }
-
-        let button = self.selectView(action: #selector(self.handleSelection), items: [], selected: "")
-        self.button = button
-        self.updateDiskSelector()
-        self.addArrangedSubview(PreferencesSection(group: "Disk monitoring", [
-            PreferencesRow(localizedString("Disk to monitor"), component: button),
-            PreferencesRow(localizedString("Show removable disks"), component: self.switchView(
-                action: #selector(self.toggleRemovable),
-                state: self.removableState
-            )),
-            PreferencesRow(localizedString("Capacity update interval"), component: self.selectView(
-                action: #selector(self.changeUpdateInterval),
-                items: ReaderUpdateIntervals,
-                selected: "\(self.updateIntervalValue)"
-            ))
-        ]))
-
-        self.addArrangedSubview(PreferencesSection(group: "Top processes", [
-            self.processCountRow(self.numberOfProcesses, action: #selector(self.changeNumberOfProcesses))
-        ]))
-
-        let health = PreferencesSection(group: "Disk health", [
-            PreferencesRow(localizedString("Read SMART data"), component: self.switchView(
-                action: #selector(self.toggleSMART),
-                state: self.SMARTState
-            )),
-            PreferencesRow(localizedString("Update interval"), component: self.selectView(
-                action: #selector(self.changeSMARTUpdateInterval),
-                items: ReaderUpdateIntervals,
-                selected: "\(self.updateSMARTIntervalValue)"
-            )),
-            PreferencesRow("ATA SMART", component: self.switchView(
-                action: #selector(self.toggleATASMART),
-                state: self.ATASMARTState
-            ))
-        ])
-        self.addArrangedSubview(health)
-        self.healthSection = health
-        self.updateHealthSettings()
+    func moduleSettings(for type: widget_t) -> AnyView {
+        let smart = preferences.bool("SMART", default: true) { _ in self.callback() }
+        return AnyView(VStack(spacing: 21) {
+            MonitorSection("Disk monitoring") {
+                MonitorRow("Disk to monitor") {
+                    Picker(localizedString("Disk to monitor"), selection: Binding(
+                        get: { self.selectedDiskID },
+                        set: { id in
+                            guard let id else { return }
+                            self.selectedDiskID = id
+                            self.selectedDiskHandler(id)
+                        }
+                    )) {
+                        if selectedDiskID == nil {
+                            Text(localizedString("Unavailable")).tag(String?.none)
+                        }
+                        ForEach(devices) { device in
+                            Text(verbatim: device.name).tag(Optional(device.id))
+                        }
+                    }
+                    .labelsHidden()
+                    .disabled(devices.isEmpty)
+                    .frame(maxWidth: 245)
+                }
+                MonitorToggle("Show removable disks", isOn: preferences.bool("removable") { _ in self.callback() })
+                MonitorPicker("Capacity update interval", items: ReaderUpdateIntervals,
+                              selection: preferences.int("updateInterval", default: 1, onChange: setInterval))
+            }
+            MonitorSection("Top processes") {
+                preferences.processCount(preferences.int("processes", default: 5) { _ in self.callbackWhenUpdateNumberOfProcesses() })
+            }
+            MonitorSection("Disk health") {
+                MonitorToggle("Read SMART data", isOn: smart)
+                if smart.wrappedValue {
+                    MonitorPicker("Update interval", items: ReaderUpdateIntervals,
+                                  selection: preferences.int("updateSMARTInterval", default: 30, onChange: setSMARTInterval))
+                    MonitorToggle("ATA SMART", isOn: preferences.bool("ATASMART") { _ in self.callback() })
+                }
+            }
+        })
     }
 
-    private func updateHealthSettings() {
-        self.healthSection?.setRowVisibility(1, newState: self.SMARTState)
-        self.healthSection?.setRowVisibility(2, newState: self.SMARTState)
+    func popupSettings() -> AnyView? {
+        AnyView(VStack(spacing: 21) {
+            MonitorSection("Chart history settings") {
+                MonitorPicker("Chart history", items: LineChartHistory, selection: popup.int("chartHistory", default: 180))
+                MonitorToggle("Swap reads and writes", isOn: popup.bool("reverseOrder"))
+            }
+            MonitorSection("Colors") {
+                popup.color("Used space", "mainColor", .secondBlue, items: SColor.allColors.filter { $0 != .monochrome })
+                popup.color("Write color", "writeColor", .secondRed)
+                popup.color("Read color", "readColor", .secondBlue)
+            }
+            if !devices.isEmpty {
+                MonitorSection("Disks to show") {
+                    ForEach(devices) { device in
+                        MonitorToggle(device.name, isOn: self.popup.bool("\(device.id)_popup", default: true))
+                    }
+                }
+            }
+        })
     }
-
-    internal func setList(_ list: Disks, mainDiskID: String?) {
-        let items = list.array.map { (id: $0.uuid, name: $0.mediaName) }
-        guard self.selectedDiskID != mainDiskID || !self.list.elementsEqual(items, by: ==) else { return }
-        self.selectedDiskID = mainDiskID
-        self.list = items
-        self.updateDiskSelector()
-    }
-
-    private func updateDiskSelector() {
-        guard let button = self.button else { return }
-        button.removeAllItems()
-        for disk in self.list {
-            let item = NSMenuItem(title: disk.name, action: nil, keyEquivalent: "")
-            item.representedObject = disk.id
-            button.menu?.addItem(item)
-        }
-        button.select(button.itemArray.first { ($0.representedObject as? String) == self.selectedDiskID })
-    }
-
-    @objc private func changeNumberOfProcesses(_ sender: NSMenuItem) {
-        if let key = sender.representedObject as? String, let value = Int(key) {
-            self.numberOfProcesses = value
-            Store.shared.set(key: "\(self.title)_processes", value: value)
-            self.callbackWhenUpdateNumberOfProcesses()
-        }
-    }
-    @objc private func handleSelection(_ sender: NSPopUpButton) {
-        guard let id = sender.selectedItem?.representedObject as? String else { return }
-        self.selectedDiskID = id
-        self.selectedDiskHandler(id)
-    }
-    @objc private func toggleRemovable(_ sender: NSControl) {
-        self.removableState = controlState(sender)
-        Store.shared.set(key: "\(self.title)_removable", value: self.removableState)
-        self.callback()
-    }
-    @objc private func changeUpdateInterval(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
-        self.setUpdateInterval(value: value)
-    }
-    @objc private func changeSMARTUpdateInterval(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
-        self.updateSMARTIntervalValue = value
-        Store.shared.set(key: "\(self.title)_updateSMARTInterval", value: value)
-        self.setSMARTInterval(value)
-    }
-    public func setUpdateInterval(value: Int) {
-        self.updateIntervalValue = value
-        Store.shared.set(key: "\(self.title)_updateInterval", value: value)
-        self.setInterval(value)
-    }
-
-    @objc private func toggleSMART(_ sender: NSControl) {
-        self.SMARTState = controlState(sender)
-        self.updateHealthSettings()
-        Store.shared.set(key: "\(self.title)_SMART", value: self.SMARTState)
-        self.callback()
-    }
-    @objc private func toggleATASMART(_ sender: NSControl) {
-        self.ATASMARTState = controlState(sender)
-        Store.shared.set(key: "\(self.title)_ATASMART", value: self.ATASMARTState)
-        self.callback()
-    }
-
 }

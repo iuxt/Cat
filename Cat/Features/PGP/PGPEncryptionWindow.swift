@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,61 +7,15 @@ protocol PGPEncryptionPresenting: AnyObject {
 }
 
 @MainActor
-final class PGPEncryptionWindowPresenter: NSObject, PGPEncryptionPresenting, NSWindowDelegate {
-    private var contentHeights: [NSWindow: CGFloat] = [:]
-    private let contentWidth: CGFloat = 590
-
+final class PGPEncryptionWindowPresenter: PGPEncryptionPresenting {
     func show(files: [URL]) {
-        let window = NSWindow()
-        window.isReleasedWhenClosed = false
-        window.title = AppLocalization.localized("Sign/Encrypt with PGP…")
-        window.styleMask = [.titled, .closable]
-
-        let view = PGPEncryptionView(files: files, contentHeightChanged: { [weak self, weak window] height in
-            guard let self, let window, self.contentHeights[window] != nil else { return }
-            self.contentHeights[window] = height
-            self.fitContent(in: window)
-        }, close: { [weak window] in
-            window?.close()
-        })
-        let host = NSHostingController(rootView: view)
-        host.sizingOptions = []
-        window.contentViewController = host
-        let initialHeight: CGFloat = 260
-        contentHeights[window] = initialHeight
-        window.setContentSize(NSSize(width: contentWidth, height: initialHeight))
-        window.center()
-        window.delegate = self
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    func windowDidChangeScreen(_ notification: Notification) {
-        if let window = notification.object as? NSWindow {
-            fitContent(in: window)
+        ToolWindowRequests.shared.show { close in
+            PGPEncryptionView(files: files, close: close)
+                .navigationTitle(Text(appLocalized: "Sign/Encrypt with PGP…"))
+                .windowResizeBehavior(.disabled)
+                .windowMinimizeBehavior(.disabled)
+                .windowResizeAnchor(.top)
         }
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let window = notification.object as? NSWindow {
-            contentHeights.removeValue(forKey: window)
-        }
-    }
-
-    private func fitContent(in window: NSWindow) {
-        guard let height = contentHeights[window] else { return }
-        let visibleFrame = (window.screen ?? NSScreen.main)?.visibleFrame
-        let contentRect = NSRect(x: 0, y: 0, width: contentWidth, height: ceil(height))
-        var frame = window.frameRect(forContentRect: contentRect)
-        frame.origin.x = window.frame.minX
-        let top = min(window.frame.maxY, visibleFrame?.maxY ?? window.frame.maxY)
-        if let visibleFrame {
-            frame.size.height = min(frame.height, visibleFrame.height)
-            frame.origin.y = max(top - frame.height, visibleFrame.minY)
-        } else {
-            frame.origin.y = top - frame.height
-        }
-        if frame != window.frame { window.setFrame(frame, display: true) }
     }
 }
 
@@ -99,7 +52,6 @@ private struct PGPEncryptionView: View {
     }
 
     let files: [URL]
-    let contentHeightChanged: (CGFloat) -> Void
     let close: () -> Void
     @AppStorage(PGPOutputFormat.preferenceKey, store: .group) private var format: PGPOutputFormat = .defaultFormat
     @AppStorage(PGPOutputFormat.separateFilesKey, store: .group) private var defaultSeparately = PGPOutputFormat.defaultSeparately
@@ -120,6 +72,7 @@ private struct PGPEncryptionView: View {
     @State private var compressZIP = false
     @State private var outputFile: URL?
     @State private var outputDirectory: URL?
+    @State private var choosingDirectory = false
     @State private var refreshID = 0
     @State private var initializedKeyOptions = false
     @State private var loading = true
@@ -196,10 +149,13 @@ private struct PGPEncryptionView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
         }
-        .onChange(of: rowsHeight + footerHeight) {
-            guard rowsHeight > 0, footerHeight > 0 else { return }
-            contentHeightChanged(rowsHeight + footerHeight)
+        .frame(width: 590, height: rowsHeight > 0 && footerHeight > 0
+               ? min(rowsHeight + footerHeight, max(260, (NSScreen.main?.visibleFrame.height ?? 800) - 60)) : 260)
+        .fileImporter(isPresented: $choosingDirectory, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { outputDirectory = url }
         }
+        .fileDialogMessage(AppLocalization.localized("Output Folder"))
+        .fileDialogDefaultDirectory(jobs.first?.destination.deletingLastPathComponent())
         .onAppear { separately = defaultSeparately }
         .onChange(of: signsOnly) { outputFile = nil }
         .onChange(of: format) { outputFile = nil }
@@ -463,33 +419,11 @@ private struct PGPEncryptionView: View {
     }
 
     private func chooseOutput(for jobs: [PGPEncryptionJob]) {
-        guard let first = jobs.first?.destination, let window = NSApp.keyWindow else { return }
+        guard let first = jobs.first?.destination else { return }
         if jobs.count == 1 {
-            let panel = NSSavePanel()
-            panel.title = AppLocalization.localized("Output File")
-            panel.directoryURL = first.deletingLastPathComponent()
-            panel.nameFieldStringValue = first.lastPathComponent
-            panel.canCreateDirectories = true
-            panel.isExtensionHidden = false
-            if let type = UTType(filenameExtension: first.pathExtension) {
-                panel.allowedContentTypes = [type]
-            }
-            panel.beginSheetModal(for: window) { response in
-                if response == .OK, let url = panel.url {
-                    outputFile = url.pathExtension.caseInsensitiveCompare(first.pathExtension) == .orderedSame
-                        ? url : url.appendingPathExtension(first.pathExtension)
-                }
-            }
+            OutputFilePicker.choose(suggested: first) { outputFile = $0 }
         } else {
-            let panel = NSOpenPanel()
-            panel.title = AppLocalization.localized("Output Folder")
-            panel.directoryURL = first.deletingLastPathComponent()
-            panel.canChooseDirectories = true
-            panel.canChooseFiles = false
-            panel.canCreateDirectories = true
-            panel.beginSheetModal(for: window) { response in
-                if response == .OK { outputDirectory = panel.url }
-            }
+            choosingDirectory = true
         }
     }
 
@@ -531,7 +465,7 @@ private struct PGPEncryptionView: View {
             Spacer()
             if finished {
                 if !outputs.isEmpty {
-                    Button(AppLocalization.localized("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting(outputs) }
+                    ShowInFinderButton(urls: outputs)
                 } else {
                     Button(AppLocalization.localized("Edit Options")) {
                         results = []

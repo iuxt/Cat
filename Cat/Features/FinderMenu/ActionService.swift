@@ -15,6 +15,7 @@ final class ActionService {
     @AppLog(category: "ActionService")
     private var logger
 
+    let transferFolderPicker = TransferFolderPicker()
     private let registry: ActionRegistry
     private let state: ActionStateProviding
     private let permission: PermissionProviding
@@ -70,9 +71,7 @@ final class ActionService {
     /// 复制路径到剪贴板
     func copyPath(_ target: [String]) {
         if let text = FinderActionTargets.clipboardText(target) {
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(text, forType: .string)
+            DesktopActions.copyText(text)
         }
     }
 
@@ -152,13 +151,7 @@ final class ActionService {
             guard let folder = state.transferDestination(id: id) else { return }
             destination = folder
         } else {
-            let panel = NSOpenPanel()
-            panel.title = context.action.displayName
-            panel.canChooseFiles = false
-            panel.canChooseDirectories = true
-            panel.canCreateDirectories = true
-            NSApp.activate(ignoringOtherApps: true)
-            guard await panel.begin() == .OK, let folder = panel.url else { return }
+            guard let folder = await transferFolderPicker.choose(title: context.action.displayName) else { return }
             destination = folder
         }
         let folder = await FileActionWorker.resolveDirectory(destination)
@@ -249,12 +242,8 @@ final class ActionService {
         var fileURLs: [URL] = []
 
         if trigger == .contextualContainer {
-            let alert = NSAlert()
-            alert.messageText = AppLocalization.localized("Warning")
-            alert.informativeText = AppLocalization.localized("The current folder cannot be shared. Please select files or subfolders instead.")
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: AppLocalization.localized("OK"))
-            alert.runModal()
+            CatDialog(title: AppLocalization.localized("Warning"),
+                      message: AppLocalization.localized("The current folder cannot be shared. Please select files or subfolders instead.")).runModal()
             return
         }
 
@@ -265,12 +254,8 @@ final class ActionService {
             logger.info("airdrop path \(decodedPath)")
 
             if target.isProtected {
-                let alert = NSAlert()
-                alert.messageText = AppLocalization.localized("Warning")
-                alert.informativeText = String(format: AppLocalization.localized("Protected system folders cannot be shared: %@"), decodedPath)
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: AppLocalization.localized("OK"))
-                alert.runModal()
+                CatDialog(title: AppLocalization.localized("Warning"),
+                          message: String(format: AppLocalization.localized("Protected system folders cannot be shared: %@"), decodedPath)).runModal()
                 logger.warning("试图分享受保护的系统文件夹，操作已被阻止：\(decodedPath)")
                 continue
             }
@@ -278,12 +263,8 @@ final class ActionService {
             if target.exists {
                 if target.isDirectory {
                     logger.warning("不能通过 AirDrop 分享文件夹：\(decodedPath)")
-                    let alert = NSAlert()
-                    alert.messageText = AppLocalization.localized("Notice")
-                    alert.informativeText = String(format: AppLocalization.localized("Folders cannot be shared via AirDrop: %@"), decodedPath)
-                    alert.alertStyle = .informational
-                    alert.addButton(withTitle: AppLocalization.localized("OK"))
-                    alert.runModal()
+                    CatDialog(title: AppLocalization.localized("Notice"),
+                              message: String(format: AppLocalization.localized("Folders cannot be shared via AirDrop: %@"), decodedPath)).runModal()
                     continue
                 } else {
                     // 确保有文件所在目录的访问权限
@@ -339,12 +320,8 @@ final class ActionService {
         var decisions: [URL: Bool] = [:]
         for target in targets {
             if target.isProtected {
-                let alert = NSAlert()
-                alert.messageText = AppLocalization.localized("Warning")
-                alert.informativeText = String(format: AppLocalization.localized("Protected system folders cannot be deleted: %@"), target.url.path)
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: AppLocalization.localized("OK"))
-                alert.runModal()
+                CatDialog(title: AppLocalization.localized("Warning"),
+                          message: String(format: AppLocalization.localized("Protected system folders cannot be deleted: %@"), target.url.path)).runModal()
                 continue
             }
             // Finish authorization before confirmation, and only include granted paths.
@@ -411,7 +388,7 @@ final class ActionService {
             if let openApp {
                 try await openCreatedFile(fileURL, openApp)
             } else {
-                NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+                DesktopActions.reveal([fileURL])
             }
         } catch {
             showFileFailures([FileActionWorker.Failure(url: dirURL, message: error.localizedDescription)])
@@ -425,12 +402,7 @@ final class ActionService {
     }
 
     private static func presentFileFailureAlert(_ message: String) {
-        let alert = NSAlert()
-        alert.messageText = AppLocalization.localized("Some files could not be processed")
-        alert.informativeText = message
-        alert.addButton(withTitle: AppLocalization.localized("OK"))
-        NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        CatDialog(title: AppLocalization.localized("Some files could not be processed"), message: message).runModal()
     }
 
     // MARK: - 辅助

@@ -1,6 +1,6 @@
-import AppKit
 import QuickLook
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ArchiveBrowserView: View {
     @ObservedObject var model: ArchiveBrowserModel
@@ -11,8 +11,7 @@ struct ArchiveBrowserView: View {
     @FocusState private var passwordFocused: Bool
     @FocusState private var searchFocused: Bool
     @State private var previewProgressVisible = false
-    @State private var expandAll = false
-    @State private var expansionRequest = 0
+    @State private var choosingDestination = false
     @State private var showsCreatedDate = false
 
     private var busy: Bool { model.busy }
@@ -47,6 +46,11 @@ struct ArchiveBrowserView: View {
                 previewProgressVisible = true
             }
             .quickLookPreview($model.quickLookURL)
+            .fileImporter(isPresented: $choosingDestination, allowedContentTypes: [.folder]) { result in
+                if case .success(let folder) = result { model.extractSelected(into: folder) }
+            }
+            .fileDialogDefaultDirectory(model.url.deletingLastPathComponent())
+            .fileDialogMessage(AppLocalization.localized("Extract Selected…"))
             .onChange(of: model.loading) {
                 if model.loading { showsErrorDetails = false }
             }
@@ -88,15 +92,7 @@ struct ArchiveBrowserView: View {
     }
 
     private func chooseDestination() {
-        let panel = NSOpenPanel()
-        panel.title = AppLocalization.localized("Extract Selected…")
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.directoryURL = model.url.deletingLastPathComponent()
-        panel.begin { response in
-            if response == .OK, let folder = panel.url { model.extractSelected(into: folder) }
-        }
+        choosingDestination = true
     }
 
     private var encodingPicker: some View {
@@ -275,14 +271,12 @@ struct ArchiveBrowserView: View {
                             .buttonStyle(.borderedProminent)
                     }
                     if let openArchive {
-                        Button(AppLocalization.localized("Open Archive…")) {
-                            Task {
-                                guard let url = await FileTool.openArchive.chooseFiles().first else { return }
-                                if url.standardizedFileURL == model.url.standardizedFileURL { model.reload() }
-                                else {
-                                    openArchive(url)
-                                    close()
-                                }
+                        FileToolButton(tool: .openArchive) { urls in
+                            guard let url = urls.first else { return }
+                            if url.standardizedFileURL == model.url.standardizedFileURL { model.reload() }
+                            else {
+                                openArchive(url)
+                                close()
                             }
                         }
                     }
@@ -325,8 +319,7 @@ struct ArchiveBrowserView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             Divider()
-            ArchiveOutlineView(model: model, expansionRequest: expansionRequest, expandAll: expandAll,
-                               showsCreatedDate: showsCreatedDate, quickLook: model.openQuickLook,
+            ArchiveOutlineView(model: model, showsCreatedDate: showsCreatedDate,
                                extractAll: { model.extract(closeWindow: close) }, chooseDestination: chooseDestination)
                 .disabled(model.loading || model.editing)
                 .overlay {
@@ -351,11 +344,11 @@ struct ArchiveBrowserView: View {
     private var viewOptions: some View {
         Menu {
             Button(AppLocalization.localized("Expand All"), systemImage: "chevron.down") {
-                requestExpansion(true)
+                model.setAllExpanded(true)
             }
             .disabled(model.outline.children.isEmpty)
             Button(AppLocalization.localized("Collapse All"), systemImage: "chevron.right") {
-                requestExpansion(false)
+                model.setAllExpanded(false)
             }
             .disabled(model.outline.children.isEmpty)
             Divider()
@@ -365,11 +358,6 @@ struct ArchiveBrowserView: View {
         }
         .help(AppLocalization.localized("View Options"))
         .disabled(model.error != nil || model.loading)
-    }
-
-    private func requestExpansion(_ expanded: Bool) {
-        expandAll = expanded
-        expansionRequest += 1
     }
 
     private var contentsFooter: some View {
@@ -462,10 +450,10 @@ struct ArchiveBrowserView: View {
                 ContentUnavailableView(AppLocalization.localized("Select a File to Preview"), systemImage: "doc.text.magnifyingglass")
             }
         } else if let text = model.previewText {
-            ArchiveTextPreview(text: text)
+            ArchiveTextPreview(text: text).id(model.previewURL)
         } else if let image = model.previewImage {
-            Image(nsImage: image).resizable().scaledToFit().padding(16)
-                .accessibilityLabel(model.previewName ?? "")
+            Image(image, scale: 1, label: Text(verbatim: model.previewName ?? ""))
+                .resizable().scaledToFit().padding(16)
         } else if model.previewURL != nil {
             ContentUnavailableView {
                 Label(AppLocalization.localized("Quick Look"), systemImage: "eye")
@@ -487,42 +475,44 @@ struct ArchiveBrowserView: View {
     }
 }
 
-/// NSTextView lays out the visible portion of large text previews on demand.
-/// A single SwiftUI Text measures the entire file before drawing its first frame.
-private struct ArchiveTextPreview: NSViewRepresentable {
+/// Limit layout work to the visible blocks of a large preview. Split at
+/// complete lines so very long filenames and source lines remain scrollable.
+private struct ArchiveTextPreview: View {
     let text: String
+    @State private var blocks: [String] = []
 
-    final class Coordinator { var text: String? }
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = true
-        scroll.drawsBackground = false
-        let view = NSTextView(frame: .zero)
-        view.isEditable = false
-        view.isSelectable = true
-        view.isRichText = false
-        view.drawsBackground = false
-        view.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        view.textColor = .labelColor
-        view.textContainerInset = NSSize(width: 10, height: 8)
-        view.isVerticallyResizable = true
-        view.isHorizontallyResizable = true
-        view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        view.textContainer?.containerSize = view.maxSize
-        view.textContainer?.widthTracksTextView = false
-        view.layoutManager?.allowsNonContiguousLayout = true
-        view.usesFindBar = true
-        scroll.documentView = view
-        return scroll
+    var body: some View {
+        ScrollView([.vertical, .horizontal]) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(blocks.indices, id: \.self) { index in
+                    Text(verbatim: blocks[index]).fixedSize()
+                }
+            }
+            .font(.body.monospaced())
+            .textSelection(.enabled)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+        }
+        .task {
+            let result = await Self.split(text)
+            if !Task.isCancelled { blocks = result }
+        }
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard context.coordinator.text != text, let view = scroll.documentView as? NSTextView else { return }
-        context.coordinator.text = text
-        view.string = text
-        view.scrollToBeginningOfDocument(nil)
+    @concurrent nonisolated static func split(_ text: String) async -> [String] {
+        if text.utf8.count < 32_768 { return [text] }
+        var result = [String]()
+        var start = text.startIndex
+        var lines = 0
+        for index in text.indices where text[index].isNewline {
+            lines += 1
+            if lines < 128 { continue }
+            if Task.isCancelled { return [] }
+            result.append(String(text[start..<index]))
+            start = text.index(after: index)
+            lines = 0
+        }
+        result.append(String(text[start...]))
+        return result
     }
 }

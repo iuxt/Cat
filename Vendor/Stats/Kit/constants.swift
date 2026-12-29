@@ -9,7 +9,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
 
 public struct Popup_c_s {
     public let width: CGFloat = 280
@@ -23,32 +23,18 @@ public struct Popup_c_s {
     public let dashboardHeight: CGFloat = 120
 }
 
-public struct Settings_c_s {
-    public let width: CGFloat = 540
-    public let height: CGFloat = 480
-    public let margin: CGFloat = 10
-}
-
 public struct Widget_c_s {
     public let width: CGFloat = 32
     // The menu bar can include the camera area. Its 39 pt window still
     // hosts a 22 pt status button, with 18 pt available for the chart.
     var chartHeight: CGFloat {
-        NSStatusBar.system.thickness - 2 * margin.y
-    }
-    var menuBarHeight: CGFloat {
-        let height = NSApplication.shared.mainMenu?.menuBarHeight ?? 0
-        return height > 0 ? height : NSStatusBar.system.thickness
-    }
-    public var margin: CGPoint {
-        get { CGPoint(x: 0, y: 2) }
+        NSStatusBar.system.thickness - 4
     }
     public let spacing: CGFloat = 2
 }
 
 public struct Constants {
     public static let Popup: Popup_c_s = Popup_c_s()
-    public static let Settings: Settings_c_s = Settings_c_s()
     public static let Widget: Widget_c_s = Widget_c_s()
 
     public static let defaultProcessIcon = NSWorkspace.shared.icon(forFile: "/bin/bash")

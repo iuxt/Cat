@@ -32,6 +32,8 @@ struct CatApp: App {
             .environmentObject(updateManager)
             .modelContainer(SharedDataManager.sharedModelContainer)
 
+        ToolWindows()
+
         // SettingsWindow receives open/reopen requests independently of this icon.
         MenuBarExtra(
             isInserted: $showMenuBarExtra

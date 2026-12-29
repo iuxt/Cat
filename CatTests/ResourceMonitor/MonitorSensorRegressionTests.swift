@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import Testing
 @testable import Kit
 @testable import Sensors
@@ -6,11 +6,11 @@ import Testing
 @MainActor
 struct MonitorSensorRegressionTests {
     @Test func retainedSettingsPageDoesNotKeepTheSensorsPopupAlive() {
-        weak var releasedPopup: Popup?
+        weak var releasedPopup: PreviewWrapper?
         let page = autoreleasepool {
-            let popup = Popup()
-            releasedPopup = popup
-            return popup.settings()
+            let module = Sensors()
+            releasedPopup = module.preview
+            return module.ensureSettingsWindow()?.content(for: 2)
         }
         #expect(page != nil)
         #expect(releasedPopup == nil)

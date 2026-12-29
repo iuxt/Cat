@@ -6,7 +6,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import Foundation
 import Kit
 
 public struct CPU_Load: Codable {
@@ -77,11 +77,13 @@ public class CPU: Module {
         }
         self.temperatureReader = TemperatureReader(.CPU, popup: true) { [weak self] value in
             self?.popupView.temperatureCallback(value)
+            self?.previewView.temperatureCallback(value)
         }
 
         #if arch(x86_64)
         self.limitReader = LimitReader(.CPU, popup: true) { [weak self] value in
             self?.popupView.limitCallback(value)
+            self?.previewView.limitCallback(value)
         }
         #else
         self.frequencyReader = FrequencyReader(.CPU, popup: true) { [weak self] value in

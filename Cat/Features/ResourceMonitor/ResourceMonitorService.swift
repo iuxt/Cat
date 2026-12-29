@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 import Combine
 import CPU
 import Disk
@@ -48,27 +48,21 @@ nonisolated enum ResourceMonitorKind: String, CaseIterable, Identifiable, Sendab
 
 @MainActor
 protocol ResourceMonitorModule: AnyObject {
-    var previewView: NSView { get }
+    var previewView: AnyView { get }
     func setPreviewVisible(_ visible: Bool)
     func enable()
     func disable()
     func terminate()
-    var chartPreview: NSImage? { get }
-    func settingsView(for index: Int) -> NSView?
+    var chartPreview: AnyView? { get }
+    func settingsView(for index: Int) -> AnyView?
     func configureNetwork(publicIP: Bool, connectivity: Bool)
 }
 
 extension Kit.Module: ResourceMonitorModule {
-    var previewView: NSView { preview }
-    var chartPreview: NSImage? {
-        guard let chart = menuBar.activeWidgets.first?.item, !chart.bounds.isEmpty,
-              let bitmap = chart.bitmapImageRepForCachingDisplay(in: chart.bounds) else { return nil }
-        chart.cacheDisplay(in: chart.bounds, to: bitmap)
-        let image = NSImage(size: chart.bounds.size)
-        image.addRepresentation(bitmap)
-        return image
-    }
-    func settingsView(for index: Int) -> NSView? {
+    var previewView: AnyView { preview.content() }
+    var chartPreview: AnyView? { available ? menuBar.preview : nil }
+
+    func settingsView(for index: Int) -> AnyView? {
         ensureSettingsWindow()?.content(for: index)
     }
 
@@ -122,7 +116,7 @@ final class ResourceMonitorService: ObservableObject {
         settingsRequests = center.publisher(for: .toggleSettings)
             .compactMap { ($0.userInfo?["module"] as? String).flatMap(ResourceMonitorKind.init(rawValue:)) }
             .sink { [weak self] kind in
-                // Stats posts synchronously from the popup's AppKit button action.
+                // The popup posts synchronously from its settings button.
                 MainActor.assumeIsolated { self?.requestSettings(for: kind) }
             }
         // macOS normally inserts new items to the left of the previous one.
@@ -169,7 +163,7 @@ final class ResourceMonitorService: ObservableObject {
         modules[.network]?.configureNetwork(publicIP: publicIPEnabled, connectivity: connectivityEnabled)
     }
 
-    func chartPreview(for kind: ResourceMonitorKind) -> NSImage? {
+    func chartPreview(for kind: ResourceMonitorKind) -> AnyView? {
         isEnabled(kind) ? modules[kind]?.chartPreview : nil
     }
 

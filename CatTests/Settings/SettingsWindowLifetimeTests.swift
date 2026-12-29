@@ -41,6 +41,7 @@ struct SettingsWindowLifetimeTests {
     @Test func coveringPausesUpdatesAndClosingReleasesPagesUntilReopen() async throws {
         let window = TestWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
                                 styleMask: [.borderless], backing: .buffered, defer: false)
+        window.identifier = NSUserInterfaceItemIdentifier(SettingsWindow.windowID)
         let probe = Probe()
         let host = NSHostingView(rootView: SettingsWindowContent { Page(probe: probe) })
         window.contentView = host

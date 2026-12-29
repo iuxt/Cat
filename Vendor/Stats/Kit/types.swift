@@ -9,7 +9,7 @@
 //  Copyright © 2021 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import SwiftUI
 
 public struct DoubleValue {
     public var ts: Date = Date()
@@ -24,9 +24,9 @@ public struct DoubleValue {
 public struct ColorValue: Equatable {
     public var ts: Date = Date()
     public let value: Double
-    public var color: NSColor?
+    public var color: Color?
 
-    public init(_ value: Double, color: NSColor? = nil) {
+    public init(_ value: Double, color: Color? = nil) {
         self.value = value
         self.color = color
     }
@@ -163,15 +163,15 @@ internal let SpeedPictogramColor: [KeyValue_t] = [
 ]
 
 internal let Alignments: [KeyValue_t] = [
-    KeyValue_t(key: "left", value: "Left alignment", additional: NSTextAlignment.left),
-    KeyValue_t(key: "center", value: "Center alignment", additional: NSTextAlignment.center),
-    KeyValue_t(key: "right", value: "Right alignment", additional: NSTextAlignment.right)
+    KeyValue_t(key: "left", value: "Left alignment"),
+    KeyValue_t(key: "center", value: "Center alignment"),
+    KeyValue_t(key: "right", value: "Right alignment")
 ]
 
 public struct SColor: KeyValue_p, Equatable {
     public let key: String
     public let value: String
-    public var additional: Any?
+    public let color: Color
 
     private static let customPrefix = "custom:"
 
@@ -179,8 +179,27 @@ public struct SColor: KeyValue_p, Equatable {
         return lhs.key == rhs.key
     }
 
-    public static func custom(_ color: NSColor) -> SColor {
-        return SColor(key: "\(customPrefix)\(color.hexString)", value: "Custom...", additional: color)
+    // Preserve Stats' device RGB encoding, including the optional trailing alpha.
+    private static let deviceRGB = CGColorSpaceCreateDeviceRGB()
+
+    public static func custom(_ color: Color, in environment: EnvironmentValues) -> SColor {
+        let resolved = color.resolve(in: environment).cgColor
+        let channels = resolved.converted(to: deviceRGB, intent: .defaultIntent, options: nil)?.components ?? [0, 0, 0, 1]
+        let hex = channels.map { component in
+            String(format: "%02X", Int((min(1, max(0, component)) * 255).rounded()))
+        }.joined()
+        return SColor(key: customPrefix + "#" + hex, value: "Custom...", color: color)
+    }
+
+    private static func custom(hex: String) -> SColor? {
+        var value = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("#") { value.removeFirst() }
+        if value.count == 6 { value += "FF" }
+        guard value.count == 8, let rgba = UInt32(value, radix: 16) else { return nil }
+        let channels = [24, 16, 8, 0].map { CGFloat((rgba >> $0) & 0xFF) / 255 }
+        guard let color = CGColor(colorSpace: deviceRGB, components: channels) else { return nil }
+        let key = customPrefix + String(format: "#%08X", rgba)
+        return SColor(key: key, value: "Custom...", color: Color(cgColor: color))
     }
 
     public var isCustom: Bool {
@@ -189,76 +208,68 @@ public struct SColor: KeyValue_p, Equatable {
 }
 
 extension SColor: CaseIterable {
-    public static var utilization: SColor { SColor(key: "utilization", value: "Based on utilization", additional: NSColor.black) }
-    public static var pressure: SColor { SColor(key: "pressure", value: "Based on pressure", additional: NSColor.black) }
-    public static var cluster: SColor { SColor(key: "cluster", value: "Based on cluster", additional: NSColor.controlAccentColor) }
+    public static let utilization = SColor(key: "utilization", value: "Based on utilization", color: .black)
+    public static let pressure = SColor(key: "pressure", value: "Based on pressure", color: .black)
+    public static let cluster = SColor(key: "cluster", value: "Based on cluster", color: systemAccent.color)
 
-    public static var separator1: SColor { SColor(key: "separator_1", value: "separator_1", additional: NSColor.black) }
+    public static let separator1 = SColor(key: "separator_1", value: "separator_1", color: .black)
 
-    public static var systemAccent: SColor { SColor(key: "system", value: "System accent", additional: NSColor.controlAccentColor) }
-    public static var monochrome: SColor { SColor(key: "monochrome", value: "Monochrome accent", additional: NSColor.textColor) }
+    // macOS control accent and opaque text differ from the app tint and primary label.
+    public static let systemAccent = SColor(key: "system", value: "System accent", color: Color(nsColor: .controlAccentColor))
+    public static let monochrome = SColor(key: "monochrome", value: "Monochrome accent", color: Color(nsColor: .textColor))
 
-    public static var separator2: SColor { SColor(key: "separator_2", value: "separator_2", additional: NSColor.black) }
+    public static let separator2 = SColor(key: "separator_2", value: "separator_2", color: .black)
 
-    public static var clear: SColor { SColor(key: "clear", value: "Clear", additional: NSColor.clear) }
-    public static var white: SColor { SColor(key: "white", value: "White", additional: NSColor.white) }
-    public static var black: SColor { SColor(key: "black", value: "Black", additional: NSColor.black) }
-    public static var gray: SColor { SColor(key: "gray", value: "Gray", additional: NSColor.gray) }
-    public static var secondGray: SColor { SColor(key: "secondGray", value: "Second gray", additional: NSColor.systemGray) }
-    public static var darkGray: SColor { SColor(key: "darkGray", value: "Dark gray", additional: NSColor.darkGray) }
-    public static var lightGray: SColor { SColor(key: "lightGray", value: "Light gray", additional: NSColor.lightGray) }
-    public static var red: SColor { SColor(key: "red", value: "Red", additional: NSColor.red) }
-    public static var secondRed: SColor { SColor(key: "secondRed", value: "Second red", additional: NSColor.systemRed) }
-    public static var green: SColor { SColor(key: "green", value: "Green", additional: NSColor.green) }
-    public static var secondGreen: SColor { SColor(key: "secondGreen", value: "Second green", additional: NSColor.systemGreen) }
-    public static var blue: SColor { SColor(key: "blue", value: "Blue", additional: NSColor.blue) }
-    public static var secondBlue: SColor { SColor(key: "secondBlue", value: "Second blue", additional: NSColor.systemBlue) }
-    public static var yellow: SColor { SColor(key: "yellow", value: "Yellow", additional: NSColor.yellow) }
-    public static var secondYellow: SColor { SColor(key: "secondYellow", value: "Second yellow", additional: NSColor.systemYellow) }
-    public static var orange: SColor { SColor(key: "orange", value: "Orange", additional: NSColor.orange) }
-    public static var secondOrange: SColor { SColor(key: "secondOrange", value: "Second orange", additional: NSColor.systemOrange) }
-    public static var purple: SColor { SColor(key: "purple", value: "Purple", additional: NSColor.purple) }
-    public static var secondPurple: SColor { SColor(key: "secondPurple", value: "Second purple", additional: NSColor.systemPurple) }
-    public static var brown: SColor { SColor(key: "brown", value: "Brown", additional: NSColor.brown) }
-    public static var secondBrown: SColor { SColor(key: "secondBrown", value: "Second brown", additional: NSColor.systemBrown) }
-    public static var cyan: SColor { SColor(key: "cyan", value: "Cyan", additional: NSColor.cyan) }
-    public static var magenta: SColor { SColor(key: "magenta", value: "Magenta", additional: NSColor.magenta) }
-    public static var pink: SColor { SColor(key: "pink", value: "Pink", additional: NSColor.systemPink) }
-    public static var teal: SColor { SColor(key: "teal", value: "Teal", additional: NSColor.systemTeal) }
-    public static var indigo: SColor { SColor(key: "indigo", value: "Indigo", additional: NSColor.systemIndigo) }
+    public static let clear = SColor(key: "clear", value: "Clear", color: .clear)
+    public static let white = SColor(key: "white", value: "White", color: .white)
+    public static let black = SColor(key: "black", value: "Black", color: .black)
+    // Preserve the fixed RGB presets separately from their adaptive system counterparts.
+    public static let gray = SColor(key: "gray", value: "Gray", color: Color(white: 0.5))
+    public static let secondGray = SColor(key: "secondGray", value: "Second gray", color: .gray)
+    public static let darkGray = SColor(key: "darkGray", value: "Dark gray", color: Color(white: 1.0 / 3))
+    public static let lightGray = SColor(key: "lightGray", value: "Light gray", color: Color(white: 2.0 / 3))
+    public static let red = SColor(key: "red", value: "Red", color: Color(red: 1, green: 0, blue: 0))
+    public static let secondRed = SColor(key: "secondRed", value: "Second red", color: .red)
+    public static let green = SColor(key: "green", value: "Green", color: Color(red: 0, green: 1, blue: 0))
+    public static let secondGreen = SColor(key: "secondGreen", value: "Second green", color: .green)
+    public static let blue = SColor(key: "blue", value: "Blue", color: Color(red: 0, green: 0, blue: 1))
+    public static let secondBlue = SColor(key: "secondBlue", value: "Second blue", color: .blue)
+    public static let yellow = SColor(key: "yellow", value: "Yellow", color: Color(red: 1, green: 1, blue: 0))
+    public static let secondYellow = SColor(key: "secondYellow", value: "Second yellow", color: .yellow)
+    public static let orange = SColor(key: "orange", value: "Orange", color: Color(red: 1, green: 0.5, blue: 0))
+    public static let secondOrange = SColor(key: "secondOrange", value: "Second orange", color: .orange)
+    public static let purple = SColor(key: "purple", value: "Purple", color: Color(red: 0.5, green: 0, blue: 0.5))
+    public static let secondPurple = SColor(key: "secondPurple", value: "Second purple", color: .purple)
+    public static let brown = SColor(key: "brown", value: "Brown", color: Color(red: 0.6, green: 0.4, blue: 0.2))
+    public static let secondBrown = SColor(key: "secondBrown", value: "Second brown", color: .brown)
+    public static let cyan = SColor(key: "cyan", value: "Cyan", color: Color(red: 0, green: 1, blue: 1))
+    public static let magenta = SColor(key: "magenta", value: "Magenta", color: Color(red: 1, green: 0, blue: 1))
+    public static let pink = SColor(key: "pink", value: "Pink", color: .pink)
+    public static let teal = SColor(key: "teal", value: "Teal", color: .teal)
+    public static let indigo = SColor(key: "indigo", value: "Indigo", color: .indigo)
 
-    public static var allCases: [SColor] {
-        return [.utilization, .pressure, .cluster, separator1,
-                .systemAccent, .monochrome, separator2,
-                .clear, .white, .black, .gray, .secondGray, .darkGray, .lightGray,
-                .red, .secondRed, .green, .secondGreen, .blue, .secondBlue, .yellow, .secondYellow,
-                .orange, .secondOrange, .purple, .secondPurple, .brown, .secondBrown,
-                .cyan, .magenta, .pink, .teal, .indigo
-        ]
-    }
-
-    public static var allColors: [SColor] {
-        return [.systemAccent, .monochrome, .separator2, .clear, .white, .black, .gray, .secondGray, .darkGray, .lightGray,
-                .red, .secondRed, .green, .secondGreen, .blue, .secondBlue, .yellow, .secondYellow,
-                .orange, .secondOrange, .purple, .secondPurple, .brown, .secondBrown,
-                .cyan, .magenta, .pink, .teal, .indigo
-        ]
-    }
+    public static let allColors: [SColor] = [
+        .systemAccent, .monochrome, .separator2, .clear, .white, .black, .gray, .secondGray, .darkGray, .lightGray,
+        .red, .secondRed, .green, .secondGreen, .blue, .secondBlue, .yellow, .secondYellow,
+        .orange, .secondOrange, .purple, .secondPurple, .brown, .secondBrown,
+        .cyan, .magenta, .pink, .teal, .indigo
+    ]
+    public static let allCases: [SColor] = [.utilization, .pressure, .cluster, .separator1] + allColors
 
     public static func fromString(_ key: String, defaultValue: SColor = .systemAccent) -> SColor {
         if let color = SColor.allCases.first(where: { $0.key == key }) {
             return color
         }
-        if key.hasPrefix(customPrefix), let color = NSColor(hex: String(key.dropFirst(customPrefix.count))) {
-            return SColor.custom(color)
+        if key.hasPrefix(customPrefix) {
+            return custom(hex: String(key.dropFirst(customPrefix.count))) ?? defaultValue
         }
         return defaultValue
     }
 }
 
-internal class MonochromeColor {
-    static internal let red: NSColor = NSColor(red: 145/255, green: 145/255, blue: 145/255, alpha: 1)
-    static internal let blue: NSColor = NSColor(red: 113/255, green: 113/255, blue: 113/255, alpha: 1)
+enum MonochromeColor {
+    static let red = Color(white: 145 / 255)
+    static let blue = Color(white: 113 / 255)
 }
 
 public typealias colorZones = (orange: Double, red: Double)
@@ -356,14 +367,14 @@ public enum RAMPressure: String, Codable {
     case warning
     case critical
 
-    public func pressureColor() -> NSColor {
+    public func pressureColor() -> Color {
         switch self {
         case .normal:
-            return NSColor.systemGreen
+            return .green
         case .warning:
-            return NSColor.systemOrange
+            return .orange
         case .critical:
-            return NSColor.systemRed
+            return .red
         }
     }
 

@@ -1,5 +1,5 @@
-import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 nonisolated extension PGPService {
     @concurrent
@@ -18,6 +18,7 @@ nonisolated extension PGPService {
 struct PGPVerificationView: View {
     let signature: URL
     @State private var original: URL?
+    @State private var choosingOriginal = false
     @State private var results: [PGPDecryptionReport.Signature] = []
     @State private var error: String?
     @State private var running = false
@@ -33,17 +34,16 @@ struct PGPVerificationView: View {
                     Text(appLocalized: "Original File")
                     if let original { path(original) } else { Text("—").foregroundStyle(.secondary) }
                     Button(AppLocalization.localized("Choose File…")) {
-                        Task {
-                            let panel = NSOpenPanel()
-                            panel.title = AppLocalization.localized("Original File")
-                            panel.directoryURL = signature.deletingLastPathComponent()
-                            if await panel.begin() == .OK {
-                                original = panel.url
-                                results = []
-                                error = nil
-                            }
-                        }
+                        choosingOriginal = true
                     }
+                    .fileImporter(isPresented: $choosingOriginal, allowedContentTypes: [.item]) { result in
+                        guard case .success(let url) = result else { return }
+                        original = url
+                        results = []
+                        error = nil
+                    }
+                    .fileDialogMessage(AppLocalization.localized("Original File"))
+                    .fileDialogDefaultDirectory(signature.deletingLastPathComponent())
                     .disabled(running)
                 }
             }

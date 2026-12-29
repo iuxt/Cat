@@ -5,7 +5,6 @@
 //  启动阶段无法继续时的统一出口。
 //
 
-import AppKit
 import Foundation
 import OSLog
 
@@ -31,12 +30,8 @@ enum StartupFailure {
         // 于是失败和成功在日志上长得一模一样。
         logger.fault("启动失败，即将退出: \(detail, privacy: .public)")
 
-        let alert = NSAlert()
-        alert.alertStyle = .critical
-        alert.messageText = AppLocalization.localized("Unable to open the configuration database")
-        alert.informativeText = detail
-        alert.addButton(withTitle: AppLocalization.localized("Quit"))
-        alert.runModal()
+        CatDialog(title: AppLocalization.localized("Unable to open the configuration database"),
+                  message: detail, button: AppLocalization.localized("Quit"), critical: true).runModal()
 
         exit(EXIT_FAILURE)
     }

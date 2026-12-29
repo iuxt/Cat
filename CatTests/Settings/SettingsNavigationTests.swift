@@ -100,7 +100,7 @@ struct SettingsNavigationTests {
         #expect(ResourceMonitorKind.network.settingsPane(matching: Kit.localizedString("Address display")) == .popup)
     }
 
-    @Test func monitorSettingsMountOnlyTheRequestedNativeControls() async throws {
+    @Test func monitorSettingsMountOnlyTheRequestedSwiftUIPane() async throws {
         let suite = "cat-monitor-navigation-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -123,15 +123,15 @@ struct SettingsNavigationTests {
         defer { window.contentView = nil }
 
         func checkMounted(_ kind: ResourceMonitorKind?) async throws {
-            let target = kind.flatMap { modules[$0]?.controls.first }
             for _ in 0..<60 {
                 host.layoutSubtreeIfNeeded()
-                let mounted = modules.values.flatMap(\.controls).filter { $0.window === window }
                 if monitors.requestedSettings == nil,
-                   mounted.count == (target == nil ? 0 : 1), mounted.first === target { return }
+                   modules.allSatisfy({ key, module in
+                       module.mounted == (key == kind ? [MonitorSettingsPane.module.rawValue] : [])
+                   }) { return }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            Issue.record("Unexpected native settings controls for \(String(describing: kind))")
+            Issue.record("Unexpected settings panes for \(String(describing: kind))")
         }
         try await checkMounted(.cpu)
         for kind in [ResourceMonitorKind.memory, .disk, .network, .gpu, .sensors, .cpu] {
@@ -248,21 +248,26 @@ struct SettingsNavigationTests {
             }
             return nil
         }
-        func waitFor(_ condition: () -> Bool) async throws {
+        func waitFor(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
             for _ in 0..<80 {
                 window.contentView?.layoutSubtreeIfNeeded()
                 if condition() { return }
                 try await Task.sleep(for: .milliseconds(10))
             }
-            Issue.record("Settings scroll position did not settle")
+            let origin = window.contentView.flatMap(scrollView)?.contentView.bounds.origin
+            Issue.record("Settings scroll position did not settle at \(String(describing: origin))", sourceLocation: sourceLocation)
         }
         let host = mount()
         let first = try #require(scrollView(in: host))
         try await waitFor { (first.documentView?.bounds.height ?? 0) >= 1200 }
-        first.contentView.scroll(to: CGPoint(x: 0, y: 780))
+        let targetX: CGFloat = keyTable ? 125 : 0
+        if keyTable { try await waitFor { position.centerID != nil } }
+        let firstCenter = position.centerID
+        first.contentView.scroll(to: CGPoint(x: targetX, y: 780))
         first.reflectScrolledClipView(first.contentView)
         try await waitFor { abs(first.contentView.bounds.minY - 780) < 1 && (keyTable || abs(state.offset - 780) < 1) }
         if keyTable {
+            try await waitFor { position.centerID != nil && position.centerID != firstCenter }
             position.save()
         } else {
             // Monitor controls detach while the page is inactive.
@@ -275,7 +280,9 @@ struct SettingsNavigationTests {
         window.contentView = nil
         let restored = try #require(scrollView(in: mount()))
         #expect(restored !== first)
-        try await waitFor { abs(restored.contentView.bounds.minY - 780) < 1 }
+        try await waitFor {
+            abs(restored.contentView.bounds.minY - 780) < 1 && abs(restored.contentView.bounds.minX - targetX) < 1
+        }
         if !keyTable {
             state.reveal()
             try await waitFor { abs(restored.contentView.bounds.minY) < 1 }
@@ -284,20 +291,20 @@ struct SettingsNavigationTests {
 }
 
 private struct ScrollProbe: View {
-    struct Row: Identifiable { let id: Int }
+    struct Row: Identifiable { let id: String }
     let state: SettingsPageState
     let table: KeyTablePosition?
     var active = true
 
     var body: some View {
         if let table {
-            Table((0..<100).map(Row.init)) {
+            Table((0..<100).map { Row(id: String($0)) }) {
                 TableColumn("Name") { row in
-                    Text(String(row.id)).background {
-                        if row.id == 0 { KeyTableAnchor(position: table) }
-                    }
+                    Text(row.id).keyTableCell(row.id, in: table)
                 }
+                .width(min: 700, ideal: 700)
             }
+            .preservingKeyTablePosition(table)
         } else {
             SettingsPageScroll(state: state) {
                 if active { Color.clear.frame(width: 450, height: 1200) }

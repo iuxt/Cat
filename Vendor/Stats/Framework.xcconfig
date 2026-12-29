@@ -1,6 +1,6 @@
 // Keep the imported Swift 5 modules outside Cat's default MainActor isolation.
 SWIFT_VERSION = 5.0
-MACOSX_DEPLOYMENT_TARGET = 12.0
+MACOSX_DEPLOYMENT_TARGET = 27.0
 PRODUCT_NAME = $(TARGET_NAME)
 PRODUCT_BUNDLE_IDENTIFIER = iuxt.cat.stats.$(TARGET_NAME)
 CURRENT_PROJECT_VERSION = 1

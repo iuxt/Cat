@@ -9,134 +9,15 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
-
-public class StatusBadgeView: NSStackView {
-    private var status: Bool?
-    private let ok: String
-    private let notOk: String
-    private let minimumWidth: CGFloat
-    private let labelField: NSTextField = LabelField("")
-
-    public override var intrinsicContentSize: CGSize {
-        return CGSize(width: max(self.minimumWidth, self.labelField.intrinsicContentSize.width + 8), height: self.bounds.height)
-    }
-
-    private var color: CGColor {
-        if let status {
-            return status ? NSColor.systemGreen.cgColor : NSColor.systemRed.cgColor
-        }
-        return NSColor.secondaryLabelColor.cgColor
-    }
-    private var label: String {
-        if let status {
-            return status ? localizedString(self.ok) : localizedString(self.notOk)
-        }
-        return ""
-    }
-
-    public init(frame: NSRect = NSRect(origin: .zero, size: NSSize(width: 50, height: 14)), _ status: Bool? = nil, ok: String = "Up", notOk: String = "Down") {
-        self.status = status
-        self.ok = ok
-        self.notOk = notOk
-        self.minimumWidth = frame.width
-
-        super.init(frame: frame)
-
-        self.orientation = .horizontal
-        self.distribution = .fill
-        self.spacing = 0
-        self.wantsLayer = true
-        self.layer?.cornerRadius = 4
-        self.layer?.backgroundColor = self.color
-
-        self.labelField.autoresizingMask = [.width, .height]
-        self.labelField.alignment = .center
-        self.labelField.textColor = .white
-        self.labelField.stringValue = self.label
-        self.labelField.font = NSFont.systemFont(ofSize: 11, weight: .light)
-
-        self.addArrangedSubview(self.labelField)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    public func setStatus(_ value: Bool?) {
-        guard self.status != value else { return }
-        self.status = value
-        self.labelField.stringValue = self.label
-        self.invalidateIntrinsicContentSize()
-        self.layer?.backgroundColor = self.color
-    }
-}
-
-public func previewBadgeRow(_ view: NSStackView?, title: String, status: Bool? = nil, ok: String = "Up", notOk: String = "Down") -> StatusBadgeView {
-    let row: NSStackView = NSStackView(frame: NSRect.zero)
-    row.heightAnchor.constraint(equalToConstant: 22).isActive = true
-    row.orientation = .horizontal
-    row.distribution = .fill
-    row.spacing = 1
-
-    let labelView: LabelField = LabelField(title)
-    labelView.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-
-    let badgeView = StatusBadgeView(status, ok: ok, notOk: notOk)
-
-    row.addArrangedSubview(labelView)
-    row.addArrangedSubview(NSView())
-    row.addArrangedSubview(badgeView)
-
-    if let view {
-        view.addArrangedSubview(row)
-    }
-
-    return badgeView
-}
-
-public func previewRow(_ view: NSStackView?, space: Bool = true, color: NSColor? = nil, title: String = "", value: String = "") -> ValueField {
-    let row: NSStackView = NSStackView(frame: NSRect.zero)
-    row.heightAnchor.constraint(equalToConstant: 22).isActive = true
-    row.orientation = .horizontal
-    row.distribution = .fill
-    row.spacing = 1
-
-    if let color {
-        let colorView: NSView = NSView()
-        colorView.widthAnchor.constraint(equalToConstant: 10).isActive = true
-        colorView.heightAnchor.constraint(equalToConstant: 10).isActive = true
-        colorView.wantsLayer = true
-        colorView.layer?.backgroundColor = color.cgColor
-        colorView.layer?.cornerRadius = 2
-
-        row.addArrangedSubview(colorView)
-    }
-
-    let labelView: LabelField = LabelField(title)
-    labelView.font = NSFont.systemFont(ofSize: 11, weight: .regular)
-    let valueView: ValueField = ValueField(value)
-    valueView.font = NSFont.systemFont(ofSize: 12, weight: .regular)
-
-    row.addArrangedSubview(labelView)
-    if space {
-        row.addArrangedSubview(NSView())
-    }
-    row.addArrangedSubview(valueView)
-
-    if let view {
-        view.addArrangedSubview(row)
-    }
-
-    return valueView
-}
+import SwiftUI
+import Combine
 
 /// The settings page reads the same samples as the full preview without
 /// creating its views or activating readers for processes and sensors.
 public struct PreviewSummary {
-    public typealias Portion = (label: String, fraction: Double, color: NSColor)
+    public typealias Portion = (label: String, fraction: Double, color: Color)
     public typealias Rate = (value: String, unit: String)
-    public typealias Series = (points: [DoubleValue?], color: NSColor)
+    public typealias Series = (points: [DoubleValue?], color: Color)
 
     public enum Reading {
         case usage(Double, [Portion])
@@ -154,48 +35,6 @@ public struct PreviewSummary {
         self.primary = primary
         self.secondary = secondary
         self.reversed = reversed
-    }
-}
-
-open class PreviewWrapper: NSStackView {
-    public let module: ModuleType
-    public private(set) var contentLoaded = false
-    public let minutes = PreviewMinutes()
-
-    public init(type: ModuleType) {
-        self.module = type
-        super.init(frame: .zero)
-        self.orientation = .vertical
-        self.distribution = .gravityAreas
-        self.setHuggingPriority(.required, for: .horizontal)
-        self.translatesAutoresizingMaskIntoConstraints = false
-        self.spacing = Constants.Settings.margin
-    }
-
-    required public init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func setVisible(_ visible: Bool) {
-        guard visible != self.contentLoaded else { return }
-        self.contentLoaded = visible
-        if visible { self.loadContent() } else { self.unloadContent() }
-    }
-
-    open func loadContent() {}
-    open func unloadContent() {}
-
-    public func summary(hours: Int, at date: Date) -> PreviewSummary? {
-        let minute = Int(date.timeIntervalSince1970 / 60)
-        let history = hours > 0 ? self.minutes.snapshot(hours: min(hours, 24), minute: minute) : nil
-        return self.summary(history: history)
-    }
-
-    open func summary(history: PreviewHistory?) -> PreviewSummary? { nil }
-
-    public func summaryColor(_ name: String, _ fallback: SColor) -> NSColor {
-        let key = Store.shared.string(key: "\(self.module.stringValue)_\(name)", defaultValue: fallback.key)
-        return SColor.fromString(key, defaultValue: fallback).additional as? NSColor ?? .controlAccentColor
     }
 }
 
@@ -282,55 +121,207 @@ public struct PreviewHistory {
     }
 }
 
-public final class PreviewHistoryControl: NSSegmentedControl {
-    public static let ranges = [0, 1, 6, 12, 24]
-    private let key: String
-    private let history: PreviewMinutes
-    private let callback: (PreviewHistory?) -> Void
-    private var displayedMinute: Int?
+/// SwiftUI settings previews share the module's readers with the native popup.
+/// Only the visible preview needs to redraw when its readings change.
+open class PreviewWrapper: ObservableObject {
+    public let module: ModuleType
+    public let minutes = PreviewMinutes()
+    public private(set) var contentLoaded = false
+    public private(set) var keyboardShortcut: [UInt16]
+    public let objectWillChange = ObservableObjectPublisher()
+    private var preferences: AnyCancellable?
+    private var previewProcesses: ProcessRows?
+    private var replayProcesses: ((ProcessRows) -> Void)?
 
-    public init(_ module: ModuleType, history: PreviewMinutes, callback: @escaping (PreviewHistory?) -> Void) {
-        self.key = "\(module.stringValue)_previewRange"
-        self.history = history
-        self.callback = callback
-        super.init(frame: .zero)
-        let ranges = Self.ranges
-        self.segmentCount = ranges.count
-        self.trackingMode = .selectOne
-        for (i, hours) in ranges.enumerated() {
-            self.setLabel(localizedString(hours == 0 ? "Live" : "\(hours)h"), forSegment: i)
-            self.setTag(hours, forSegment: i)
+    public init(_ module: ModuleType) {
+        self.module = module
+        keyboardShortcut = Store.shared.array(key: "\(module.stringValue)_popup_keyboardShortcut", defaultValue: []) as? [UInt16] ?? []
+        preferences = NotificationCenter.default.publisher(for: .popupPreferencesChanged)
+            .filter { ($0.object as? String) == module.stringValue }
+            .sink { [weak self] _ in self?.readingsChanged() }
+    }
+
+    public func setKeyboardShortcut(_ binding: [UInt16]) {
+        keyboardShortcut = binding
+        Store.shared.set(key: "\(module.stringValue)_popup_keyboardShortcut", value: binding)
+        PopupHotKeys.shared.refresh()
+    }
+
+    func setVisible(_ visible: Bool) {
+        guard contentLoaded != visible else { return }
+        contentLoaded = visible
+        if visible {
+            objectWillChange.send()
+        } else {
+            previewProcesses?.unlock()
+            previewProcesses = nil
         }
-        let range = Store.shared.int(key: self.key, defaultValue: 0)
-        self.selectedSegment = ranges.firstIndex(of: range) ?? 0
-        self.controlSize = .small
-        self.target = self
-        self.action = #selector(self.changeRange)
-        self.setContentHuggingPriority(.required, for: .horizontal)
-        self.setAccessibilityLabel(localizedString("Chart history"))
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    // The compact settings summary reads cached samples on its own timeline.
+    // Keep collecting data while hidden, but skip SwiftUI invalidations.
+    public func readingsChanged() {
+        if contentLoaded { objectWillChange.send() }
     }
 
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        self.updateHistory(refresh: true)
+    public func summary(hours: Int, at date: Date) -> PreviewSummary? {
+        summary(history: history(hours: hours, at: date))
     }
 
-    @objc private func changeRange() {
-        Store.shared.set(key: self.key, value: self.selectedTag())
-        if self.selectedTag() == 0 { self.callback(nil) }
-        self.updateHistory(refresh: true)
+    fileprivate func history(hours: Int, at date: Date) -> PreviewHistory? {
+        guard hours > 0 else { return nil }
+        return minutes.snapshot(hours: min(hours, 24), minute: Int(date.timeIntervalSince1970 / 60))
     }
 
-    public func updateHistory(refresh: Bool = false) {
-        let hours = self.selectedTag()
-        guard hours > 0, self.window != nil else { return }
-        let minute = Int(Date().timeIntervalSince1970 / 60)
-        guard refresh || self.displayedMinute != minute else { return }
-        self.displayedMinute = minute
-        self.callback(history.snapshot(hours: hours, minute: minute))
+    open func summary(history: PreviewHistory?) -> PreviewSummary? { nil }
+
+    public func summaryColor(_ name: String, _ fallback: SColor) -> Color {
+        let key = Store.shared.string(key: "\(module.stringValue)_\(name)", defaultValue: fallback.key)
+        return SColor.fromString(key, defaultValue: fallback).color
+    }
+
+    public func integer(_ name: String, _ fallback: Int) -> Int {
+        Store.shared.int(key: "\(module.stringValue)_\(name)", defaultValue: fallback)
+    }
+
+    public var numberOfProcesses: Int {
+        min(100, max(0, integer("processes", module == .disk ? 5 : 8)))
+    }
+
+    public func numberOfProcessesUpdated() {
+        replayProcesses = nil
+        previewProcesses?.reset(count: numberOfProcesses)
+        objectWillChange.send()
+    }
+
+    public func updateProcesses<P: Process_p>(_ samples: [P], format: (P) -> ([String], ColorValue?)) {
+        // Retain only the latest bounded sample until the preview is shown.
+        var fields: [Int: ([String], ColorValue?)] = [:]
+        for sample in samples where fields[sample.pid] == nil {
+            fields[sample.pid] = format(sample)
+        }
+        let replay: (ProcessRows) -> Void = { rows in
+            rows.update(samples) { fields[$0.pid] ?? ([], nil) }
+        }
+        replayProcesses = replay
+        if let previewProcesses { replay(previewProcesses) }
+    }
+
+    private func processRows() -> ProcessRows {
+        if let rows = previewProcesses { return rows }
+        let rows = ProcessRows(count: numberOfProcesses)
+        replayProcesses?(rows)
+        previewProcesses = rows
+        return rows
+    }
+
+    @MainActor @ViewBuilder public func processes(columns: [ProcessHeader] = [("Usage", nil)]) -> some View {
+        if numberOfProcesses > 0 {
+            ReadingSection("Top processes") {
+                PreviewProcessesView(rows: processRows(), columns: columns)
+            }
+        }
+    }
+
+    @MainActor public func content() -> AnyView {
+        AnyView(DetailContent(source: self))
+    }
+
+    @MainActor open func detail(history: PreviewHistory?) -> AnyView {
+        AnyView(EmptyView())
+    }
+}
+
+struct DetailContent: View {
+    @ObservedObject var source: PreviewWrapper
+    @State private var hours: Int
+
+    init(source: PreviewWrapper) {
+        self.source = source
+        let range = source.integer("previewRange", 0)
+        _hours = State(initialValue: PreviewHistoryControl.ranges.contains(range) ? range : 0)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            PreviewHistoryControl(hours: $hours)
+                .onChange(of: hours) { _, value in
+                    Store.shared.set(key: "\(source.module.stringValue)_previewRange", value: value)
+                }
+            source.detail(history: source.history(hours: hours, at: Date()))
+        }
+        .font(.callout)
+        .monospacedDigit()
+        .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+public struct PreviewHistoryControl: View {
+    public static let ranges = [0, 1, 6, 12, 24]
+    @Binding var hours: Int
+
+    public var body: some View {
+        Picker(localizedString("Chart history"), selection: $hours) {
+            ForEach(Self.ranges, id: \.self) { hours in
+                Text(localizedString(hours == 0 ? "Live" : "\(hours)h")).tag(hours)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.small)
+        .frame(maxWidth: 320)
+    }
+}
+
+public struct ReadingSection<Content: View>: View {
+    private let title: String
+    private let content: Content
+
+    public init(_ title: String = "", @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if !title.isEmpty {
+                Text(localizedString(title)).font(.callout.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            }
+            content
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.opacity(0.62), in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10).strokeBorder(.secondary.opacity(0.14))
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+public struct MetricRow: View {
+    private let title: String
+    private let value: String
+    private let color: Color?
+
+    public init(_ title: String, _ value: String?, color: Color? = nil) {
+        self.title = title
+        self.value = value ?? "—"
+        self.color = color
+    }
+
+    public var body: some View {
+        HStack(spacing: 5) {
+            if let color {
+                RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 9, height: 9)
+            }
+            Text(localizedString(title)).foregroundStyle(.secondary)
+            Spacer(minLength: 6)
+            Text(verbatim: value)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
+        }
+        .frame(minHeight: 15)
     }
 }

@@ -9,10 +9,10 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
 import Kit
 
-internal class Popup: PopupWrapper {
+internal final class Popup: PopupWrapper {
     private let chartHistory = LineChartData(capacity: 180)
 
     private let chartHeight: CGFloat = 90 + Constants.Popup.separatorHeight
@@ -35,7 +35,6 @@ internal class Popup: PopupWrapper {
     private var wiredColorView: NSView? = nil
     private var compressedColorView: NSView? = nil
     private var freeColorView: NSView? = nil
-    private weak var sliderView: NSView?
 
     private var chart: LineChartView? = nil
     private var bar: BarChartView? = nil
@@ -54,21 +53,14 @@ internal class Popup: PopupWrapper {
         (self.processHeight*CGFloat(self.numberOfProcesses)) + (self.numberOfProcesses == 0 ? 0 : Constants.Popup.separatorHeight + 22)
     }
 
-    private var lineChartHistory: Int = 180
     private var lineChartScale: Scale = .none
     private var lineChartFixedScale: Double = 1
-    private weak var chartPrefSection: PreferencesSection?
 
-    private var appColorState: SColor = .secondBlue
-    private var appColor: NSColor { self.appColorState.additional as? NSColor ?? NSColor.systemRed }
-    private var wiredColorState: SColor = .secondOrange
-    private var wiredColor: NSColor { self.wiredColorState.additional as? NSColor ?? NSColor.systemBlue }
-    private var compressedColorState: SColor = .pink
-    private var compressedColor: NSColor { self.compressedColorState.additional as? NSColor ?? NSColor.lightGray }
-    private var freeColorState: SColor = .lightGray
-    private var freeColor: NSColor { self.freeColorState.additional as? NSColor ?? NSColor.systemBlue }
-    private var chartColorState: SColor = .systemAccent
-    private var chartColor: NSColor { self.chartColorState.additional as? NSColor ?? NSColor.systemBlue }
+    private var appColor: NSColor = .controlAccentColor
+    private var wiredColor: NSColor = .controlAccentColor
+    private var compressedColor: NSColor = .controlAccentColor
+    private var freeColor: NSColor = .controlAccentColor
+    private var chartColor: NSColor = .controlAccentColor
 
     public init(_ module: ModuleType) {
         super.init(module, frame: NSRect(x: 0, y: 0, width: Constants.Popup.width, height: 0))
@@ -77,15 +69,31 @@ internal class Popup: PopupWrapper {
         self.distribution = .fill
         self.spacing = 0
 
-        self.appColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_appColor", defaultValue: self.appColorState.key))
-        self.wiredColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_wiredColor", defaultValue: self.wiredColorState.key))
-        self.compressedColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_compressedColor", defaultValue: self.compressedColorState.key))
-        self.freeColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_freeColor", defaultValue: self.freeColorState.key))
-        self.chartColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_chartColor", defaultValue: self.chartColorState.key))
-        self.lineChartHistory = Store.shared.int(key: "\(self.title)_lineChartHistory", defaultValue: self.lineChartHistory)
-        self.chartHistory.resize(self.lineChartHistory)
-        self.lineChartScale = Scale.fromString(Store.shared.string(key: "\(self.title)_lineChartScale", defaultValue: self.lineChartScale.key))
-        self.lineChartFixedScale = Double(Store.shared.int(key: "\(self.title)_lineChartFixedScale", defaultValue: 100)) / 100
+        self.reloadPreferences()
+    }
+
+    public override func reloadPreferences() {
+        self.appColor = popupColor("appColor", .secondBlue)
+        self.wiredColor = popupColor("wiredColor", .secondOrange)
+        self.compressedColor = popupColor("compressedColor", .pink)
+        self.freeColor = popupColor("freeColor", .lightGray)
+        self.chartColor = popupColor("chartColor", .systemAccent)
+
+        let history = Store.shared.int(key: "\(title)_lineChartHistory", defaultValue: 180)
+        if history != chartHistory.capacity {
+            chartHistory.resize(history)
+            chart?.reinit(history)
+        }
+        lineChartScale = Scale.fromString(Store.shared.string(key: "\(title)_lineChartScale", defaultValue: Scale.none.key))
+        lineChartFixedScale = Double(Store.shared.int(key: "\(title)_lineChartFixedScale", defaultValue: 100)) / 100
+        guard contentLoaded else { return }
+        chart?.setScale(lineChartScale, fixedScale: lineChartFixedScale)
+        chart?.setColor(chartColor)
+        appColorView?.layer?.backgroundColor = appColor.cgColor
+        wiredColorView?.layer?.backgroundColor = wiredColor.cgColor
+        compressedColorView?.layer?.backgroundColor = compressedColor.cgColor
+        freeColorView?.layer?.backgroundColor = freeColor.withAlphaComponent(0.5).cgColor
+        replay(loadCache, render: renderLoad)
     }
 
     required init?(coder: NSCoder) {
@@ -269,9 +277,9 @@ internal class Popup: PopupWrapper {
         self.freeField?.stringValue = Units(bytes: Int64(value.free)).getReadableMemory(style: .memory)
 
         let values = [
-            ColorValue(value.app/value.total, color: self.appColor),
-            ColorValue(value.wired/value.total, color: self.wiredColor),
-            ColorValue(value.compressed/value.total, color: self.compressedColor)
+            PopupColorValue(value.app/value.total, color: self.appColor),
+            PopupColorValue(value.wired/value.total, color: self.wiredColor),
+            PopupColorValue(value.compressed/value.total, color: self.compressedColor)
         ]
 
         self.circle?.toolTip = "\(localizedString("Memory usage")): \(Int((value.usage * 100).rounded()))%"
@@ -291,7 +299,7 @@ internal class Popup: PopupWrapper {
 
     private func renderProcesses(_ list: [TopProcess]) {
         self.processes?.update(list) { process in
-            ([Units(bytes: Int64(process.usage)).getReadableMemory(style: .memory)], nil)
+            [Units(bytes: Int64(process.usage)).getReadableMemory(style: .memory)]
         }
     }
 
@@ -305,133 +313,5 @@ internal class Popup: PopupWrapper {
             self.replay(self.processesCache, render: self.renderProcesses)
             self.resizeToFitContent()
         })
-    }
-
-    // MARK: - Settings
-
-    public override func settings() -> NSView? {
-        let view = SettingsContainerView()
-        view.addArrangedSubview(self.keyboardShortcutSettings())
-
-        let slider = self.sliderView(
-            action: #selector(self.toggleLineChartFixedScale),
-            value: Int((self.lineChartFixedScale * 100).rounded()),
-            initialValue: "\(Int((self.lineChartFixedScale * 100).rounded())) %"
-        )
-        let chartSection = PreferencesSection(group: "Chart history settings", [
-            PreferencesRow(localizedString("Chart history"), component: self.selectView(
-                action: #selector(self.toggleLineChartHistory),
-                items: LineChartHistory,
-                selected: "\(self.lineChartHistory)"
-            )),
-            PreferencesRow(localizedString("Chart color"), component: self.colorSelectView(
-                action: #selector(self.toggleChartColor),
-                items: SColor.allColors,
-                selected: self.chartColorState.key
-            )),
-            PreferencesRow(localizedString("Main chart scaling"), component: self.selectView(
-                action: #selector(self.toggleLineChartScale),
-                items: Scale.allCases,
-                selected: self.lineChartScale.key
-            )),
-            PreferencesRow(localizedString("Scale value"), component: slider)
-        ])
-        chartSection.setRowVisibility(3, newState: self.lineChartScale == .fixed)
-        view.addArrangedSubview(chartSection)
-        self.sliderView = slider
-        self.chartPrefSection = chartSection
-
-        view.addArrangedSubview(PreferencesSection(group: "Colors", [
-            PreferencesRow(localizedString("App color"), component: self.colorSelectView(
-                action: #selector(self.toggleAppColor),
-                items: SColor.allColors,
-                selected: self.appColorState.key
-            )),
-            PreferencesRow(localizedString("Wired color"), component: self.colorSelectView(
-                action: #selector(self.toggleWiredColor),
-                items: SColor.allColors,
-                selected: self.wiredColorState.key
-            )),
-            PreferencesRow(localizedString("Compressed color"), component: self.colorSelectView(
-                action: #selector(self.toggleCompressedColor),
-                items: SColor.allColors,
-                selected: self.compressedColorState.key
-            )),
-            PreferencesRow(localizedString("Free color"), component: self.colorSelectView(
-                action: #selector(self.toggleFreeColor),
-                items: SColor.allColors,
-                selected: self.freeColorState.key
-            ))
-        ]))
-
-        return view
-    }
-
-    @objc private func toggleAppColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.appColorState = SColor.fromString(key, defaultValue: self.appColorState)
-        Store.shared.set(key: "\(self.title)_appColor", value: self.appColorState.key)
-        if let color = self.appColorState.additional as? NSColor {
-            self.appColorView?.layer?.backgroundColor = color.cgColor
-        }
-    }
-    @objc private func toggleWiredColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.wiredColorState = SColor.fromString(key, defaultValue: self.wiredColorState)
-        Store.shared.set(key: "\(self.title)_wiredColor", value: self.wiredColorState.key)
-        if let color = self.wiredColorState.additional as? NSColor {
-            self.wiredColorView?.layer?.backgroundColor = color.cgColor
-        }
-    }
-    @objc private func toggleCompressedColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.compressedColorState = SColor.fromString(key, defaultValue: self.compressedColorState)
-        Store.shared.set(key: "\(self.title)_compressedColor", value: self.compressedColorState.key)
-        if let color = self.compressedColorState.additional as? NSColor {
-            self.compressedColorView?.layer?.backgroundColor = color.cgColor
-        }
-    }
-    @objc private func toggleFreeColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.freeColorState = SColor.fromString(key, defaultValue: self.freeColorState)
-        Store.shared.set(key: "\(self.title)_freeColor", value: self.freeColorState.key)
-        if let color = self.freeColorState.additional as? NSColor {
-            self.freeColorView?.layer?.backgroundColor = color.cgColor
-        }
-    }
-    @objc private func toggleChartColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.chartColorState = SColor.fromString(key, defaultValue: self.chartColorState)
-        Store.shared.set(key: "\(self.title)_chartColor", value: self.chartColorState.key)
-        if let color = self.chartColorState.additional as? NSColor {
-            self.chart?.setColor(color)
-        }
-    }
-    @objc private func toggleLineChartHistory(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
-        self.lineChartHistory = value
-        self.chartHistory.resize(value)
-        Store.shared.set(key: "\(self.title)_lineChartHistory", value: value)
-        self.chart?.reinit(self.lineChartHistory)
-    }
-    @objc private func toggleLineChartScale(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String,
-              let value = Scale.allCases.first(where: { $0.key == key }) else { return }
-        self.chartPrefSection?.setRowVisibility(3, newState: value == .fixed)
-        self.lineChartScale = value
-        self.chart?.setScale(self.lineChartScale, fixedScale: self.lineChartFixedScale)
-        Store.shared.set(key: "\(self.title)_lineChartScale", value: key)
-        self.display()
-    }
-    @objc private func toggleLineChartFixedScale(_ sender: NSSlider) {
-        let value = Int(sender.doubleValue)
-
-        if let field = self.sliderView?.subviews.first(where: { $0 is NSTextField }), let view = field as? NSTextField {
-            view.stringValue = "\(value) %"
-        }
-
-        self.lineChartFixedScale = sender.doubleValue / 100
-        self.chart?.setScale(self.lineChartScale, fixedScale: self.lineChartFixedScale)
-        Store.shared.set(key: "\(self.title)_lineChartFixedScale", value: value)
     }
 }

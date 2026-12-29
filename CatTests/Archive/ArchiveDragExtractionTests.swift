@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import SwiftUI
+import UniformTypeIdentifiers
 import Testing
 @testable import Cat
 
@@ -197,6 +199,37 @@ struct ArchiveDragExtractionTests {
         #expect(try ArchiveDragExtraction.selectedEntries(synthetic, in: [file]).count == 2)
     }
 
+    @Test @MainActor func draggingNestedSelectionPromisesOnlyTheParentFolder() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("folder")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let contents = Data("file in a folder".utf8)
+        try contents.write(to: folder.appendingPathComponent("notes.txt"))
+        let archive = try await ArchiveService.perform(.init(operation: .zip, urls: [folder]))
+        let model = ArchiveBrowserModel(url: archive)
+        defer { model.close() }
+        model.load()
+        try await waitUntil { !model.loading }
+        let parent = try #require(model.entries.first { $0.isDirectory })
+        let child = try #require(model.entries.first { !$0.isDirectory })
+        model.select([parent.id, child.id])
+        #expect(model.dragProvider(for: child) == nil)
+        let provider = try #require(model.dragProvider(for: parent))
+        #expect(provider.suggestedName == "folder")
+        #expect(!model.dragExtracting)
+        let exported: Data = try await withCheckedThrowingContinuation { continuation in
+            provider.loadFileRepresentation(forTypeIdentifier: UTType.folder.identifier) { url, error in
+                do {
+                    guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
+                    continuation.resume(returning: try Data(contentsOf: url.appendingPathComponent("notes.txt")))
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
+        #expect(exported == contents)
+        #expect(!model.dragExtracting)
+    }
+
     @Test @MainActor func nativeOutlinePromisesUseTheDropNameAndPassword() async throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -209,12 +242,20 @@ struct ArchiveDragExtractionTests {
         model.load()
         try await waitUntil { !model.loading }
         let entry = try #require(model.entries.first { !$0.isDirectory })
-        let view = ArchiveOutlineView(model: model, expansionRequest: 0, expandAll: false, showsCreatedDate: false, quickLook: {})
-        let coordinator = view.makeCoordinator()
-        let outline = NSOutlineView()
-        let promise = try #require(coordinator.outlineView(outline, pasteboardWriterForItem: coordinator.node(entry)) as? NSFilePromiseProvider)
+        let view = ArchiveOutlineView(model: model, showsCreatedDate: false, extractAll: {}, chooseDestination: {})
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: -8000, y: -5000, width: 640, height: 400),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        try await waitUntil {
+            host.layoutSubtreeIfNeeded()
+            return ArchiveOutlineInteractionTests.outline(in: host)?.numberOfRows == 1
+        }
+        let outline = try #require(ArchiveOutlineInteractionTests.outline(in: host))
+        let row = try #require(outline.item(atRow: 0))
+        let promise = try #require(outline.dataSource?.outlineView?(outline, pasteboardWriterForItem: row) as? NSFilePromiseProvider)
         let delegate = try #require(promise.delegate)
-        #expect(promise.userInfo is ArchiveDragPromise)
         #expect(delegate.filePromiseProvider(promise, fileNameForType: promise.fileType) == source.lastPathComponent)
         let destination = root.appendingPathComponent("Finder renamed.txt")
         await #expect(throws: ArchiveError.passwordRequired) { try await fulfill(promise, at: destination) }
@@ -235,7 +276,7 @@ struct ArchiveDragExtractionTests {
         let receiver = try #require(receivers.first)
         #expect(receiver.fileTypes == [promise.fileType])
         model.close()
-        #expect(coordinator.outlineView(outline, pasteboardWriterForItem: coordinator.node(entry)) == nil)
+        #expect(model.dragProvider(for: entry) == nil)
         let closedOutput = root.appendingPathComponent("closed.txt")
         await #expect(throws: ArchiveReadError.extractionUnavailable) { try await fulfill(promise, at: closedOutput) }
         #expect(!FileManager.default.fileExists(atPath: closedOutput.path))
@@ -245,8 +286,11 @@ struct ArchiveDragExtractionTests {
         let delegate = try #require(promise.delegate)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             delegate.filePromiseProvider(promise, writePromiseTo: destination) { error in
-                if let error { continuation.resume(throwing: error) }
-                else { continuation.resume() }
+                if let error {
+                    // SwiftUI wraps file representation failures in NSItemProviderError.
+                    let underlying = (error as NSError).userInfo[NSUnderlyingErrorKey] as? Error
+                    continuation.resume(throwing: underlying ?? error)
+                } else { continuation.resume() }
             }
         }
     }

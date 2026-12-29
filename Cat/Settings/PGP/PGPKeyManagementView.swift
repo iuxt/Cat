@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -20,6 +19,7 @@ final class PGPKeyManagementState {
     private(set) var loadError: String?
     var operationError: String?
     var feedback: String?
+    var export: CatFileExport?
 
     var filteredKeys: [PGPKey] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,17 +75,19 @@ final class PGPKeyManagementState {
         }
     }
 
-    func exportKeys(_ selected: [PGPKey], to destination: URL) {
-        guard !busy, !selected.isEmpty else { return }
+    func exportKeys(_ selected: [PGPKey]) {
+        guard !busy, let first = selected.first else { return }
         busy = true
         feedback = nil
         Task {
             defer { busy = false }
             do {
-                try await PGPService.exportPublicKeys(selected.map(\.fingerprint), to: destination)
-                feedback = selected.count == 1
+                let keys = try await PGPService.publicKeyData(selected.map(\.fingerprint))
+                let success = selected.count == 1
                     ? AppLocalization.localized("Public key exported.")
                     : String(format: AppLocalization.localized("Exported %lld public keys."), Int64(selected.count))
+                export = CatFileExport(data: keys, filename: selected.count == 1 ? first.keyID + ".asc" : "public-keys.asc",
+                                       type: CatFileExport.publicKeyType, success: success)
             } catch {
                 operationError = error.localizedDescription
             }
@@ -112,47 +114,76 @@ final class PGPKeyManagementState {
     }
 }
 
-/// SwiftUI Table uses an AppKit clip view and ignores ScrollPosition.
-/// Resolve it from a cell once, without walking private view hierarchies.
+/// Table supports scrolling to IDs but doesn't report its ScrollPosition.
+/// Track the visible name cells without invalidating the settings window.
 @MainActor
 final class KeyTablePosition {
-    private weak var scroll: NSScrollView?
-    private var origin: NSPoint?
+    fileprivate var frame = CGRect.zero
+    fileprivate var cells: [String: CGPoint] = [:]
+    private var saved: (id: String, offset: CGPoint)?
 
-    func save() {
-        if let scroll { origin = scroll.contentView.bounds.origin }
+    var centerID: String? {
+        cells.min { abs($0.value.y - frame.midY) < abs($1.value.y - frame.midY) }?.key
     }
 
-    func attach(_ view: NSScrollView) {
-        guard scroll !== view else { return }
-        scroll = view
-        guard let origin else { return }
-        Task { @MainActor [weak view] in
-            guard let view, view.window != nil else { return }
-            view.contentView.scroll(to: origin)
-            view.reflectScrolledClipView(view.contentView)
+    func save() {
+        guard let id = centerID, let point = cells[id] else { saved = nil; return }
+        saved = (id, CGPoint(x: point.x - frame.minX, y: point.y - frame.minY))
+    }
+
+    fileprivate func restore(using reader: ScrollViewProxy) async {
+        guard let saved else { return }
+        await Task.yield()
+        guard !frame.isEmpty, let leadingX = cells.values.map(\.x).max() else { return }
+        let target = CGPoint(x: frame.minX + saved.offset.x, y: frame.minY + saved.offset.y)
+        var anchor = UnitPoint(x: abs(leadingX - target.x) < 0.25 ? 0 : 0.5, y: 0.5)
+        var previous: (anchor: CGFloat, y: CGFloat)?
+        // A fractional anchor also restores partially visible rows. Measure
+        // how far a unit anchor moves the row instead of assuming a fixed
+        // header or row height. Bound corrections when the table clamps.
+        for _ in 0..<4 {
+            guard !Task.isCancelled else { return }
+            let last = cells[saved.id]
+            reader.scrollTo(saved.id, anchor: anchor)
+            // Table reports cell geometry on a later layout pass. Never apply
+            // the same correction twice if the layout hasn't caught up yet.
+            let deadline = ContinuousClock.now + .milliseconds(100)
+            while cells[saved.id] == nil || cells[saved.id] == last {
+                guard ContinuousClock.now < deadline else { return }
+                do { try await Task.sleep(for: .milliseconds(5)) } catch { return }
+            }
+            guard let point = cells[saved.id] else { return }
+            let dy = target.y - point.y
+            if abs(dy) < 0.25, abs(target.x - point.x) < 0.25 { return }
+            if leadingX != point.x {
+                anchor.x = min(1, max(0, anchor.x * (leadingX - target.x) / (leadingX - point.x)))
+            }
+            var range = frame.height
+            if let previous, previous.anchor != anchor.y {
+                let measured = (point.y - previous.y) / (anchor.y - previous.anchor)
+                if measured > 0 { range = measured }
+            }
+            previous = (anchor.y, point.y)
+            anchor.y = min(1, max(0, anchor.y + dy / range))
         }
     }
 }
 
-struct KeyTableAnchor: NSViewRepresentable {
-    let position: KeyTablePosition
+extension View {
+    func keyTableCell(_ id: String, in position: KeyTablePosition) -> some View {
+        onGeometryChange(for: CGPoint.self) { geometry in
+            let cell = geometry.frame(in: .global)
+            return CGPoint(x: cell.minX, y: cell.midY)
+        } action: { position.cells[id] = $0 }
+        .onDisappear { position.cells[id] = nil }
+    }
 
-    final class Anchor: NSView {
-        var position: KeyTablePosition?
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if window != nil, let scroll = enclosingScrollView { position?.attach(scroll) }
+    func preservingKeyTablePosition(_ position: KeyTablePosition) -> some View {
+        ScrollViewReader { reader in
+            self.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { position.frame = $0 }
+                .task { await position.restore(using: reader) }
         }
     }
-
-    func makeNSView(context: Context) -> Anchor {
-        let view = Anchor()
-        view.position = position
-        return view
-    }
-
-    func updateNSView(_ view: Anchor, context: Context) {}
 }
 
 struct PGPKeyManagementView: View {
@@ -189,6 +220,12 @@ struct PGPKeyManagementView: View {
             else { state.tablePosition.save() }
         }
         .onChange(of: rows.map(\.id), initial: true) { _, ids in state.selection.formIntersection(ids) }
+        .catFileExporter($state.export) { result in
+            switch result {
+            case .success(let message): state.feedback = message
+            case .failure(let error): state.operationError = error.localizedDescription
+            }
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             switch result {
             case .success(let files): state.importFiles(files)
@@ -282,9 +319,7 @@ struct PGPKeyManagementView: View {
                 Label(key.name, systemImage: key.hasSecret ? "key.fill" : "key")
                     .lineLimit(1)
                     .help(key.name)
-                    .background {
-                        if key.id == rows.first?.id { KeyTableAnchor(position: state.tablePosition) }
-                    }
+                    .keyTableCell(key.id, in: state.tablePosition)
             }
             .width(min: 80, ideal: 88)
             TableColumn(AppLocalization.localized("Email")) { key in
@@ -309,6 +344,7 @@ struct PGPKeyManagementView: View {
             }
             .width(min: 100, ideal: 104)
         }
+        .preservingKeyTablePosition(state.tablePosition)
         .contextMenu(forSelectionType: PGPKey.ID.self) { selection in
             if !state.busy {
                 keyActions(for: rows.filter { selection.contains($0.id) })
@@ -336,7 +372,7 @@ struct PGPKeyManagementView: View {
     @ViewBuilder private func keyActions(for selected: [PGPKey]) -> some View {
         if selected.count == 1, let key = selected.first {
             Button(AppLocalization.localized("Key Details")) { details = key }
-            Button(AppLocalization.localized("Copy Fingerprint")) { copyPGPFingerprint(key.fingerprint) }
+            Button(AppLocalization.localized("Copy Fingerprint")) { DesktopActions.copyText(key.fingerprint) }
         }
         if !selected.isEmpty {
             exportButton(for: selected)
@@ -349,17 +385,7 @@ struct PGPKeyManagementView: View {
         let title = selected.count == 1
             ? AppLocalization.localized("Export Public Key…")
             : String(format: AppLocalization.localized("Export %lld Public Keys…"), Int64(selected.count))
-        return Button(title) { exportKeys(selected, title: title) }
-    }
-
-    private func exportKeys(_ selected: [PGPKey], title: String) {
-        guard !state.busy, let first = selected.first else { return }
-        let panel = NSSavePanel()
-        panel.title = title
-        panel.allowedContentTypes = [UTType(filenameExtension: "asc") ?? .plainText]
-        panel.nameFieldStringValue = selected.count == 1 ? first.keyID + ".asc" : "public-keys.asc"
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
-        state.exportKeys(selected, to: destination)
+        return Button(title) { state.exportKeys(selected) }
     }
 
     private func deleteButton(for selected: [PGPKey]) -> some View {
@@ -421,16 +447,11 @@ private struct PGPKeyDetailsSheet: View {
                 }
             }
         } footer: {
-            Button(AppLocalization.localized("Copy Fingerprint")) { copyPGPFingerprint(key.fingerprint) }
+            Button(AppLocalization.localized("Copy Fingerprint")) { DesktopActions.copyText(key.fingerprint) }
             Spacer()
             Button(AppLocalization.localized("Done")) { dismiss() }
                 .keyboardShortcut(.defaultAction)
         }
         .frame(width: 620, height: 365)
     }
-}
-
-private func copyPGPFingerprint(_ fingerprint: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(fingerprint, forType: .string)
 }

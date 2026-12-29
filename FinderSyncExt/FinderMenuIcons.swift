@@ -6,21 +6,7 @@ final class FinderMenuIcons: @unchecked Sendable {
     /// 图标内存缓存，避免每次构建菜单都重新创建 NSImage
     private var iconCache: [String: NSImage] = [:]
 
-    /// 文件类型图标提供者
-    let iconProvider = FileTypeIconProvider.shared
-
     /// 无效/旧版图标名 → SF Symbol 映射
-    private let iconFallbackMap: [String: String] = [
-        "icon-file-json": "curlybraces",
-        "icon-file-txt": "doc.text",
-        "icon-file-md": "doc.richtext",
-        "icon-file-docx": "doc.richtext.fill",
-        "icon-file-pptx": "rectangle.on.rectangle.fill",
-        "icon-file-xlsx": "tablecells",
-        "document": "doc",
-        "apps.iphone.badge.checkmark": "square.grid.2x2",
-    ]
-
     /// 处理菜单配置
     ///
     /// 注意：不要在这里清 iconCache。缓存键是图标名 / App 路径 / SF Symbol 名，
@@ -75,6 +61,19 @@ final class FinderMenuIcons: @unchecked Sendable {
 
     // MARK: - Icon Helpers
 
+    /// Menu items require an NSImage with an explicit point size. Copy the
+    /// representation metadata without drawing or mutating a shared icon.
+    func fileIcon(for ext: String, fallback: String) -> NSImage? {
+        switch FileTypeIconProvider.shared.source(for: ext, fallbackSymbol: fallback) {
+        case .symbol(let name):
+            return MenuSymbolIcon.image(named: name) ?? MenuSymbolIcon.image(named: "doc")
+        case .image(let image):
+            let copy = image.copy() as? NSImage
+            copy?.size = NSSize(width: 18, height: 18)
+            return copy
+        }
+    }
+
     /// 获取 App 图标（带缓存）
     func cachedAppIcon(app: AppMenuItem, iconStyle: Int?) -> NSImage? {
         let style = iconStyle.flatMap { RCAppIconStyle(rawValue: $0) } ?? .original
@@ -115,9 +114,7 @@ final class FinderMenuIcons: @unchecked Sendable {
         }
         // SF Symbol 兜底：MenuSymbolIcon 使用外观感知缓存。
         if let icon = MenuSymbolIcon.image(named: iconName) { return icon }
-        if let fallback = iconFallbackMap[iconName] {
-            return MenuSymbolIcon.image(named: fallback)
-        }
-        return nil
+        let fallback = iconName == "apps.iphone.badge.checkmark" ? "square.grid.2x2" : FileTypeIcon.symbolName(for: iconName)
+        return fallback == iconName ? nil : MenuSymbolIcon.image(named: fallback)
     }
 }

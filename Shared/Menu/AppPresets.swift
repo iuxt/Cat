@@ -84,7 +84,7 @@ enum AppPresets {
     private static let symbolNameCache = LockedSymbolNameCache()
 
     /// 查表（带缓存）：bundleID 读取要打开 Info.plist，预热与菜单构建共用同一份缓存
-    private static func symbolName(forAppPath appPath: String) -> String? {
+    static func symbolName(forAppPath appPath: String) -> String? {
         if let cached = symbolNameCache.get(appPath) { return cached }
         let bundleID = Bundle(url: URL(fileURLWithPath: appPath))?.bundleIdentifier
         let name = bundleID.flatMap { symbolByBundleID[$0] }

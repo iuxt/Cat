@@ -5,7 +5,6 @@
 //  Created by luke on 2026/4/6.
 //
 
-import Cocoa
 import FinderSync
 import OSLog
 import AppKit

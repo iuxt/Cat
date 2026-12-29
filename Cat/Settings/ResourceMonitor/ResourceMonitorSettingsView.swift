@@ -1,4 +1,3 @@
-import AppKit
 import Kit
 import SwiftUI
 
@@ -164,8 +163,9 @@ struct ResourceMonitorSettingsView: View {
             if let module {
                 panePicker
                 if let controls = module.settingsView(for: pane.rawValue) {
-                    MonitorNativeControls(controls: controls)
-                        .id(ObjectIdentifier(controls))
+                    controls
+                        .id(ObjectIdentifier(module))
+                        .id(pane)
                         .frame(maxWidth: .infinity)
                 } else {
                     Text(appLocalized: "Unavailable").foregroundStyle(.secondary)
@@ -183,7 +183,7 @@ struct ResourceMonitorSettingsView: View {
     }
 
     private func detailedPreview(_ module: any ResourceMonitorModule) -> some View {
-        MonitorNativeControls(controls: module.previewView)
+        module.previewView
             .id(ObjectIdentifier(module))
             .padding(12)
             .onChange(of: windowVisible, initial: true) { module.setPreviewVisible(windowVisible) }
@@ -196,11 +196,6 @@ struct ResourceMonitorSettingsView: View {
             .onChange(of: revealRequest) { showsDetails = false }
             .onReceive(monitors.$requestedSettings) { destination in
                 if destination == kind { showsDetails = false }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
-                guard event.object as? NSWindow === module.previewView.window else { return }
-                module.setPreviewVisible(false)
-                showsDetails = false
             }
     }
 
@@ -218,38 +213,13 @@ struct ResourceMonitorSettingsView: View {
 
     @ViewBuilder private var menuBarPreview: some View {
         Group {
-            if windowVisible, monitors.module(for: kind) != nil {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    if let image = monitors.chartPreview(for: kind) {
-                        Image(nsImage: image)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFit()
-                            .frame(width: min(160, image.size.width), height: image.size.height)
-                    } else {
-                        Image(systemName: kind.symbol).foregroundStyle(.secondary)
-                    }
-                }
+            if windowVisible, let chart = monitors.chartPreview(for: kind) {
+                chart.frame(maxWidth: 160).clipped()
             } else {
                 Image(systemName: kind.symbol).foregroundStyle(.secondary)
             }
         }
         .frame(minWidth: 40, minHeight: 22)
         .accessibilityHidden(true)
-    }
-}
-
-/// Cat supplies the scroll view. Each Stats pane keeps its controls and targets
-/// across visits, and its intrinsic height changes as dependent rows appear.
-private struct MonitorNativeControls: NSViewRepresentable {
-    let controls: NSView
-
-    func makeNSView(context: Context) -> NSView { controls }
-
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
-        let fitting = nsView.fittingSize
-        return CGSize(width: proposal.width ?? fitting.width, height: fitting.height)
     }
 }

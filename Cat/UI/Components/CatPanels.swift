@@ -18,40 +18,37 @@ struct CatPanel<Content: View>: View {
 }
 
 /// Inline searches have their own scope, separate from the window's sidebar search.
-struct CatSearchField: NSViewRepresentable {
+struct CatSearchField: View {
     let title: String
     @Binding var text: String
-    @Environment(\.isEnabled) private var isEnabled
+    @FocusState private var focused: Bool
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
-
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
-        field.delegate = context.coordinator
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        return field
-    }
-
-    func updateNSView(_ field: NSSearchField, context: Context) {
-        context.coordinator.text = $text
-        field.placeholderString = title
-        field.setAccessibilityLabel(title)
-        field.isEnabled = isEnabled
-        if field.stringValue != text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
-            field.stringValue = text
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(title, text: $text)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onExitCommand {
+                    if text.isEmpty { focused = false } else { text = "" }
+                }
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    focused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(appLocalized: "Clear Search"))
+            }
         }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, NSSearchFieldDelegate {
-        var text: Binding<String>
-
-        init(text: Binding<String>) { self.text = text }
-
-        func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSSearchField else { return }
-            text.wrappedValue = field.stringValue
+        .padding(.horizontal, 8)
+        .frame(minHeight: 24)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+        .overlay {
+            RoundedRectangle(cornerRadius: 7).strokeBorder(.tint.opacity(focused ? 0.8 : 0), lineWidth: 2)
+                .allowsHitTesting(false)
         }
     }
 }

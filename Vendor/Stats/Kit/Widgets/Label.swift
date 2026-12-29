@@ -9,45 +9,26 @@
 //  Copyright © 2021 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import SwiftUI
 
-public class Label: WidgetWrapper {
-    private let label: String
+struct VerticalLabel: View {
+    let title: String
 
-    internal init(title: String, config: NSDictionary) {
-        self.label = config["Title"] as? String ?? title
-
-        super.init(.label, title: title, frame: CGRect(
-            x: 0,
-            y: Constants.Widget.margin.y,
-            width: 6 + (2*Constants.Widget.margin.x),
-            height: Constants.Widget.chartHeight
-        ))
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    public override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-
-        let size: CGSize = CGSize(width: 6, height: self.frame.height / 3)
-        var margin: CGPoint = CGPoint(x: Constants.Widget.margin.x, y: 0)
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-
-        let stringAttributes = [
-            NSAttributedString.Key.font: NSFont.systemFont(ofSize: 7, weight: .regular),
-            NSAttributedString.Key.foregroundColor: NSColor.textColor,
-            NSAttributedString.Key.paragraphStyle: style
-        ]
-
-        for char in String(self.label.prefix(3)).uppercased().reversed() {
-            let rect = CGRect(x: margin.x, y: margin.y, width: size.width, height: size.height)
-            let str = NSAttributedString.init(string: "\(char)", attributes: stringAttributes)
-            str.draw(with: rect)
-            margin.y += size.height
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(title.uppercased().prefix(3).enumerated()), id: \.offset) { _, character in
+                Text(String(character)).font(.system(size: 7)).frame(width: 6, height: 6)
+            }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
     }
+}
+
+public class LabelWidget: WidgetWrapper {
+    init(title: String, config: NSDictionary) {
+        super.init(.label, title: title, config: config)
+    }
+
+    override func display() -> AnyView { AnyView(VerticalLabel(title: title)) }
 }

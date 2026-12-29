@@ -6,12 +6,12 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
 
 
 public struct module_c {
     public let name: String
-    let icon: NSImage?
+    let symbol: String
     let widget: widget_t
     let widgetConfigs: [String: NSDictionary]
 
@@ -24,10 +24,8 @@ public struct module_c {
         case .network: self.widget = .speed
         }
         let config = bundle.url(forResource: "config", withExtension: "plist").flatMap { NSDictionary(contentsOf: $0) }
-        self.icon = ["Symbol", "AlternativeSymbol"].compactMap { key -> NSImage? in
-            guard let symbol = config?[key] as? String else { return nil }
-            return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        }.first
+        self.symbol = ["Symbol", "AlternativeSymbol"].compactMap { config?[$0] as? String }
+            .first(where: { !$0.isEmpty }) ?? "gauge"
         self.widgetConfigs = config?["Widgets"] as? [String: NSDictionary] ?? [:]
     }
 }
@@ -40,21 +38,21 @@ open class Module {
     public private(set) var enabled = false
     public let menuBar: MenuBar
     public private(set) var window: Window?
-    public var popupKeyboardShortcut: [UInt16] { self.popupView.keyboardShortcut }
+    public var popupKeyboardShortcut: [UInt16] { self.preview.keyboardShortcut }
 
     private let settingsView: Settings_v
-    private let popupView: Popup_p
+    private let popupView: PopupWrapper
     public let preview: PreviewWrapper
     private var popupVisible = false
     private var popup: PopupWindow?
     private var readers: [Reader_p] = []
 
-    public init(moduleType: ModuleType, popup: Popup_p, settings: Settings_v, preview: PreviewWrapper) {
+    public init(moduleType: ModuleType, popup: PopupWrapper, settings: Settings_v, preview: PreviewWrapper) {
         self.moduleType = moduleType
+        self.popupView = popup
         self.preview = preview
         self.config = module_c(module: moduleType, bundle: Bundle(for: type(of: self)))
         self.settingsView = settings
-        self.popupView = popup
         self.menuBar = MenuBar(config: self.config)
         self.available = self.isAvailable()
         NotificationCenter.default.addObserver(self, selector: #selector(self.listenForPopupToggle), name: .togglePopup, object: nil)
@@ -68,7 +66,7 @@ open class Module {
     public func ensureSettingsWindow() -> Window? {
         guard self.available else { return nil }
         if let window = self.window { return window }
-        let window = Window(menuBar: self.menuBar, moduleSettings: self.settingsView, popupSettings: self.popupView)
+        let window = Window(menuBar: self.menuBar, moduleSettings: self.settingsView, popupSettings: self.preview)
         self.window = window
         return window
     }
@@ -78,7 +76,6 @@ open class Module {
     public func releaseSettingsWindow() {
         guard window != nil else { return }
         window = nil
-        settingsView.subviews.forEach { $0.removeFromSuperview() }
     }
 
     public func terminate() {
@@ -150,9 +147,7 @@ open class Module {
         guard let buttonOrigin = notification.userInfo?["origin"] as? CGPoint,
               let buttonCenter = notification.userInfo?["center"] as? CGFloat else { return }
 
-        if self.popup?.isVisible != true, let view = self.popupView as? PopupWrapper {
-            view.prepareForDisplay()
-        }
+        if self.popup?.isVisible != true { self.popupView.prepareForDisplay() }
         if self.popup == nil {
             self.popup = PopupWindow(title: self.name, module: self.moduleType, view: self.popupView) { [weak self] visible in
                 self?.popupVisibilityCallback(visible)

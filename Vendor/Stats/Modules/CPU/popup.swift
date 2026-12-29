@@ -9,10 +9,10 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
 import Kit
 
-internal class Popup: PopupWrapper {
+internal final class Popup: PopupWrapper {
     private let chartHistory = LineChartData(capacity: 180)
     private var detailsHeight: CGFloat {
         get {
@@ -62,9 +62,6 @@ internal class Popup: PopupWrapper {
     private var pCoresColorView: NSView? = nil
     private var sCoresColorView: NSView? = nil
 
-    private weak var chartPrefSection: PreferencesSection?
-    private weak var sliderView: NSView?
-
     private var lineChart: LineChartView? = nil
     private var columnChart: ColumnChartView? = nil
     private var circle: PieChartView? = nil
@@ -77,24 +74,16 @@ internal class Popup: PopupWrapper {
     private let averageCache = PopupCache<CPU_AverageLoad>()
 
     private var processes: ProcessesView? = nil
-    private var lineChartHistory: Int = 180
     private var lineChartScale: Scale = .none
     private var lineChartFixedScale: Double = 1
 
-    private var systemColorState: SColor = .secondRed
-    private var systemColor: NSColor { self.systemColorState.additional as? NSColor ?? NSColor.systemRed }
-    private var userColorState: SColor = .secondBlue
-    private var userColor: NSColor { self.userColorState.additional as? NSColor ?? NSColor.systemBlue }
-    private var idleColorState: SColor = .lightGray
-    private var idleColor: NSColor { self.idleColorState.additional as? NSColor ?? NSColor.lightGray }
-    private var chartColorState: SColor = .systemAccent
-    private var chartColor: NSColor { self.chartColorState.additional as? NSColor ?? NSColor.systemBlue }
-    private var eCoresColorState: SColor = .teal
-    private var eCoresColor: NSColor { self.eCoresColorState.additional as? NSColor ?? NSColor.systemTeal }
-    private var pCoresColorState: SColor = .indigo
-    private var pCoresColor: NSColor { self.pCoresColorState.additional as? NSColor ?? NSColor.systemBlue }
-    private var sCoresColorState: SColor = .orange
-    private var sCoresColor: NSColor { self.sCoresColorState.additional as? NSColor ?? NSColor.systemOrange }
+    private var systemColor: NSColor = .controlAccentColor
+    private var userColor: NSColor = .controlAccentColor
+    private var idleColor: NSColor = .controlAccentColor
+    private var chartColor: NSColor = .controlAccentColor
+    private var eCoresColor: NSColor = .controlAccentColor
+    private var pCoresColor: NSColor = .controlAccentColor
+    private var sCoresColor: NSColor = .controlAccentColor
 
     private var processesView: NSView? = nil
 
@@ -124,17 +113,38 @@ internal class Popup: PopupWrapper {
         self.spacing = 0
         self.orientation = .vertical
 
-        self.systemColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_systemColor", defaultValue: self.systemColorState.key))
-        self.userColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_userColor", defaultValue: self.userColorState.key))
-        self.idleColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_idleColor", defaultValue: self.idleColorState.key))
-        self.chartColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_chartColor", defaultValue: self.chartColorState.key))
-        self.eCoresColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_eCoresColor", defaultValue: self.eCoresColorState.key))
-        self.pCoresColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_pCoresColor", defaultValue: self.pCoresColorState.key))
-        self.sCoresColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_sCoresColor", defaultValue: self.sCoresColorState.key))
-        self.lineChartHistory = Store.shared.int(key: "\(self.title)_lineChartHistory", defaultValue: self.lineChartHistory)
-        self.chartHistory.resize(self.lineChartHistory)
-        self.lineChartScale = Scale.fromString(Store.shared.string(key: "\(self.title)_lineChartScale", defaultValue: self.lineChartScale.key))
-        self.lineChartFixedScale = Double(Store.shared.int(key: "\(self.title)_lineChartFixedScale", defaultValue: 100)) / 100
+        self.reloadPreferences()
+    }
+
+    public override func reloadPreferences() {
+        self.systemColor = popupColor("systemColor", .secondRed)
+        self.userColor = popupColor("userColor", .secondBlue)
+        self.idleColor = popupColor("idleColor", .lightGray)
+        self.chartColor = popupColor("chartColor", .systemAccent)
+        self.eCoresColor = popupColor("eCoresColor", .teal)
+        self.pCoresColor = popupColor("pCoresColor", .indigo)
+        self.sCoresColor = popupColor("sCoresColor", .orange)
+
+        let history = Store.shared.int(key: "\(title)_lineChartHistory", defaultValue: 180)
+        if history != chartHistory.capacity {
+            chartHistory.resize(history)
+            lineChart?.reinit(history)
+        }
+        lineChartScale = Scale.fromString(Store.shared.string(key: "\(title)_lineChartScale", defaultValue: Scale.none.key))
+        lineChartFixedScale = Double(Store.shared.int(key: "\(title)_lineChartFixedScale", defaultValue: 100)) / 100
+        guard contentLoaded else { return }
+        lineChart?.setScale(lineChartScale, fixedScale: lineChartFixedScale)
+        lineChart?.setColor(chartColor)
+        systemColorView?.layer?.backgroundColor = systemColor.cgColor
+        userColorView?.layer?.backgroundColor = userColor.cgColor
+        idleColorView?.layer?.backgroundColor = idleColor.withAlphaComponent(0.5).cgColor
+        eCoresColorView?.layer?.backgroundColor = eCoresColor.cgColor
+        pCoresColorView?.layer?.backgroundColor = pCoresColor.cgColor
+        sCoresColorView?.layer?.backgroundColor = sCoresColor.cgColor
+        eCoresFreqColorView?.layer?.backgroundColor = eCoresColor.cgColor
+        pCoresFreqColorView?.layer?.backgroundColor = pCoresColor.cgColor
+        sCoresFreqColorView?.layer?.backgroundColor = sCoresColor.cgColor
+        replay(loadCache, render: renderLoad)
     }
 
     required init?(coder: NSCoder) {
@@ -413,8 +423,8 @@ internal class Popup: PopupWrapper {
 
         self.circle?.toolTip = "\(localizedString("CPU usage")): \(Int((value.totalUsage * 100).rounded()))%"
         self.circle?.setValue(value.totalUsage, segments: [
-            ColorValue(value.systemLoad, color: self.systemColor),
-            ColorValue(value.userLoad, color: self.userColor)
+            PopupColorValue(value.systemLoad, color: self.systemColor),
+            PopupColorValue(value.userLoad, color: self.userColor)
         ], nonActiveSegmentColor: self.idleColor)
 
         if let field = self.eCoresField, let usage = value.usageECores {
@@ -427,16 +437,16 @@ internal class Popup: PopupWrapper {
             field.stringValue = "\(Int((usage * 100).rounded()))%"
         }
 
-        var usagePerCore: [ColorValue] = []
+        var usagePerCore: [PopupColorValue] = []
         if let cores = SystemKit.shared.device.info.cpu?.cores, !cores.isEmpty {
             for i in 0..<value.usagePerCore.count {
                 let core = cores.first(where: { $0.id == i })
                 let color = core?.type == .efficiency ? self.eCoresColor : core?.type == .super ? self.sCoresColor : self.pCoresColor
-                usagePerCore.append(ColorValue(value.usagePerCore[i], color: color))
+                usagePerCore.append(PopupColorValue(value.usagePerCore[i], color: color))
             }
         } else {
             for i in 0..<value.usagePerCore.count {
-                usagePerCore.append(ColorValue(value.usagePerCore[i], color: NSColor.systemBlue))
+                usagePerCore.append(PopupColorValue(value.usagePerCore[i], color: NSColor.systemBlue))
             }
         }
         // Both charts invalidate their layers in their setters. The history
@@ -509,7 +519,7 @@ internal class Popup: PopupWrapper {
 
     private func renderProcesses(_ list: [TopProcess]) {
         self.processes?.update(list) { process in
-            (["\(process.usage)%"], nil)
+            ["\(process.usage)%"]
         }
     }
 
@@ -546,159 +556,5 @@ internal class Popup: PopupWrapper {
         self.average1Field?.stringValue = "\(value.load1)"
         self.average5Field?.stringValue = "\(value.load5)"
         self.average15Field?.stringValue = "\(value.load15)"
-    }
-
-    // MARK: - Settings
-
-    public override func settings() -> NSView? {
-        let view = SettingsContainerView()
-        view.addArrangedSubview(self.keyboardShortcutSettings())
-
-        let slider = self.sliderView(
-            action: #selector(self.toggleLineChartFixedScale),
-            value: Int((self.lineChartFixedScale * 100).rounded()),
-            initialValue: "\(Int((self.lineChartFixedScale * 100).rounded())) %"
-        )
-        let chartSection = PreferencesSection(group: "Chart history settings", [
-            PreferencesRow(localizedString("Chart history"), component: self.selectView(
-                action: #selector(self.toggleLineChartHistory),
-                items: LineChartHistory,
-                selected: "\(self.lineChartHistory)"
-            )),
-            PreferencesRow(localizedString("Chart color"), component: self.colorSelectView(
-                action: #selector(self.toggleChartColor),
-                items: SColor.allColors,
-                selected: self.chartColorState.key
-            )),
-            PreferencesRow(localizedString("Main chart scaling"), component: self.selectView(
-                action: #selector(self.toggleLineChartScale),
-                items: Scale.allCases,
-                selected: self.lineChartScale.key
-            )),
-            PreferencesRow(localizedString("Scale value"), component: slider)
-        ])
-        view.addArrangedSubview(chartSection)
-        self.sliderView = slider
-        self.chartPrefSection = chartSection
-        self.chartPrefSection?.setRowVisibility(3, newState: self.lineChartScale == .fixed)
-
-        view.addArrangedSubview(PreferencesSection(group: "Colors", [
-            PreferencesRow(localizedString("System color"), component: self.colorSelectView(
-                action: #selector(self.toggleSystemColor),
-                items: SColor.allColors,
-                selected: self.systemColorState.key
-            )),
-            PreferencesRow(localizedString("User color"), component: self.colorSelectView(
-                action: #selector(self.toggleUserColor),
-                items: SColor.allColors,
-                selected: self.userColorState.key
-            )),
-            PreferencesRow(localizedString("Idle color"), component: self.colorSelectView(
-                action: #selector(self.toggleIdleColor),
-                items: SColor.allColors,
-                selected: self.idleColorState.key
-            ))
-        ]))
-
-        view.addArrangedSubview(PreferencesSection(group: "Core colors", [
-            PreferencesRow(localizedString("Efficiency cores color"), component: self.colorSelectView(
-                action: #selector(self.toggleECoresColor),
-                items: SColor.allColors,
-                selected: self.eCoresColorState.key
-            )),
-            PreferencesRow(localizedString("Performance cores color"), component: self.colorSelectView(
-                action: #selector(self.togglePCoresColor),
-                items: SColor.allColors,
-                selected: self.pCoresColorState.key
-            )),
-            PreferencesRow(localizedString("Super cores color"), component: self.colorSelectView(
-                action: #selector(self.toggleSCoresColor),
-                items: SColor.allColors,
-                selected: self.sCoresColorState.key
-            ))
-        ]))
-
-        return view
-    }
-
-    @objc private func toggleSystemColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.systemColorState = SColor.fromString(key, defaultValue: self.systemColorState)
-        Store.shared.set(key: "\(self.title)_systemColor", value: self.systemColorState.key)
-        self.systemColorView?.layer?.backgroundColor = (self.systemColorState.additional as? NSColor)?.cgColor
-    }
-    @objc private func toggleUserColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.userColorState = SColor.fromString(key, defaultValue: self.userColorState)
-        Store.shared.set(key: "\(self.title)_userColor", value: self.userColorState.key)
-        self.userColorView?.layer?.backgroundColor = (self.userColorState.additional as? NSColor)?.cgColor
-    }
-    @objc private func toggleIdleColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.idleColorState = SColor.fromString(key, defaultValue: self.idleColorState)
-        Store.shared.set(key: "\(self.title)_idleColor", value: self.idleColorState.key)
-        self.idleColorView?.layer?.backgroundColor = (self.idleColorState.additional as? NSColor)?.cgColor
-    }
-    @objc private func toggleChartColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.chartColorState = SColor.fromString(key, defaultValue: self.chartColorState)
-        Store.shared.set(key: "\(self.title)_chartColor", value: self.chartColorState.key)
-        if let color = self.chartColorState.additional as? NSColor {
-            self.lineChart?.setColor(color)
-        }
-    }
-    @objc private func toggleECoresColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.eCoresColorState = SColor.fromString(key, defaultValue: self.eCoresColorState)
-        Store.shared.set(key: "\(self.title)_eCoresColor", value: self.eCoresColorState.key)
-        if let color = (self.eCoresColorState.additional as? NSColor) {
-            self.eCoresColorView?.layer?.backgroundColor = color.cgColor
-            self.eCoresFreqColorView?.layer?.backgroundColor = color.cgColor
-        }
-    }
-    @objc private func togglePCoresColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.pCoresColorState = SColor.fromString(key, defaultValue: self.pCoresColorState)
-        Store.shared.set(key: "\(self.title)_pCoresColor", value: self.pCoresColorState.key)
-        if let color = (self.pCoresColorState.additional as? NSColor) {
-            self.pCoresColorView?.layer?.backgroundColor = color.cgColor
-            self.pCoresFreqColorView?.layer?.backgroundColor = color.cgColor
-        }
-    }
-    @objc private func toggleSCoresColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.sCoresColorState = SColor.fromString(key, defaultValue: self.sCoresColorState)
-        Store.shared.set(key: "\(self.title)_sCoresColor", value: self.sCoresColorState.key)
-        if let color = (self.sCoresColorState.additional as? NSColor) {
-            self.sCoresColorView?.layer?.backgroundColor = color.cgColor
-            self.sCoresFreqColorView?.layer?.backgroundColor = color.cgColor
-        }
-    }
-    @objc private func toggleLineChartHistory(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
-        self.lineChartHistory = value
-        self.chartHistory.resize(value)
-        Store.shared.set(key: "\(self.title)_lineChartHistory", value: value)
-        self.lineChart?.reinit(self.lineChartHistory)
-    }
-    @objc private func toggleLineChartScale(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String,
-              let value = Scale.allCases.first(where: { $0.key == key }) else { return }
-        self.chartPrefSection?.setRowVisibility(3, newState: value == .fixed)
-        self.lineChartScale = value
-        self.lineChart?.setScale(self.lineChartScale, fixedScale: self.lineChartFixedScale)
-        Store.shared.set(key: "\(self.title)_lineChartScale", value: key)
-        self.display()
-    }
-    @objc private func toggleLineChartFixedScale(_ sender: NSSlider) {
-        let value = Int(sender.doubleValue)
-
-        if let field = self.sliderView?.subviews.first(where: { $0 is NSTextField }), let view = field as? NSTextField {
-            view.stringValue = "\(value) %"
-        }
-
-        self.lineChartFixedScale = sender.doubleValue / 100
-        self.lineChart?.setScale(self.lineChartScale, fixedScale: self.lineChartFixedScale)
-        Store.shared.set(key: "\(self.title)_lineChartFixedScale", value: value)
     }
 }

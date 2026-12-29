@@ -9,7 +9,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import Foundation
 
 public protocol Reader_p {
     var popup: Bool { get }

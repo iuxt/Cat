@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PGPSettingsView: View {
     let decryption: PGPDecryptionWindowPresenter
+    @State private var notice: CatDialog?
     @EnvironmentObject private var appState: AppState
     @AppStorage(PGPOutputFormat.preferenceKey, store: .group) private var format: PGPOutputFormat = .defaultFormat
     @AppStorage(PGPOutputFormat.separateFilesKey, store: .group) private var separately = PGPOutputFormat.defaultSeparately
@@ -31,26 +32,20 @@ struct PGPSettingsView: View {
 
         SettingsSection("Signature Verification") {
             SettingsRow {
-                Button(FileTool.verify.title) {
-                    Task {
-                        if let signature = await FileTool.verify.chooseFiles().first {
-                            decryption.openVerification(signature)
-                        }
-                    }
+                FileToolButton(tool: .verify) { urls in
+                    if let signature = urls.first { decryption.openVerification(signature) }
                 }
             }
         }
 
         SettingsSection("PGP Decryption") {
             SettingsRow {
-                Button(FileTool.decrypt.title) {
-                    Task {
-                        let urls = await FileTool.decrypt.chooseFiles()
-                        if !urls.isEmpty { await decryption.openMessages(urls) }
-                    }
+                FileToolButton(tool: .decrypt) { urls in
+                    Task { await decryption.openMessages(urls) { notice = $0 } }
                 }
             }
         }
+        .catDialog($notice)
 
         SettingsSection("OpenPGP") {
             SettingsRow {

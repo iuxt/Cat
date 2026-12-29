@@ -9,7 +9,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import Foundation
 import Kit
 import SystemConfiguration
 
@@ -134,13 +134,10 @@ public struct Network_Process: Codable, Process_p {
 }
 
 public class Network: Module {
-    /// The host owns both opt-ins, including changes made from the popup.
+    /// Both SwiftUI settings pages use the same host-owned opt-ins.
     public var publicIPChanged: ((Bool) -> Void)? {
         get { self.settingsView.publicIPChanged }
-        set {
-            self.settingsView.publicIPChanged = newValue
-            self.popupView.publicIPChanged = newValue
-        }
+        set { self.settingsView.publicIPChanged = newValue }
     }
     public var connectivityChanged: ((Bool) -> Void)? {
         get { self.settingsView.connectivityChanged }
@@ -174,9 +171,10 @@ public class Network: Module {
         self.usageReader = UsageReader(.network) { [weak self] value in
             self?.usageCallback(value)
         }
-        self.popupView.locationPermissionAction = { [weak self] in
-            self?.usageReader?.requestWiFiLocationAuthorization()
+        self.previewView.locationPermissionAction = { [weak self] onDenied in
+            self?.usageReader?.requestWiFiLocationAuthorization(onDenied: onDenied)
         }
+        self.popupView.locationPermissionAction = self.previewView.locationPermissionAction
         self.processReader = ProcessReader(.network, popup: true) { [weak self] value in
             guard let self, self.processReader != nil, let list = value else { return }
             self.popupView.processCallback(list)

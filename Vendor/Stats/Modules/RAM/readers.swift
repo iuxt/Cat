@@ -9,7 +9,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import Foundation
 import Kit
 
 internal class UsageReader: Reader<RAM_Usage> {

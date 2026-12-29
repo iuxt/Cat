@@ -1,13 +1,12 @@
-import AppKit
 import SwiftUI
 
 struct ArchiveView: View {
     @ObservedObject var model: ArchiveViewModel
     let maximumContentHeight: CGFloat
-    let contentHeightChanged: (CGFloat) -> Void
     let close: () -> Void
     var minimumContentWidth: CGFloat = 500
     @State var form = ArchiveFormState()
+    @State private var deletionConfirmation: CatDialog?
     @State private var rowsHeight: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
 
@@ -89,13 +88,23 @@ struct ArchiveView: View {
         }
         .frame(minWidth: minimumContentWidth, minHeight: model.isRunning || model.shouldCloseAutomatically ? 80 : 280)
         .fixedSize(horizontal: false, vertical: pendingRow?.needsConfiguration == true && !model.isRunning)
-        .background(ArchiveFormatTitlebarAccessory(
-            format: $form.format,
-            isVisible: pendingRow?.needsConfiguration == true && !model.isRunning
-        ).frame(width: 0, height: 0))
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeightChanged($0) }
+        .toolbar {
+            if pendingRow?.needsConfiguration == true && !model.isRunning {
+                ToolbarItem(placement: .primaryAction) {
+                    ArchiveFormatPicker(format: $form.format)
+                        .accessibilityIdentifier("archive-format")
+                }
+            }
+        }
         .onAppear { model.start() }
-        .onChange(of: pendingRow?.id) { form.clearPassword() }
+        .onChange(of: pendingRow?.id) {
+            deletionConfirmation = nil
+            form.clearPassword()
+        }
+        .catDialog($deletionConfirmation) {
+            guard canSubmit, let row = pendingRow, row.needsConfiguration, form.deletesSourcesAfterSuccess else { return }
+            commit(row)
+        }
         .onChange(of: form.format) {
             if !form.format.supportsPassword {
                 form.clearPassword()
@@ -129,9 +138,7 @@ struct ArchiveView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Text(output.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                Button(AppLocalization.localized("Show in Finder")) {
-                    NSWorkspace.shared.activateFileViewerSelecting([output])
-                }
+                ShowInFinderButton(urls: [output])
             } else {
                 if row.id == pendingRow?.id {
                     Group {
@@ -154,8 +161,14 @@ struct ArchiveView: View {
     private func submit() {
         guard canSubmit, let row = pendingRow else { return }
         if row.needsConfiguration && form.deletesSourcesAfterSuccess {
-            guard AlertDeleteConfirmation().confirmArchiveDeletion(urls: row.request.urls, extracting: false) else { return }
+            guard !row.request.urls.isEmpty else { return }
+            deletionConfirmation = AlertDeleteConfirmation.archiveDialog(urls: row.request.urls, extracting: false)
+            return
         }
+        commit(row)
+    }
+
+    private func commit(_ row: ArchiveViewModel.Row) {
         let options = form
         let password = options.encrypted ? options.password : nil
         form.clearPassword()
@@ -173,73 +186,6 @@ struct ArchiveView: View {
         } else {
             model.submitPassword(for: row.id, password: options.password)
         }
-    }
-}
-
-private struct ArchiveFormatTitlebarAccessory: NSViewRepresentable {
-    @Binding var format: ArchiveCompressionFormat
-    let isVisible: Bool
-
-    func makeNSView(context: Context) -> ArchiveFormatTitlebarHostView {
-        ArchiveFormatTitlebarHostView()
-    }
-
-    func updateNSView(_ view: ArchiveFormatTitlebarHostView, context: Context) {
-        view.update(format: $format, isVisible: isVisible)
-    }
-
-    static func dismantleNSView(_ view: ArchiveFormatTitlebarHostView, coordinator: ()) {
-        view.removeAccessory()
-    }
-}
-
-private final class ArchiveFormatTitlebarHostView: NSView {
-    private var format: Binding<ArchiveCompressionFormat> = .constant(.zip)
-    private var isPickerVisible = false
-    private weak var installedWindow: NSWindow?
-    private var accessory: NSTitlebarAccessoryViewController?
-    private var previousTitleVisibility: NSWindow.TitleVisibility = .visible
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        updateAccessory()
-    }
-
-    func update(format: Binding<ArchiveCompressionFormat>, isVisible: Bool) {
-        self.format = format
-        isPickerVisible = isVisible
-        updateAccessory()
-    }
-
-    func removeAccessory() {
-        if let installedWindow, let accessory,
-           let index = installedWindow.titlebarAccessoryViewControllers.firstIndex(of: accessory) {
-            installedWindow.removeTitlebarAccessoryViewController(at: index)
-            installedWindow.titleVisibility = previousTitleVisibility
-        }
-        accessory = nil
-        installedWindow = nil
-    }
-
-    private func updateAccessory() {
-        if installedWindow !== window || !isPickerVisible { removeAccessory() }
-        guard let window, isPickerVisible else { return }
-        let picker = ArchiveFormatPicker(format: format)
-        if let host = accessory?.view as? NSHostingView<ArchiveFormatPicker> {
-            host.rootView = picker
-            return
-        }
-        let host = NSHostingView(rootView: picker)
-        host.frame = NSRect(x: 0, y: 0, width: 156, height: 28)
-        let accessory = NSTitlebarAccessoryViewController()
-        // A trailing accessory shares the native titlebar with the traffic lights.
-        accessory.layoutAttribute = .trailing
-        accessory.view = host
-        previousTitleVisibility = window.titleVisibility
-        window.titleVisibility = .hidden
-        installedWindow = window
-        self.accessory = accessory
-        window.addTitlebarAccessoryViewController(accessory)
     }
 }
 

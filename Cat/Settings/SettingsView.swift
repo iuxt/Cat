@@ -5,7 +5,6 @@
 //  Created by 李旭 on 2024/4/4.
 //
 
-import AppKit
 import SwiftUI
 
 struct SettingsRemoval: Identifiable {
@@ -231,7 +230,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Button(AppLocalization.localized("Open System Settings"), action: FinderExtensionStatus.openSystemSettings)
+            FinderSettingsButton()
         }
         .padding(12)
         .background(.orange.opacity(0.09), in: .rect(cornerRadius: 8))

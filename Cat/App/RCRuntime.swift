@@ -29,8 +29,7 @@ final class RCRuntime {
         connection = HostConnection(state: state, messaging: messaging, handleClick: actions.handleClickEvent)
     }
 
-    func run(_ tool: FileTool) async {
-        let urls = await tool.chooseFiles()
+    func run(_ tool: FileTool, urls: [URL]) async {
         guard !urls.isEmpty else { return }
         switch tool {
         case .openArchive:

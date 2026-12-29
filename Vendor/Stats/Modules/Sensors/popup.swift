@@ -9,14 +9,13 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
 import Kit
 
 final class Popup: PopupWrapper {
     private var list: [String: NSView] = [:]
     private var history: [String: LineChartData] = [:]
     private var sensors: [Sensor] = []
-    private weak var settingsView: NSStackView?
     private var fanValue = FanValue(rawValue: Store.shared.string(key: "Sensors_popup_fanValue", defaultValue: "percentage")) ?? .percentage
 
     init() {
@@ -74,7 +73,6 @@ final class Popup: PopupWrapper {
         if changed {
             let keys = Set(values.map(\.key))
             history = history.filter { keys.contains($0.key) }
-            if let settingsView { loadSettings(settingsView) }
             if contentLoaded { loadContent() }
         }
         let date = Date()
@@ -90,46 +88,13 @@ final class Popup: PopupWrapper {
         }
     }
 
-    override func settings() -> NSView? {
-        if let settingsView { return settingsView }
-        let view = NSStackView()
-        view.orientation = .vertical
-        view.addArrangedSubview(keyboardShortcutSettings())
-        settingsView = view
-        loadSettings(view)
-        return view
-    }
-
-    private func loadSettings(_ view: NSStackView) {
-        view.arrangedSubviews.dropFirst().forEach { $0.removeFromSuperview() }
-        for (type, group) in sensors.byType {
-            if type == .fan {
-                let picker = selectView(action: #selector(toggleFanValue), items: FanValues, selected: fanValue.rawValue)
-                view.addArrangedSubview(PreferencesSection(group: "Popup", [
-                    PreferencesRow(localizedString("Fan value"), component: picker)
-                ]))
-            }
-            view.addArrangedSubview(sensorSection(type, sensors: group, state: \.popupState, action: #selector(toggleSensor)))
-        }
-        for section in view.arrangedSubviews.dropFirst() {
-            section.widthAnchor.constraint(equalTo: view.widthAnchor).isActive = true
-        }
-        view.invalidateIntrinsicContentSize()
-    }
-
-    @objc private func toggleFanValue(_ sender: NSPopUpButton) {
-        guard let key = sender.selectedItem?.representedObject as? String, let value = FanValue(rawValue: key) else { return }
-        fanValue = value
-        Store.shared.set(key: "Sensors_popup_fanValue", value: key)
+    override func reloadPreferences() {
+        fanValue = FanValue(rawValue: Store.shared.string(key: "Sensors_popup_fanValue", defaultValue: "percentage")) ?? .percentage
+        guard contentLoaded else { return }
+        loadContent()
         for sensor in sensors where sensor.type == .fan {
-            (list[sensor.key] as? FanSpeedView)?.update(sensor, format: value)
+            (list[sensor.key] as? FanSpeedView)?.update(sensor, format: fanValue)
         }
-    }
-
-    @objc private func toggleSensor(_ sender: NSControl) {
-        guard let id = sender.identifier else { return }
-        Store.shared.set(key: "sensor_\(id.rawValue)_popup", value: controlState(sender))
-        if contentLoaded { loadContent() }
     }
 }
 
@@ -367,7 +332,7 @@ private class FanSpeedView: NSStackView {
         self.valueField.toolTip = fan.formattedPopupValue
         self.barView.isHidden = !fan.isAvailable || fan.speedPercentage == nil
         if let speed = fan.speedPercentage {
-            self.barView.setValue(ColorValue(Double(speed) / 100))
+            self.barView.setValue(PopupColorValue(Double(speed) / 100))
         }
     }
 }

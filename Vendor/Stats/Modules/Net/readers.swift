@@ -9,7 +9,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import Foundation
 import Kit
 import SystemConfiguration
 import CoreWLAN
@@ -661,7 +661,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         }
     }
 
-    public func requestWiFiLocationAuthorization() {
+    func requestWiFiLocationAuthorization(onDenied: @escaping () -> Void) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.active,
                   self.wifiClient.interfaces()?.contains(where: { $0.interfaceName == self.interfaceID }) == true else { return }
@@ -671,16 +671,10 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
             case .notDetermined:
                 manager.requestWhenInUseAuthorization()
             case .denied, .restricted:
-                self.openWiFiLocationSettings()
+                onDenied()
             default:
                 break
             }
-        }
-    }
-
-    private func openWiFiLocationSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
-            NSWorkspace.shared.open(url)
         }
     }
 

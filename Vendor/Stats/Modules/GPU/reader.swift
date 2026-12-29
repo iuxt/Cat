@@ -9,7 +9,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
 import Kit
 
 private func maxANEPower(for platform: Platform?) -> Double {

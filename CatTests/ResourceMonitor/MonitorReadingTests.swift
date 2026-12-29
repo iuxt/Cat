@@ -1,46 +1,64 @@
-import AppKit
+import SwiftUI
+import Combine
 import Testing
 @testable import GPU
 @testable import Kit
 @testable import Sensors
 
 struct MonitorReadingTests {
-    @MainActor
-    @Test func menuBarSnapshotsReuseOnlyTheCurrentReadingAndAppearance() {
-        final class Probe: Kit.Mini {
-            var renders = 0
-            override func drawWidget() {
-                renders += 1
-                super.drawWidget()
-            }
+    @Test func paletteKeepsFixedAndSystemColorsDistinctAcrossAppearances() {
+        var environment = EnvironmentValues()
+        for scheme in [ColorScheme.light, .dark] {
+            environment.colorScheme = scheme
+            let fixed = SColor.fromString("red").color.resolve(in: environment)
+            let adaptive = SColor.fromString("secondRed").color.resolve(in: environment)
+            #expect(fixed == Color(red: 1, green: 0, blue: 0).resolve(in: environment))
+            #expect(adaptive == Color.red.resolve(in: environment))
+            #expect(fixed != adaptive)
+            #expect(SColor.fromString("systemAccent") == .systemAccent)
+            #expect(SColor.custom(.red, in: environment).key != SColor.custom(SColor.red.color, in: environment).key)
         }
-        let mini = Probe(title: "RAM-\(UUID())", config: [:])
-        let window = NSWindow(contentRect: mini.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView?.addSubview(mini)
-        defer { mini.removeFromSuperview() }
-        mini.appearance = NSAppearance(named: .aqua)
+    }
+
+    @Test func customColorsRoundTripLegacyDeviceRGBKeysAndAlpha() {
+        let environment = EnvironmentValues()
+        for (key, canonical) in [
+            ("custom:#1234ab", "custom:#1234ABFF"),
+            ("custom:AA11bbCC", "custom:#AA11BBCC"),
+            ("custom:#FF00FF00", "custom:#FF00FF00"),
+            ("custom:#000000FF", "custom:#000000FF")
+        ] {
+            let item = SColor.fromString(key)
+            #expect(item.isCustom)
+            #expect(item.key == canonical)
+            #expect(SColor.custom(item.color, in: environment).key == canonical)
+        }
+        #expect(SColor.fromString("custom:#12345", defaultValue: .secondBlue) == .secondBlue)
+        #expect(SColor.fromString("custom:invalid", defaultValue: .monochrome) == .monochrome)
+    }
+
+    @MainActor
+    @Test func miniPublishesOncePerDisplayedReadingAndAdaptsToAppearance() throws {
+        let mini = Mini(title: "RAM-\(UUID())", config: [:])
+        var changes = 0
+        let subscription = mini.objectWillChange.sink { changes += 1 }
+        defer { subscription.cancel() }
         mini.setValue(0.42)
-        mini.updateLayer()
-        #expect(mini.layer?.contents != nil)
-        let first = mini.renders
         mini.setValue(0.421)
-        mini.updateLayer()
-        #expect(mini.renders == first)
-        mini.appearance = NSAppearance(named: .darkAqua)
-        mini.updateLayer()
-        #expect(mini.renders == first + 1)
-        mini.appearance = NSAppearance(named: .aqua)
-        mini.updateLayer()
-        #expect(mini.renders == first + 1)
+        #expect(changes == 1)
+        let content = WidgetContent(model: mini)
+        let light = try #require(ImageRenderer(content: content.environment(\.colorScheme, .light)).cgImage)
+        let dark = try #require(ImageRenderer(content: content.environment(\.colorScheme, .dark)).cgImage)
+        #expect(light.width > 0 && light.width == dark.width)
+        #expect(light.height > 0 && light.height == dark.height)
+        let pixels = try #require(light.dataProvider?.data)
+        let darkPixels = try #require(dark.dataProvider?.data)
+        #expect(!CFEqual(pixels, darkPixels))
         mini.setValue(0.44)
-        mini.updateLayer()
-        #expect(mini.renders == first + 2)
-        mini.setFrameSize(NSSize(width: mini.frame.width + 10, height: mini.frame.height))
-        mini.updateLayer()
-        #expect(mini.renders == first + 3)
-        mini.invalidateImage()
-        mini.updateLayer()
-        #expect(mini.renders == first + 4)
+        #expect(changes == 2)
+        mini.setValue(0.44, text: "12345 RPM")
+        let wider = try #require(ImageRenderer(content: content).cgImage)
+        #expect(wider.width > light.width)
     }
 
     @MainActor

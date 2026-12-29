@@ -9,7 +9,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
 import Kit
 
 internal final class Popup: PopupWrapper {
@@ -206,7 +206,7 @@ internal final class Popup: PopupWrapper {
 
     private func renderProcesses(_ list: [TopProcess]) {
         self.processes?.update(list) { process in
-            ([String(format: "%.1f%%", process.usage)], nil)
+            [String(format: "%.1f%%", process.usage)]
         }
     }
 
@@ -245,11 +245,5 @@ internal final class Popup: PopupWrapper {
         aneField?.stringValue = value?.aneText ?? "n/a"
         memoryField?.stringValue = value?.memoryText ?? "n/a"
         fpsField?.stringValue = value?.fpsText ?? "n/a"
-    }
-
-    public override func settings() -> NSView? {
-        let view = SettingsContainerView()
-        view.addArrangedSubview(self.keyboardShortcutSettings())
-        return view
     }
 }

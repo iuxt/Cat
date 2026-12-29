@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 import Kit
 import Testing
 @testable import Net
@@ -98,30 +98,42 @@ struct MonitorNetworkRegressionTests {
         #expect(statuses == [true, false])
     }
 
-    @Test func hostFieldCommitsOnlyOnReturnOrEndEditingAndRevertsCancellation() {
-        var committed: [String] = []
-        let field = ConnectivityHostField(value: "old.invalid") { committed.append($0) }
-        func end(_ movement: NSTextMovement) {
-            field.delegate?.controlTextDidEndEditing?(Notification(
-                name: NSControl.textDidEndEditingNotification, object: field,
-                userInfo: [NSText.movementUserInfoKey: movement.rawValue]
-            ))
-        }
-        field.stringValue = "partial.invalid"
-        field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
-        #expect(committed.isEmpty)
-        end(.cancel)
-        #expect(field.stringValue == "old.invalid" && committed.isEmpty)
-        field.stringValue = "new.invalid"
-        end(.return)
-        end(.other)
-        #expect(committed == ["new.invalid"])
-        field.stringValue = "discard.invalid"
-        let handled = field.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:)))
-        #expect(handled && field.stringValue == "new.invalid")
-        field.stringValue = ""
-        end(.tab)
-        #expect(committed == ["new.invalid", ""])
+    @Test func hostDraftRevertsCancellationAndCommitsOnlyOnce() {
+        var draft = ConnectivityHostDraft("old.invalid")
+        draft.value = "partial.invalid"
+        draft.cancel()
+        #expect(draft.value == "old.invalid")
+        #expect(draft.commit() == nil)
+
+        draft.value = "new.invalid"
+        #expect(draft.commit() == "new.invalid")
+        #expect(draft.commit() == nil)
+        draft.value = "discard.invalid"
+        draft.cancel()
+        #expect(draft.value == "new.invalid")
+
+        draft.value = ""
+        #expect(draft.commit() == "")
+    }
+
+    @Test func networkTogglesOnlyReflectConfirmedOptIns() {
+        let settings = Net.Settings(.network)
+        settings.publicIPBinding.wrappedValue = true
+        settings.connectivityBinding.wrappedValue = true
+        #expect(!settings.publicIPBinding.wrappedValue)
+        #expect(!settings.connectivityBinding.wrappedValue)
+
+        var requests: [Bool] = []
+        settings.publicIPChanged = { requests.append($0) }
+        settings.publicIPBinding.wrappedValue = true
+        #expect(requests == [true])
+        #expect(!settings.publicIPBinding.wrappedValue)
+        settings.setNetworkOptions(publicIP: true, connectivity: false)
+        #expect(settings.publicIPBinding.wrappedValue)
+        #expect(!settings.connectivityBinding.wrappedValue)
+        settings.setNetworkOptions(publicIP: false, connectivity: true)
+        #expect(!settings.publicIPBinding.wrappedValue)
+        #expect(settings.connectivityBinding.wrappedValue)
     }
 
     @Test func eachInterfaceScanReplacesBothAddressFamilies() {

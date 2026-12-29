@@ -7,7 +7,7 @@
 //
 
 import Carbon
-import Cocoa
+import SwiftUI
 
 internal struct PopupHotKey: Hashable {
     let keyCode: UInt32
@@ -112,89 +112,91 @@ final class PopupHotKeys {
 
 // As in Stats, starting and then stopping recording with no key clears the
 // shortcut. Losing focus cancels the recording without changing the binding.
-public final class KeyboardShartcutView: NSStackView {
-    private let callback: ([UInt16]) -> Void
-    private let valueField = LabelField("")
-    private lazy var button = self.buttonIconView(#selector(self.startListening), icon: self.startIcon, height: 15)
-    private var startIcon: NSImage { iconFromSymbol(name: "record.circle", scale: .large) }
-    private var stopIcon: NSImage { iconFromSymbol(name: "stop.circle.fill", scale: .large) }
+struct PopupShortcutRecorder: View {
+    @State private var recording: ShortcutRecording
+    let onCommit: ([UInt16]) -> Void
+
+    init(value: [UInt16], onCommit: @escaping ([UInt16]) -> Void) {
+        _recording = State(initialValue: ShortcutRecording(value: value))
+        self.onCommit = onCommit
+    }
+
+    var body: some View {
+        HStack {
+            Text(recording.label)
+            Button {
+                if recording.isListening {
+                    onCommit(recording.finish())
+                } else {
+                    recording.start()
+                }
+            } label: {
+                Image(systemName: recording.isListening ? "stop.circle.fill" : "record.circle")
+                    .imageScale(.large)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(localizedString("Keyboard shortcut"))
+            .accessibilityValue(recording.label)
+        }
+        .onDisappear { recording.cancel() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
+            if let window = event.object as? NSWindow, recording.window === window {
+                recording.cancel()
+            }
+        }
+    }
+}
+
+// RegisterEventHotKey requires physical key codes. SwiftUI's logical KeyPress
+// cannot distinguish every layout or intercept a menu key equivalent.
+@Observable private final class ShortcutRecording {
     private var value: [UInt16]
     private var pendingValue: [UInt16] = []
     private var monitor: Any?
+    private var display: String?
+    weak var window: NSWindow?
 
-    init(callback: @escaping ([UInt16]) -> Void, value: [UInt16]) {
-        self.callback = callback
-        self.value = value
-        super.init(frame: .zero)
-        self.orientation = .horizontal
+    var isListening: Bool { monitor != nil }
+    var label: String { display ?? (value.isEmpty ? localizedString("Disabled") : parseValue(value)) }
 
-        self.valueField.stringValue = value.isEmpty ? localizedString("Disabled") : self.parseValue(value)
-        self.valueField.font = NSFont.systemFont(ofSize: 13, weight: .regular)
-        self.valueField.textColor = .textColor
-        self.valueField.alignment = .center
-        self.addArrangedSubview(self.valueField)
-        self.addArrangedSubview(self.button)
-    }
+    init(value: [UInt16]) { self.value = value }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
+    deinit { cancel() }
 
-    deinit {
-        self.removeMonitor()
-    }
-
-    public override func viewDidHide() {
-        super.viewDidHide()
-        self.cancelListening()
-    }
-
-    public override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if self.window == nil { self.cancelListening() }
-    }
-
-    @objc private func startListening() {
-        guard let window = self.window, self.monitor == nil else { return }
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
-            guard let self, event.window == self.window else { return event }
+    func start() {
+        // An accessory app can receive a click before it becomes key.
+        guard monitor == nil, let window = NSApp.keyWindow ?? NSApp.orderedWindows.first(where: {
+            $0.isVisible && $0.canBecomeKey
+        }) else { return }
+        self.window = window
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            guard let self, let window = self.window, event.window === window else { return event }
             self.handleKeyEvent(event)
             return event.type == .keyDown ? nil : event
         }
-        guard let monitor else { return }
-        self.monitor = monitor
-        NotificationCenter.default.addObserver(self, selector: #selector(self.cancelListening), name: NSWindow.didResignKeyNotification, object: window)
+        guard monitor != nil else { return }
         PopupHotKeys.shared.recording = true
-        self.button.image = self.stopIcon
-        self.button.action = #selector(self.stopListening)
-        self.valueField.stringValue = localizedString("Listening...")
-        self.pendingValue = []
+        display = localizedString("Listening...")
+        pendingValue = []
     }
 
-    @objc private func stopListening() {
-        self.value = self.pendingValue
-        self.callback(self.value)
-        self.cancelListening()
+    func finish() -> [UInt16] {
+        value = pendingValue
+        cancel()
+        return value
     }
 
-    @objc private func cancelListening() {
-        guard self.monitor != nil else { return }
-        self.removeMonitor()
-        self.button.image = self.startIcon
-        self.button.action = #selector(self.startListening)
-        self.valueField.stringValue = self.value.isEmpty ? localizedString("Disabled") : self.parseValue(self.value)
-    }
-
-    private func removeMonitor() {
-        guard let monitor = self.monitor else { return }
+    func cancel() {
+        guard let monitor else { return }
         NSEvent.removeMonitor(monitor)
         self.monitor = nil
-        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        self.window = nil
+        display = nil
         PopupHotKeys.shared.recording = false
     }
 
     private func handleKeyEvent(_ event: NSEvent) {
-        if self.pendingValue.isEmpty { self.pendingValue = self.value }
+        if pendingValue.isEmpty { pendingValue = value }
         var keys: [UInt16] = []
         if event.modifierFlags.contains(.control) { keys.append(59) }
         if event.modifierFlags.contains(.shift) { keys.append(60) }
@@ -204,13 +206,13 @@ public final class KeyboardShartcutView: NSStackView {
         if event.type == .keyDown {
             keys.append(event.keyCode)
             guard PopupHotKey(keys) != nil else {
-                self.pendingValue = self.value
-                self.valueField.stringValue = localizedString("Unavailable")
+                pendingValue = value
+                display = localizedString("Unavailable")
                 return
             }
-            self.pendingValue = keys
+            pendingValue = keys
         }
-        self.valueField.stringValue = self.parseValue(keys.isEmpty ? self.pendingValue : keys)
+        display = parseValue(keys.isEmpty ? pendingValue : keys)
     }
 
     private func parseValue(_ list: [UInt16]) -> String {

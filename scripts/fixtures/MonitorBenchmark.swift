@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 import Kit
 import class RAM.ProcessReader
 import class CPU.ProcessReader
@@ -11,6 +11,7 @@ import class Net.ProcessReader
 final class MonitorBenchmark {
     private typealias Kind = ResourceMonitorKind
     private let service = ResourceMonitorService()
+    private var previews: [NSHostingView<AnyView>] = []
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     private struct Snapshot {
@@ -67,6 +68,14 @@ final class MonitorBenchmark {
             precondition(module.enabled && module.menuBar.activeWidgets.count == 1)
             if mode == "details" || mode.hasPrefix("detail-") {
                 module.setPreviewVisible(true)
+                // SwiftUI creates detail controls lazily. Retain a measured host
+                // so this case exercises the actual detail page as well as its readers.
+                let host = NSHostingView(rootView: AnyView(module.preview.content().frame(width: 600)))
+                let size = host.fittingSize
+                precondition(size.height > 0 && size.width == 600)
+                host.setFrameSize(size)
+                host.layoutSubtreeIfNeeded()
+                previews.append(host)
                 precondition(module.preview.contentLoaded)
             }
         }
@@ -212,7 +221,10 @@ final class MonitorBenchmark {
     }
 
     func run(_ name: String, seconds: Double) async {
-        defer { service.stop() }
+        defer {
+            previews.removeAll()
+            service.stop()
+        }
         if name == "history" {
             emit(history())
             return

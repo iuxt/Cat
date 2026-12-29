@@ -1,4 +1,3 @@
-import AppKit
 import Combine
 import SwiftUI
 
@@ -7,48 +6,16 @@ protocol ChecksumPresenting: AnyObject {
     func show(inputs: [ChecksumInput])
 }
 
-/// AppKit only manages window lifetime; all window content is SwiftUI.
 @MainActor
 final class ChecksumWindowPresenter: ChecksumPresenting {
-    private var windows: [UUID: ChecksumWindowController] = [:]
-
     func show(inputs: [ChecksumInput]) {
-        let id = UUID()
-        let controller = ChecksumWindowController(inputs: inputs) { [weak self] in
-            self?.windows[id] = nil
+        let model = ChecksumViewModel(inputs: inputs)
+        ToolWindowRequests.shared.show { _ in
+            ChecksumView(model: model)
+                .navigationTitle(Text(appLocalized: "File Checksums"))
+                .frame(minWidth: 620, idealWidth: 720, minHeight: 380, idealHeight: 440)
+                .onDisappear { model.cancel() }
         }
-        windows[id] = controller
-        controller.showWindow(nil)
-        controller.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-    }
-}
-
-@MainActor
-private final class ChecksumWindowController: NSWindowController, NSWindowDelegate {
-    private let model: ChecksumViewModel
-    private let onClose: () -> Void
-
-    init(inputs: [ChecksumInput], onClose: @escaping () -> Void) {
-        model = ChecksumViewModel(inputs: inputs)
-        self.onClose = onClose
-        let window = NSWindow()
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        window.toolbarStyle = .unified
-        window.contentViewController = NSHostingController(rootView: ChecksumView(model: model))
-        window.title = AppLocalization.localized("File Checksums")
-        window.setContentSize(NSSize(width: 720, height: 440))
-        window.contentMinSize = NSSize(width: 620, height: 380)
-        window.center()
-        super.init(window: window)
-        window.delegate = self
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func windowWillClose(_ notification: Notification) {
-        model.cancel()
-        onClose()
     }
 }
 
@@ -152,11 +119,6 @@ final class ChecksumViewModel: ObservableObject {
         pendingUpdates.removeAll(keepingCapacity: true)
         progress = rows.isEmpty ? 0 : min(1, max(0, totalFraction / Double(rows.count)))
     }
-
-    func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
 }
 
 private struct ChecksumView: View {
@@ -206,7 +168,7 @@ private struct ChecksumView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(model.fileGroups) { file in
-                            ChecksumFileView(file: file, copy: model.copy)
+                            ChecksumFileView(file: file)
                             if file.id != model.fileGroups.last?.id {
                                 Divider()
                             }
@@ -218,7 +180,7 @@ private struct ChecksumView: View {
         .frame(minWidth: 610, minHeight: 320)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(AppLocalization.localized("Copy All")) { model.copy(model.copyText) }
+                Button(AppLocalization.localized("Copy All")) { DesktopActions.copyText(model.copyText) }
                     .disabled(model.isRunning || !model.hasResults)
             }
         }
@@ -228,7 +190,6 @@ private struct ChecksumView: View {
 
 private struct ChecksumFileView: View {
     let file: ChecksumViewModel.FileGroup
-    let copy: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -255,7 +216,7 @@ private struct ChecksumFileView: View {
 
             VStack(spacing: 12) {
                 ForEach(file.rows) { row in
-                    ChecksumResultRow(row: row, copy: copy)
+                    ChecksumResultRow(row: row)
                     if row.id != file.rows.last?.id {
                         Divider()
                     }
@@ -268,7 +229,6 @@ private struct ChecksumFileView: View {
 
 private struct ChecksumResultRow: View {
     @ObservedObject var row: ChecksumViewModel.Row
-    let copy: (String) -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -294,7 +254,7 @@ private struct ChecksumResultRow: View {
             .fixedSize(horizontal: false, vertical: true)
 
             Button(AppLocalization.localized("Copy")) {
-                if let digest = row.digest { copy(digest) }
+                if let digest = row.digest { DesktopActions.copyText(digest) }
             }
             .disabled(row.digest == nil)
         }

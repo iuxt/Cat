@@ -1,5 +1,7 @@
 # 资源监视器性能压测
 
+以下数据记录了监控界面迁移到 SwiftUI 之前的测试结果。当前版本的性能需重新测量。
+
 ## 后台唤醒与窗口关闭后的内存
 
 在 Apple M1 Pro、macOS 27.3.1、Xcode 27.3 上测试 arm64 Release。应用外每秒读取一次 `proc_pid_rusage`，计算每秒中断唤醒数、平均物理内存占用和主进程 CPU。唤醒取 `ri_interrupt_wkups` 的增量，内存取 `ri_phys_footprint`。100% CPU 对应一个逻辑核。各项均不含独立扩展、子进程及系统服务，唤醒次数不能直接换算成耗电量。

@@ -10,7 +10,7 @@
 //
 
 import Kit
-import Cocoa
+import Foundation
 
 public enum SensorGroup: String, Codable {
     case CPU = "CPU"

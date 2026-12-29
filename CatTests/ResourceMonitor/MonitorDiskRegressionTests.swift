@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import Kit
 import Testing
 @testable import Disk
@@ -8,24 +8,22 @@ struct MonitorDiskRegressionTests {
     @Test func renamedVolumeUpdatesBothActionTargetsAndRejectsReusedPaths() throws {
         var volume = drive(uuid: "volume-A", mediaName: "Old", removable: true,
                            path: URL(fileURLWithPath: "/Volumes/Old", isDirectory: true))
-        let row = DiskRow(volume)
-        let popup = DiskView(width: 280, drive: volume, history: NetworkChartData(capacity: 30), resize: {})
-        let oldTarget = row.location
-
+        let model = Preview(.disk)
+        model.capacityCallback(Disks([volume]), main: volume)
+        let oldTarget = DiskActions(disk: volume).location
         let newPath = URL(fileURLWithPath: "/Volumes/New", isDirectory: true)
         volume.path = newPath
         volume.mediaName = "New"
-        row.update(volume)
-        popup.update(volume)
-        let previewButton = try #require(row.cells.first as? NSButton)
-        let popupButton = try #require(popup.nameView.arrangedSubviews.first as? NSButton)
-        #expect(previewButton.title == "New")
-        #expect(popupButton.title == "New")
+        model.capacityCallback(Disks([volume]), main: volume)
+        let selected = try #require(model.main)
+        let mounted = try #require(model.drives.first)
+        #expect(selected.mediaName == "New")
+        #expect(mounted.mediaName == "New")
 
         // Verify target resolution without opening Finder or ejecting a disk.
         func lookup(_ url: URL) -> String? { url == newPath ? "volume-A" : "volume-B" }
         #expect(oldTarget.verifiedPath(lookup: lookup) == nil)
-        for target in [row.location, popup.nameView.location] {
+        for target in [DiskActions(disk: selected).location, DiskActions(disk: mounted).location] {
             #expect(target.verifiedPath(lookup: lookup) == newPath)
             #expect(target.verifiedPath(lookup: { _ in nil }) == nil)
             #expect(target.verifiedPath(lookup: { _ in "volume-B" }) == nil)

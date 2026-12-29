@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// Show the row immediately, then fill in its system icon without blocking layout.
@@ -9,23 +8,23 @@ struct SettingsIcon: View {
     }
 
     let source: Source
-    @State private var image: NSImage?
+    @State private var image: Image?
 
     var body: some View {
         Group {
             if let image {
-                Image(nsImage: image).resizable().scaledToFit()
+                image.resizable().scaledToFit()
             } else {
                 Image(systemName: "doc").resizable().scaledToFit().foregroundStyle(.secondary)
             }
         }
         .task(id: source) {
             image = nil
-            let loaded: NSImage?
+            let loaded: Image?
             switch source {
             case .application(let url): loaded = await IconCache.shared.loadIcon(for: url)
             case .fileType(let ext, let fallback):
-                loaded = await FileTypeIconProvider.shared.loadIcon(for: ext, fallbackSymbol: fallback)
+                loaded = await FileTypeIconProvider.shared.loadSource(for: ext, fallbackSymbol: fallback)?.swiftUIImage
             }
             guard !Task.isCancelled else { return }
             image = loaded

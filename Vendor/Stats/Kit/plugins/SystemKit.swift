@@ -9,7 +9,8 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import Foundation
+import IOKit
 
 public enum Platform: String, Codable {
     case intel

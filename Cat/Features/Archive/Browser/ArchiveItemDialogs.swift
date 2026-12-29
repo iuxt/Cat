@@ -1,4 +1,5 @@
-import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
 
 nonisolated struct ArchiveItemSummary: Sendable {
     var files = 0
@@ -50,118 +51,177 @@ nonisolated struct ArchiveItemSummary: Sendable {
     }
 }
 
-extension ArchiveOutlineView.Coordinator {
-    // A selected folder can cover the entire archive. Don't stall keyboard
-    // navigation or present a stale confirmation after the selection changes.
-    private func withSummary(_ selection: [ArchiveEntry], present: @escaping (ArchiveItemSummary) -> Void) {
-        summaryTask?.cancel()
-        guard let window = outline?.window, !selection.isEmpty else { return }
-        let model = parent.model
-        let snapshot = model.outline.id
-        let selectedIDs = model.selectedIDs
-        let entries = model.entries
-        summaryTask = Task { [weak self, weak window] in
-            guard !Task.isCancelled else { return }
-            let summary = await ArchiveItemSummary.calculate(selection, in: entries)
-            guard !Task.isCancelled, let self, let window, self.outline?.window === window,
-                  window.isVisible, window.attachedSheet == nil, !model.loading,
-                  model.outline.id == snapshot, model.selectedIDs == selectedIDs else { return }
-            present(summary)
+enum ArchiveImportAction {
+    case add(String), replace(ArchiveEntry), application
+
+    var types: [UTType] {
+        switch self {
+        case .add: [.item, .folder]
+        case .replace: [.data]
+        case .application: [.applicationBundle]
         }
     }
 
-    func showInfo(_ selection: [ArchiveEntry]) {
-        withSummary(selection) { [weak self] summary in self?.showInfo(selection, summary: summary) }
+    var allowsMultiple: Bool {
+        if case .add = self { return true }
+        return false
     }
 
-    private func showInfo(_ selection: [ArchiveEntry], summary: ArchiveItemSummary) {
-        guard let window = outline?.window, let first = selection.first else { return }
-        func size(_ value: Int64?) -> String {
-            value.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
-        }
-        var rows = [(String, String)]()
-        if selection.count == 1 {
-            rows.append(("Path in Archive", first.normalizedPath))
-            if let date = first.modifiedDate { rows.append(("Date Modified", date.formatted())) }
-            if let date = first.createdDate { rows.append(("Date Created", date.formatted())) }
-        }
-        rows += [("Size", size(summary.size)), ("Compressed Size", size(summary.packed)),
-                 ("Compression Ratio", summary.ratio), ("Encrypted", AppLocalization.localized(summary.encrypted ? "Yes" : "No"))]
-        let alert = NSAlert()
-        alert.messageText = selection.count == 1 ? first.name : summary.counts
-        let labels = rows.map { AppLocalization.localized($0.0) + "  " + $0.1 }
-        alert.informativeText = (selection.count == 1 && first.isDirectory ? [summary.counts] + labels : labels).joined(separator: "\n")
-        alert.addButton(withTitle: AppLocalization.localized("Close"))
-        alert.beginSheetModal(for: window)
+    var defaultDirectory: URL? {
+        if case .application = self { return URL(fileURLWithPath: "/Applications", isDirectory: true) }
+        return nil
     }
 
-    func confirmDelete(_ selected: [ArchiveEntry]) {
-        guard !selected.isEmpty, parent.model.canEdit else { return }
-        withSummary(selected) { [weak self] summary in self?.confirmDelete(selected, summary: summary) }
-    }
-
-    private func confirmDelete(_ selected: [ArchiveEntry], summary: ArchiveItemSummary) {
-        guard parent.model.canEdit else { return }
-        let title = selected.count == 1
-            ? String(format: AppLocalization.localized("Delete “%@” from the archive?"), selected[0].name)
-            : String(format: AppLocalization.localized("Delete %lld items from the archive?"), Int64(selected.count))
-        let details = String(format: AppLocalization.localized("Archive: %@"), parent.model.url.lastPathComponent)
-            + "\n" + summary.counts + "\n" + selected.prefix(4).map(\.normalizedPath).joined(separator: "\n")
-            + (selected.count > 4 ? "\n…" : "")
-        confirm(.delete(selected), title: title, details: details, button: "Delete")
-    }
-
-    private func confirm(_ change: ArchiveEditor.Change, title: String, details: String, button: String) {
-        guard let window = outline?.window else { return }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = details + "\n\n" + AppLocalization.localized("Extracted copies are unaffected. This cannot be undone.")
-        alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = AppLocalization.localized("Keep a backup of the original archive")
-        alert.suppressionButton?.state = .off
-        alert.addButton(withTitle: AppLocalization.localized("Cancel")).keyEquivalent = "\r"
-        alert.addButton(withTitle: AppLocalization.localized(button)).hasDestructiveAction = true
-        alert.beginSheetModal(for: window) { response in
-            guard response == .alertSecondButtonReturn else { return }
-            self.parent.model.edit(change, backup: alert.suppressionButton?.state == .on)
+    func message(archive: URL) -> String {
+        switch self {
+        case .add(let folder): AppLocalization.localized("Add Files…") + "\n" + archive.lastPathComponent + "/" + folder
+        case .replace(let entry): AppLocalization.localized("Replace File…") + "\n" + archive.lastPathComponent + "/" + entry.normalizedPath
+        case .application: AppLocalization.localized("Open With")
         }
     }
+}
 
-    func rename(_ entry: ArchiveEntry) {
-        guard let window = outline?.window else { return }
-        let alert = NSAlert()
-        alert.messageText = AppLocalization.localized("Rename")
-        alert.informativeText = entry.normalizedPath
-        let field = NSTextField(string: entry.name)
-        field.frame = NSRect(x: 0, y: 0, width: 290, height: 24)
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: AppLocalization.localized("Rename"))
-        alert.addButton(withTitle: AppLocalization.localized("Cancel"))
-        alert.beginSheetModal(for: window) { response in
-            guard response == .alertFirstButtonReturn, field.stringValue != entry.name else { return }
-            self.parent.model.edit(.rename(entry, field.stringValue))
-        }
+extension ArchiveOutlineView {
+    func pick(_ action: ArchiveImportAction) {
+        importAction = action
+        importing = true
     }
 
-    func pickFiles(in folder: String, replacing entry: ArchiveEntry? = nil) {
-        guard let window = outline?.window else { return }
-        let panel = NSOpenPanel()
-        panel.title = AppLocalization.localized(entry == nil ? "Add Files…" : "Replace File…")
-        panel.message = parent.model.url.lastPathComponent + "/" + (entry?.normalizedPath ?? folder)
-        panel.canChooseDirectories = entry == nil
-        panel.allowsMultipleSelection = entry == nil
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let file = panel.url else { return }
-            if let entry {
+    func finishImport(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let first = urls.first else { return }
+        switch importAction {
+        case .add(let folder): model.addDroppedFiles(urls, to: folder)
+        case .replace(let entry):
+            if model.canEdit, entry == model.selectedEntry { dialog = .replace(entry, first) }
+        case .application: model.openWith(first)
+        }
+    }
+}
+
+enum ArchiveItemDialog: Identifiable {
+    case info([ArchiveEntry]), delete([ArchiveEntry]), rename(ArchiveEntry), replace(ArchiveEntry, URL)
+
+    var id: String {
+        switch self {
+        case .info: "info"
+        case .delete: "delete"
+        case .rename: "rename"
+        case .replace: "replace"
+        }
+    }
+}
+
+struct ArchiveItemSheet: View {
+    @ObservedObject var model: ArchiveBrowserModel
+    let dialog: ArchiveItemDialog
+    @Environment(\.dismiss) private var dismiss
+    @State private var summary: ArchiveItemSummary?
+    @State private var name = ""
+    @State private var backup = false
+    @FocusState private var renameFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch dialog {
+            case .info(let items):
+                info(items)
+            case .delete(let items):
+                let title = items.count == 1
+                    ? String(format: AppLocalization.localized("Delete “%@” from the archive?"), items[0].name)
+                    : String(format: AppLocalization.localized("Delete %lld items from the archive?"), Int64(items.count))
+                let details = String(format: AppLocalization.localized("Archive: %@"), model.url.lastPathComponent)
+                    + "\n" + (summary?.counts ?? "…") + "\n" + items.prefix(4).map(\.normalizedPath).joined(separator: "\n")
+                    + (items.count > 4 ? "\n…" : "")
+                confirmation(title, details: details, button: "Delete", change: .delete(items), ready: summary != nil)
+            case .replace(let entry, let file):
                 let title = String(format: AppLocalization.localized("Replace “%@” in the archive?"), entry.name)
-                self.confirm(.replace(entry, file), title: title,
-                             details: file.path + "\n→ " + self.parent.model.url.lastPathComponent + "/" + entry.normalizedPath,
-                             button: "Replace")
-            } else {
-                self.parent.model.edit(.add(panel.urls, to: folder))
+                let details = file.path + "\n→ " + model.url.lastPathComponent + "/" + entry.normalizedPath
+                confirmation(title, details: details, button: "Replace", change: .replace(entry, file))
+            case .rename(let entry):
+                Text(appLocalized: "Rename").font(.headline)
+                Text(verbatim: entry.normalizedPath).foregroundStyle(.secondary).lineLimit(3).truncationMode(.middle)
+                TextField(AppLocalization.localized("Name"), text: $name).focused($renameFocused)
+                    .onAppear { name = entry.name; renameFocused = true }
+                HStack {
+                    Spacer()
+                    Button(AppLocalization.localized("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(AppLocalization.localized("Rename")) {
+                        model.edit(.rename(entry, name))
+                        dismiss()
+                    }
+                    .disabled(!model.canEdit || name.isEmpty || name == entry.name)
+                    .keyboardShortcut(.defaultAction)
+                }
             }
+        }
+        .padding(22)
+        .frame(width: 430)
+        .onChange(of: model.outline.id) { dismiss() }
+        .onChange(of: model.selectedIDs) { dismiss() }
+        .task {
+            // A folder can cover the whole archive. Keep cancellation and the
+            // pending summary tied to this particular sheet and selection.
+            switch dialog {
+            case .delete(let items), .info(let items):
+                let result = await ArchiveItemSummary.calculate(items, in: model.entries)
+                if !Task.isCancelled { summary = result }
+            default: break
+            }
+        }
+    }
+
+    @ViewBuilder private func info(_ items: [ArchiveEntry]) -> some View {
+        if let summary {
+            let entry = items.count == 1 ? items.first : nil
+            Text(verbatim: entry?.name ?? summary.counts).font(.headline).lineLimit(3).truncationMode(.middle)
+            if entry?.isDirectory == true { Text(summary.counts) }
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                if let entry {
+                    row("Path in Archive", entry.normalizedPath)
+                    if let date = entry.modifiedDate { row("Date Modified", date.formatted()) }
+                    if let date = entry.createdDate { row("Date Created", date.formatted()) }
+                }
+                row("Size", size(summary.size))
+                row("Compressed Size", size(summary.packed))
+                row("Compression Ratio", summary.ratio)
+                row("Encrypted", AppLocalization.localized(summary.encrypted ? "Yes" : "No"))
+            }
+            .textSelection(.enabled)
+        } else {
+            ProgressView().controlSize(.small)
+        }
+        HStack {
+            Spacer()
+            Button(AppLocalization.localized("Close")) { dismiss() }.keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        GridRow(alignment: .firstTextBaseline) {
+            Text(appLocalized: label).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            Text(verbatim: value).lineLimit(4).truncationMode(.middle).help(value)
+        }
+    }
+
+    private func size(_ value: Int64?) -> String {
+        value.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
+    }
+
+    @ViewBuilder private func confirmation(_ title: String, details: String, button: String,
+                                           change: ArchiveEditor.Change, ready: Bool = true) -> some View {
+        Label(title, systemImage: "exclamationmark.triangle.fill").font(.headline).lineLimit(4)
+        Text(verbatim: details).textSelection(.enabled).lineLimit(10).truncationMode(.middle).help(details)
+        Text(appLocalized: "Extracted copies are unaffected. This cannot be undone.").foregroundStyle(.secondary)
+        Toggle(AppLocalization.localized("Keep a backup of the original archive"), isOn: $backup)
+            .toggleStyle(.checkbox)
+        HStack {
+            Spacer()
+            Button(AppLocalization.localized("Cancel")) { dismiss() }.keyboardShortcut(.defaultAction)
+            Button(AppLocalization.localized(button), role: .destructive) {
+                model.edit(change, backup: backup)
+                dismiss()
+            }
+            .disabled(!model.canEdit || !ready)
         }
     }
 }

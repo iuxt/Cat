@@ -247,7 +247,7 @@ struct FinderMenuBuilder {
             item.image = target.icons.cachedOriginalAppIcon(app: AppMenuItem(id: newFile.id, name: newFile.name,
                                                                icon: newFile.icon, tag: 0, appURL: appURL))
         } else {
-            item.image = target.icons.iconProvider.icon(for: newFile.ext, fallbackSymbol: newFile.icon)
+            item.image = target.icons.fileIcon(for: newFile.ext, fallback: newFile.icon)
         }
         item.image?.accessibilityDescription = newFile.name
         // 新建文件需要往目标目录写入，必须由主程序执行，离线置灰
@@ -269,25 +269,4 @@ struct FinderMenuBuilder {
         return item
     }
 
-}
-
-// MARK: - NSMenu Extension
-
-extension NSMenu {
-    /// 添加菜单分组标题（带分隔符）
-    func addSection(_ title: String) {
-        let header = NSMenuItem.separator()
-        self.addItem(header)
-
-        let sectionHeader = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        sectionHeader.isEnabled = false
-        self.addItem(sectionHeader)
-    }
-
-    /// 添加菜单分组标题（无分隔符，仅标题）
-    func addSectionHeader(_ title: String) {
-        let sectionHeader = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        sectionHeader.isEnabled = false
-        self.addItem(sectionHeader)
-    }
 }

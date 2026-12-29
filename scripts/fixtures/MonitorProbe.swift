@@ -18,15 +18,21 @@ extension EnvironmentValues {
     @Entry var isSettingsPageActive = true
 }
 
+private final class ProbeNavigation: ObservableObject {
+    @Published var pane = MonitorSettingsPane.module
+    var size = CGSize.zero
+}
+
 private struct MonitorSettingsProbe: View {
     let kind: ResourceMonitorKind
-    @State private var pane = MonitorSettingsPane.module
+    @ObservedObject var navigation: ProbeNavigation
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                ResourceMonitorSettingsView(kind: kind, pane: $pane)
+                ResourceMonitorSettingsView(kind: kind, pane: $navigation.pane)
             }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { navigation.size = $0 }
             .padding(24)
         }
         .toggleStyle(.switch)
@@ -51,8 +57,18 @@ struct MonitorProbe {
     static func checkChart(_ module: Kit.Module, width: CGFloat?) {
         let widget = module.menuBar.activeWidgets.first!
         let button = widget.menuBarItem!.button!
-        let frame = widget.item.frame
-        if let width { precondition(frame.width == width) }
+        button.layoutSubtreeIfNeeded()
+        // SF Symbols round glyph bounds to the display's pixels. Detached
+        // hosting views default to 1x even when the menu bar is on Retina.
+        let scale = button.window!.backingScaleFactor
+        let expected = NSHostingView(rootView: module.menuBar.preview.environment(\.displayScale, scale)).fittingSize
+        guard let frame = button.subviews.first(where: {
+            $0.bounds.height == expected.height && $0.bounds.width == ceil(expected.width)
+        })?.frame else {
+            preconditionFailure("\(module.name) \(widget.type) expected \(expected), found \(button.subviews.map(\.frame))")
+        }
+        if let width { precondition(frame.width >= width, "\(module.name): \(frame.width)") }
+        precondition(frame.width == widget.menuBarItem!.length)
         precondition(frame.width > 0 && frame.height == NSStatusBar.system.thickness - 4)
         precondition(button.bounds.contains(frame), "\(module.name) clipped: \(frame) inside \(button.bounds)")
         precondition(frame.midY == button.bounds.midY)
@@ -60,7 +76,7 @@ struct MonitorProbe {
 
     static func checkSettingsPreview(_ module: Kit.Module, kind: ResourceMonitorKind) {
         let preview = module.preview
-        precondition(!preview.contentLoaded && preview.window == nil)
+        precondition(!preview.contentLoaded)
         for _ in 0..<60 where preview.summary(hours: 0, at: Date())?.reading == nil {
             wait(0.05)
         }
@@ -110,19 +126,20 @@ struct MonitorProbe {
         service.requestedSettings = nil
     }
 
-    static func checkPopupShortcut(_ view: NSView, in host: NSWindow) {
-        let visible = view.descendants.compactMap { $0 as? KeyboardShartcutView }.filter {
-            $0.window === host && !$0.isHiddenOrHasHiddenAncestor
-        }
-        precondition(visible.count == 1, "Expected one visible popup shortcut recorder")
-        let button = visible[0].descendants.compactMap { $0 as? NSButton }.first!
-        let label = visible[0].descendants.compactMap { $0 as? NSTextField }.first!
-        func tap(_ action: String) {
-            precondition(button.isEnabled && button.action.map(NSStringFromSelector) == action)
-            button.performClick(nil)
+    static func checkPopupShortcut(_ module: Kit.Module) {
+        let page = NSHostingView(rootView: ScrollView { module.settingsView(for: 2)!.padding(16) })
+        let host = settingsWindow(page)
+        defer { host.close() }
+        func tap() {
+            let buttons = page.descendants.compactMap { $0 as? NSButton }.filter {
+                $0.isEnabled && $0.window === host && !$0.isHiddenOrHasHiddenAncestor
+            }
+            let recorder = buttons.max { $0.convert($0.bounds, to: nil).midY < $1.convert($1.bounds, to: nil).midY }!
+            precondition(host.frame.height - recorder.convert(recorder.bounds, to: nil).midY < 130)
+            recorder.performClick(nil)
+            wait(0.08)
         }
         func typeKey(_ flags: NSEvent.ModifierFlags) {
-            // Send only to this probe's settings window. No system-wide keystrokes.
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
                                         timestamp: 0, windowNumber: host.windowNumber, context: nil,
                                         characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6)!
@@ -130,89 +147,96 @@ struct MonitorProbe {
             NSApp.sendEvent(event)
         }
 
-        tap("startListening")
-        precondition(label.stringValue == localizedString("Listening..."))
+        tap()
         typeKey([])
-        precondition(label.stringValue == localizedString("Unavailable"))
+        tap()
+        precondition(module.popupKeyboardShortcut.isEmpty)
+        tap()
         typeKey([.control, .shift, .command, .option])
-        tap("stopListening")
+        tap()
         let matches = ResourceMonitorKind.allCases.map { "\($0.rawValue)_popup_keyboardShortcut" }.filter {
             Kit.Store.shared.array(key: $0, defaultValue: []) as? [UInt16] == [59, 60, 55, 58, 6]
         }
-        precondition(matches.count == 1, "Only the selected module should save the shortcut")
-
-        // Stats clears a shortcut when recording is stopped without pressing a key.
-        tap("startListening")
-        tap("stopListening")
-        precondition(label.stringValue == localizedString("Disabled"))
+        precondition(matches == ["\(module.name)_popup_keyboardShortcut"], "Only the selected module should save the shortcut: \(module.name) \(module.popupKeyboardShortcut) \(matches)")
+        tap()
+        tap()
+        precondition(module.popupKeyboardShortcut.isEmpty)
         precondition(Kit.Store.shared.array(key: matches[0], defaultValue: []).isEmpty)
     }
 
-    static func checkSpeedOptions(_ controls: NSView, service: ResourceMonitorService) {
-        let icon = controls.descendants.compactMap { $0 as? NSPopUpButton }.first {
-            $0.action.map(NSStringFromSelector) == "toggleIcon:"
-        }!
-        let speed = controls.descendants.compactMap { $0 as? NSSwitch }.first {
-            $0.action.map(NSStringFromSelector) == "toggleValue:"
-        }!
-        func selectIcon(_ key: String) {
-            icon.select(icon.itemArray.first { $0.representedObject as? String == key }!)
-            icon.sendAction(icon.action, to: icon.target)
-            wait()
-        }
-        let expanded = controls.bounds.height
-        selectIcon("none")
-        precondition(controls.bounds.height < expanded && speed.state == .on)
-        speed.state = .off
-        speed.sendAction(speed.action, to: speed.target)
-        wait()
-        precondition(icon.selectedItem?.representedObject as? String == "dots")
-        precondition(Kit.Store.shared.string(key: "Network_speed_icon", defaultValue: "") == "dots")
-        precondition(service.chartPreview(for: .network)!.size.width > 0)
-        selectIcon("none")
-        precondition(speed.state == .on && Kit.Store.shared.bool(key: "Network_speed_value", defaultValue: false))
-        selectIcon("dots")
-        precondition(controls.bounds.height == expanded)
+    static func pageSize(_ module: any ResourceMonitorModule, index: Int) -> CGSize {
+        let controls = module.settingsView(for: index)!
+        let host = NSHostingView(rootView: controls.frame(width: 620))
+        let size = host.fittingSize
+        precondition(size.width == 620 && size.height > 40, "Clipped settings pane \(index): \(size)")
+        return size
     }
 
-    // Exercise the real controls in the disposable defaults suite. Leave the
-    // module stopped so editing the target can never initiate a network check.
+    static func checkSpeedOptions(_ module: Kit.Module) {
+        let speed = module.menuBar.activeWidgets.first!.item as! SpeedWidget
+        let expanded = pageSize(module, index: 1).height
+        speed.iconBinding.wrappedValue = "none"
+        wait()
+        precondition(pageSize(module, index: 1).height < expanded && speed.speedBinding.wrappedValue)
+        speed.speedBinding.wrappedValue = false
+        wait()
+        precondition(speed.iconBinding.wrappedValue == "dots")
+        precondition(Kit.Store.shared.string(key: "Network_speed_icon", defaultValue: "") == "dots")
+        checkChart(module, width: nil)
+        speed.iconBinding.wrappedValue = "none"
+        precondition(speed.speedBinding.wrappedValue && Kit.Store.shared.bool(key: "Network_speed_value", defaultValue: false))
+        speed.iconBinding.wrappedValue = "dots"
+        wait()
+        precondition(pageSize(module, index: 1).height == expanded)
+    }
+
+    static func settingsWindow(_ view: NSView) -> NSWindow {
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 710, height: 650),
+                            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.contentView = view
+        host.center()
+        NSApp.activate()
+        host.makeKeyAndOrderFront(nil)
+        wait()
+        host.layoutIfNeeded()
+        return host
+    }
+
+    // Leave the module stopped so editing the target never starts a network check.
     static func checkNetworkPreferences() {
         let store = Kit.Store.shared
         let totals = Data(#"{"total":{"upload":55555,"download":99999},"lastReset":0}"#.utf8)
         store.set(key: "Network_usageTotals", value: totals)
         let network = ResourceMonitorKind.network.makeModule()
         network.configureNetwork(publicIP: false, connectivity: true)
-        let controls = network.settingsView(for: 0)!
-        let reset = controls.descendants.compactMap { $0 as? NSPopUpButton }.first {
-            $0.action.map(NSStringFromSelector) == "toggleUsageReset:"
-        }!
-        reset.selectItem(at: reset.indexOfItem(withRepresentedObject: "At start"))
-        reset.sendAction(reset.action, to: reset.target)
+        let controls = NSHostingView(rootView: ScrollView { network.settingsView(for: 0)!.padding(16) })
+        let host = settingsWindow(controls)
+        let preferences = MonitorPreferences(.network)
+        preferences.string("usageReset", default: "Never").wrappedValue = "At start"
         precondition(store.string(key: "Network_usageReset", defaultValue: "") == "At start")
         precondition(store.data(key: "Network_usageTotals") == totals)
 
         let field = controls.descendants.compactMap { $0 as? NSTextField }.first {
-            $0.identifier?.rawValue == "ICMP"
+            $0.isEditable && $0.stringValue == "https://captive.apple.com"
         }!
-        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 700),
-                            styleMask: [.titled], backing: .buffered, defer: false)
-        host.isReleasedWhenClosed = false
-        host.contentView = controls
         let original = field.stringValue
         func edit(_ text: String) -> NSTextView {
             precondition(host.makeFirstResponder(field))
             let editor = field.currentEditor() as! NSTextView
             editor.selectAll(nil)
             editor.insertText(text, replacementRange: editor.selectedRange())
+            wait(0.05)
             return editor
         }
         let draft = edit("partial.invalid")
         precondition(!store.exist(key: "Network_HTTPHost"))
         draft.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        wait()
         precondition(field.stringValue == original && !store.exist(key: "Network_HTTPHost"))
         let final = edit("complete.invalid")
         final.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        wait()
         precondition(store.string(key: "Network_HTTPHost", defaultValue: "") == "complete.invalid")
         host.close()
         network.terminate()
@@ -227,22 +251,16 @@ struct MonitorProbe {
         print("PASS network reset on startup only and target editing, cancel and commit")
     }
 
-    static func checkWidgetSelection(_ controls: NSView, module: Kit.Module) {
-        let picker = controls.descendants.compactMap { $0 as? NSPopUpButton }.first {
-            $0.action.map(NSStringFromSelector) == "changeWidget:"
-        }!
+    static func checkWidgetSelection(_ module: Kit.Module) {
         let original = module.menuBar.activeWidgets.first!
         let statusItem = original.menuBarItem!
-        precondition(picker.numberOfItems == module.menuBar.widgets.count)
         for widget in module.menuBar.widgets.dropFirst() + [original] {
-            let key = widget.type.rawValue
-            picker.selectItem(at: picker.indexOfItem(withRepresentedObject: key))
-            picker.sendAction(picker.action, to: picker.target)
+            module.menuBar.select(widget)
             wait(0.15)
-            controls.window?.layoutIfNeeded()
             precondition(module.menuBar.activeWidgets.count == 1 && widget.menuBarItem === statusItem)
-            precondition(Kit.Store.shared.string(key: "\(module.name)_widget", defaultValue: "") == key)
-            precondition(abs(controls.fittingSize.height - controls.bounds.height) < 2, "Clipped widget settings for \(key)")
+            precondition(Kit.Store.shared.string(key: "\(module.name)_widget", defaultValue: "") == widget.type.rawValue)
+            _ = pageSize(module, index: 1)
+            _ = pageSize(module, index: 0)
             checkChart(module, width: nil)
         }
     }
@@ -278,125 +296,91 @@ struct MonitorProbe {
         }
     }
 
-    static func checkDeviceOptions(_ controls: NSView, module: any ResourceMonitorModule) {
-        func picker(_ action: String) -> NSPopUpButton {
-            controls.descendants.compactMap { $0 as? NSPopUpButton }.first {
-                $0.action.map(NSStringFromSelector) == action
-            }!
-        }
-        func select(_ action: String, _ key: String, storedAs setting: String) {
-            let button = picker(action)
-            let index = button.indexOfItem(withRepresentedObject: key)
-            precondition(index >= 0)
-            button.selectItem(at: index)
-            button.sendAction(button.action, to: button.target)
-            wait(0.15)
-            precondition(Store.shared.string(key: setting, defaultValue: "") == key)
-        }
+    static func checkDeviceOptions(_ module: Kit.Module) {
         if let gpu = module as? GPU, let id = gpu.selectedGPU?.id {
-            select("handleSelection:", id, storedAs: "GPU_gpu")
-            precondition(gpu.selectedGPU?.id == id)
-            select("handleSelection:", "automatic", storedAs: "GPU_gpu")
+            let device = MonitorPreferences(.GPU).string("gpu", default: "automatic")
+            device.wrappedValue = id
+            precondition(gpu.selectedGPU?.id == id && Store.shared.string(key: "GPU_gpu", defaultValue: "") == id)
+            device.wrappedValue = "automatic"
         }
         if let sensors = module as? Sensors, !sensors.readings.isEmpty {
-            let original = picker("selectSensor:").selectedItem!.representedObject as! String
+            let preferences = MonitorPreferences(.sensors)
+            let sensor = preferences.string("sensor", default: "")
+            let units = preferences.string(fullKey: "temperature_units", default: "system")
+            let fanValue = preferences.string("fanValue", default: "percentage")
+            defer { Store.shared.remove("Sensors_sensor") }
             if let key = sensors.readings.first(where: { $0.type == .temperature })?.key {
-                select("selectSensor:", key, storedAs: "Sensors_sensor")
+                sensor.wrappedValue = key
                 for (unit, symbol) in [("fahrenheit", "°F"), ("celsius", "°C")] {
-                    select("changeUnits:", unit, storedAs: "temperature_units")
+                    units.wrappedValue = unit
                     guard case .sensors(let labels) = sensors.preview.summary(hours: 0, at: Date())?.reading else {
                         fatalError("Missing temperature preview")
                     }
                     precondition(labels.first?.value.hasSuffix(symbol) == true)
                 }
-                select("changeUnits:", "system", storedAs: "temperature_units")
+                units.wrappedValue = "system"
             }
             if let fan = sensors.readings.first(where: { $0.type == .fan }) {
-                select("selectSensor:", fan.key, storedAs: "Sensors_sensor")
-                select("toggleFanValue:", "rpm", storedAs: "Sensors_fanValue")
+                sensor.wrappedValue = fan.key
+                fanValue.wrappedValue = "rpm"
                 guard case .sensors(let labels) = sensors.preview.summary(hours: 0, at: Date())?.reading else {
                     fatalError("Missing fan preview")
                 }
                 precondition(labels.first?.value.hasSuffix(" RPM") == true)
-                select("toggleFanValue:", "percentage", storedAs: "Sensors_fanValue")
+                fanValue.wrappedValue = "percentage"
             }
-            select("selectSensor:", original, storedAs: "Sensors_sensor")
         }
     }
 
     static func checkSettings(_ kind: ResourceMonitorKind, service: ResourceMonitorService) {
-        let module = service.module(for: kind)!
-        let view = NSHostingView(rootView: MonitorSettingsProbe(kind: kind).environmentObject(service))
-        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 710, height: 650),
-                            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        host.isReleasedWhenClosed = false
-        host.contentView = view
-        host.center()
-        NSApp.activate()
-        host.makeKeyAndOrderFront(nil)
+        let module = service.module(for: kind)! as! Kit.Module
+        let navigation = ProbeNavigation()
+        let view = NSHostingView(rootView: MonitorSettingsProbe(kind: kind, navigation: navigation).environmentObject(service))
+        let host = settingsWindow(view)
         defer { host.close() }
-        wait()
-        host.layoutIfNeeded()
-        let tabs = view.descendants.compactMap { $0 as? NSSegmentedControl }.first!
-        precondition(tabs.segmentCount == 3)
-        if kind == .gpu || kind == .sensors {
-            checkDeviceOptions(module.settingsView(for: 0)!, module: module)
+        precondition(navigation.size.width > 540 && navigation.size.height > 180)
+        checkDeviceOptions(module)
+        func switches() -> [NSSwitch] {
+            host.layoutIfNeeded()
+            return view.descendants.compactMap { $0 as? NSSwitch }.sorted {
+                $0.convert($0.bounds, to: nil).midY > $1.convert($1.bounds, to: nil).midY
+            }
         }
         if kind == .disk {
-            let disk = module.settingsView(for: 0)!
-            let volume = disk.descendants.compactMap { $0 as? NSPopUpButton }.first {
-                $0.action.map(NSStringFromSelector) == "handleSelection:"
-            }!
-            let selectedID = volume.selectedItem!.representedObject as! String
-            precondition(!selectedID.isEmpty)
-            volume.sendAction(volume.action, to: volume.target)
-            precondition(Store.shared.string(key: "Disk_diskUUID", defaultValue: "") == selectedID)
-            let toggle = disk.descendants.compactMap { $0 as? NSSwitch }.first {
-                $0.action.map(NSStringFromSelector) == "toggleSMART:"
-            }!
-            let expanded = disk.bounds.height
+            let expanded = navigation.size.height
+            let smart = switches()[2]
+            precondition(smart.state == .on)
             for enabled in [false, true] {
-                toggle.state = enabled ? .on : .off
-                toggle.sendAction(toggle.action, to: toggle.target)
+                smart.state = enabled ? .on : .off
+                smart.sendAction(smart.action, to: smart.target)
                 wait()
-                host.layoutIfNeeded()
-                precondition(abs(disk.fittingSize.height - disk.bounds.height) < 2)
-                precondition(enabled ? disk.bounds.height == expanded : disk.bounds.height < expanded)
+                precondition(Store.shared.bool(key: "Disk_SMART", defaultValue: !enabled) == enabled)
+                precondition(enabled ? navigation.size.height == expanded : navigation.size.height < expanded)
             }
         }
-        for index in [0, 1, 2, 0] {
-            tabs.selectedSegment = index
-            tabs.sendAction(tabs.action, to: tabs.target)
+        for pane in [MonitorSettingsPane.module, .widgets, .popup, .module] {
+            navigation.pane = pane
             wait(0.15)
             host.layoutIfNeeded()
-            let controls = module.settingsView(for: index)!
-            precondition(controls.window === host && !controls.isHiddenOrHasHiddenAncestor)
-            precondition(controls.bounds.width > 540 && controls.bounds.height > 40)
-            precondition(abs(controls.fittingSize.height - controls.bounds.height) < 2, "Clipped settings for \(kind) \(index)")
-            if kind == .network && index == 1 { checkSpeedOptions(controls, service: service) }
-            if index == 1, let module = module as? Kit.Module, module.menuBar.widgets.count > 1 {
-                checkWidgetSelection(controls, module: module)
+            let size = pageSize(module, index: pane.rawValue)
+            precondition(navigation.size.height >= size.height, "Clipped settings for \(kind) \(pane)")
+            if kind == .network && pane == .widgets { checkSpeedOptions(module) }
+            if pane == .widgets && module.menuBar.widgets.count > 1 {
+                checkWidgetSelection(module)
             }
-            if index == 2 { checkPopupShortcut(view, in: host) }
         }
-        let moduleControls = module.settingsView(for: 0)!
-        func moduleSwitchFrame() -> NSRect {
-            host.layoutIfNeeded()
-            let toggle = view.descendants.compactMap { $0 as? NSSwitch }.first {
-                !$0.isDescendant(of: moduleControls)
-            }!
+        func switchFrame() -> CGRect {
+            let toggle = switches().first!
             return toggle.convert(toggle.bounds, to: view)
         }
+        let enabledHeight = navigation.size.height
         service.setEnabled(false, for: kind)
         wait()
-        precondition(moduleControls.window == nil)
-        let disabledFrame = moduleSwitchFrame()
+        precondition(navigation.size.height < enabledHeight && switches().count == 1)
+        let disabledFrame = switchFrame()
         service.setEnabled(true, for: kind)
         wait()
-        precondition(moduleControls.window === host)
-        precondition(moduleSwitchFrame() == disabledFrame, "Enabling \(kind) moved the module switch")
-
-        // Click the SwiftUI Details toggle next to the module switch, inside this window only.
+        precondition(switchFrame() == disabledFrame, "Enabling \(kind) moved the module switch")
         let point = view.convert(NSPoint(x: disabledFrame.minX - 34, y: disabledFrame.midY), to: nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -405,21 +389,21 @@ struct MonitorProbe {
             NSApp.sendEvent(event)
         }
         wait()
-        let preview = module.previewView as! PreviewWrapper
-        precondition(preview.contentLoaded && preview.window === host && moduleControls.window === host)
-        precondition(moduleSwitchFrame() == disabledFrame && abs(preview.fittingSize.height - preview.bounds.height) < 2)
-        let ranges = preview.descendants.compactMap { $0 as? PreviewHistoryControl }.first!
+        precondition(module.preview.contentLoaded)
+        precondition(switchFrame() == disabledFrame)
+        let ranges = view.descendants.compactMap { $0 as? NSSegmentedControl }.first { $0.segmentCount == 5 }!
         for segment in [1, 4, 0] {
             ranges.selectedSegment = segment
             ranges.sendAction(ranges.action, to: ranges.target)
             wait(0.05)
+            let key = "\(kind.rawValue)_previewRange"
+            precondition(Store.shared.int(key: key, defaultValue: -1) == PreviewHistoryControl.ranges[segment])
         }
-        if kind == .cpu {
-            service.requestSettings(for: kind)
-            wait()
-            service.requestedSettings = nil
-            precondition(!preview.contentLoaded && preview.window == nil && moduleControls.window === host)
-        }
+        service.requestSettings(for: kind)
+        wait()
+        service.requestedSettings = nil
+        precondition(!module.preview.contentLoaded)
+        checkPopupShortcut(module)
     }
 
     static func populatedCPURow(_ panel: PopupWindow) -> (ProcessView, NSButton)? {
@@ -521,7 +505,8 @@ struct MonitorProbe {
             checkChart(module, width: width)
             checkReadings(module)
             checkSettingsPreview(module, kind: kind)
-            precondition(service.chartPreview(for: kind)?.size == module.menuBar.activeWidgets.first!.item.bounds.size)
+            let thumbnail = NSHostingView(rootView: service.chartPreview(for: kind)!)
+            precondition(ceil(thumbnail.fittingSize.width) == module.menuBar.activeWidgets.first!.menuBarItem!.length)
             click(kind)
             let initialHeight = panels.first?.frame.height
             wait(0.65)
@@ -533,7 +518,9 @@ struct MonitorProbe {
             if let display = panel.screen {
                 precondition(panel.frame.minY >= display.visibleFrame.minY - 1)
             }
-            precondition(content.contains { ($0 as? PopupWrapper)?.contentLoaded == true })
+            let popup = content.compactMap { $0 as? PopupWrapper }.first!
+            precondition(popup.contentLoaded && !module.preview.contentLoaded)
+            precondition(content.contains { $0 is NSScrollView })
             _ = button(panel, "openActivityMonitor")
             if kind == .cpu {
                 precondition(initialHeight == panel.frame.height, "CPU height changed after opening")
@@ -557,13 +544,13 @@ struct MonitorProbe {
                 details.performClick(nil)
             }
             click(kind)
-            precondition(panels.isEmpty, "Second click must close \(module.name)")
+            precondition(panels.isEmpty && !popup.contentLoaded && popup.arrangedSubviews.isEmpty, "Second click must close \(module.name)")
             click(kind, settle: kind == .cpu ? 0.05 : 0.2)
             if kind == .cpu {
                 precondition(populatedCPURow(panel) != nil, "Baseline cleared the cached CPU process list")
             }
             checkSettingsButton(panel, kind: kind, service: service)
-            precondition(panels.isEmpty && !module.preview.contentLoaded && module.preview.window == nil)
+            precondition(panels.isEmpty && !module.preview.contentLoaded)
             checkSettings(kind, service: service)
             precondition(!module.preview.contentLoaded)
             print("PASS \(module.name) chart, \(panel.frame.size) popup, toggle, direct Cat settings and tabs")
@@ -606,6 +593,6 @@ struct MonitorProbe {
         service.stop()
         wait()
         precondition(panels.isEmpty && modules.values.allSatisfy { !$0.enabled && $0.menuBar.activeWidgets.isEmpty })
-        print("PASS switching, pinning, dismissal, native widget dimensions, re-enable, reset and shutdown")
+        print("PASS switching, pinning, dismissal, SwiftUI widget dimensions, re-enable, reset and shutdown")
     }
 }

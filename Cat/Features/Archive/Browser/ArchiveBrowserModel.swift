@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import SwiftUI
 
 @MainActor
 final class ArchiveBrowserModel: ObservableObject {
@@ -23,9 +22,11 @@ final class ArchiveBrowserModel: ObservableObject {
     @Published private(set) var previewURL: URL?
     @Published private(set) var previewName: String?
     @Published private(set) var previewText: String?
-    @Published private(set) var previewImage: NSImage?
+    @Published private(set) var previewImage: CGImage?
     @Published private(set) var previewError: String?
     @Published private(set) var outline = ArchiveBrowserOutline()
+    @Published private(set) var expandedFolders = Set<String>()
+    private var openedInitialTree = false
     @Published private(set) var fileCount = 0
     @Published private(set) var folderCount = 0
     @Published private(set) var archiveSize: Int64 = 0
@@ -35,10 +36,15 @@ final class ArchiveBrowserModel: ObservableObject {
     @Published var sortOrder = [ArchiveEntrySortComparator()] {
         didSet { if sortOrder != oldValue { updateVisibleEntries() } }
     }
+    private(set) var selectedFolderPaths = Set<String>()
     @Published var selectedIDs: [String] = [] {
         didSet {
+            selectedFolderPaths = Set(selectedIDs.compactMap { id in
+                guard let entry = index.byID[id], entry.isDirectory else { return nil }
+                return entry.normalizedPath
+            })
             guard selectedIDs != oldValue else { return }
-            // AppKit may send a double-click before SwiftUI observes the new selection.
+            // Invalidate the old preview synchronously, before handling a double click.
             resetPreview(keepingContent: showsPreview && selection != nil)
             if showsPreview { showPreview() }
         }
@@ -129,7 +135,7 @@ final class ArchiveBrowserModel: ObservableObject {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let sortOrder = self.sortOrder
         if query.isEmpty && filter == .all && ArchiveEntrySortComparator.isDefault(sortOrder) {
-            outline = ArchiveBrowserOutline(roots: index.children[folder] ?? [], children: index.children)
+            applyOutline(ArchiveBrowserOutline(roots: index.children[folder] ?? [], children: index.children))
             return
         }
         let snapshot = index
@@ -140,9 +146,64 @@ final class ArchiveBrowserModel: ObservableObject {
                 if !query.isEmpty { try await Task.sleep(for: .milliseconds(120)) }
                 let outline = try await snapshot.outline(folder: folder, query: query, filter: filter, sortOrder: sortOrder)
                 try Task.checkCancellation()
-                self?.outline = outline
+                self?.applyOutline(outline)
             } catch { /* A new query or closing the window cancels stale results. */ }
         }
+    }
+
+    // Keep the directory's original ID for selection. The expansion keys are
+    // normalized paths, shared by synthetic folders and names ending in "/".
+    private func applyOutline(_ next: ArchiveBrowserOutline) {
+        let restoringTree = outline.children.isEmpty && !next.children.isEmpty
+        outline = next
+        if isFiltering {
+            if !selectedIDs.isEmpty {
+                let visible = Set(next.roots.map(\.id))
+                selectedIDs.removeAll { !visible.contains($0) }
+            }
+            return
+        }
+        if !openedInitialTree, let root = next.roots.first {
+            openedInitialTree = true
+            if next.roots.count == 1, root.isDirectory { expandedFolders.insert(root.normalizedPath) }
+        }
+        if restoringTree, !selectedIDs.isEmpty {
+            var expanded = expandedFolders
+            for entry in selectedEntries {
+                var path = entry.normalizedPath
+                while let slash = path.lastIndex(of: "/") {
+                    path.removeSubrange(slash...)
+                    expanded.insert(path)
+                }
+            }
+            expandedFolders = expanded
+        }
+    }
+
+    func setExpanded(_ expanded: Bool, folder: String) {
+        if expanded {
+            expandedFolders.insert(folder)
+        } else {
+            expandedFolders.remove(folder)
+            let prefix = folder + "/"
+            selectedIDs.removeAll { index.byID[$0]?.normalizedPath.hasPrefix(prefix) == true }
+        }
+    }
+
+    func setAllExpanded(_ expanded: Bool) {
+        expandedFolders = expanded ? Set(outline.children.keys.filter { !$0.isEmpty }) : []
+        if !expanded { selectedIDs.removeAll { index.byID[$0]?.parent != folder } }
+    }
+
+    func entries(for ids: Set<String>) -> [ArchiveEntry] {
+        if ids.count == selectedIDs.count, ids == Set(selectedIDs) { return selectedEntries }
+        let matches = ids.compactMap { index.byID[$0] }
+        return matches.count < 2 ? matches : matches.sorted(using: sortOrder)
+    }
+
+    func select(_ ids: Set<String>) {
+        guard ids != Set(selectedIDs) else { return }
+        selectedIDs = entries(for: ids).map(\.id)
     }
 
     func load(password: String? = nil, selecting path: String? = nil) {
@@ -176,7 +237,7 @@ final class ArchiveBrowserModel: ObservableObject {
                 fileCount = built.entries.lazy.filter { !$0.isDirectory }.count
                 folderCount = built.entries.count - fileCount
                 archiveSize = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                outline = refreshed
+                applyOutline(refreshed)
                 if let path {
                     let id = built.byID[path]?.id ?? built.byID[path + "/"]?.id
                     selection = id
@@ -235,7 +296,7 @@ final class ArchiveBrowserModel: ObservableObject {
                 previewURL = prepared.file
                 previewName = entry.name
                 previewText = prepared.text
-                previewImage = prepared.image.map { NSImage(cgImage: $0, size: .zero) }
+                previewImage = prepared.image
                 if quickLookRequested { quickLookURL = prepared.file }
                 if let previous { Task { await ArchivePreparedPreview.removeDirectory(previous) } }
             } catch is CancellationError { return }
@@ -279,7 +340,7 @@ final class ArchiveBrowserModel: ObservableObject {
     }
 
     func extract(selection: [ArchiveEntry]? = nil, destination: URL? = nil,
-                 reveal: @escaping ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
+                 reveal: @escaping @MainActor ([URL]) -> Void = DesktopActions.reveal,
                  closeWindow: @escaping () -> Void) {
         guard !closed, !busy else { return }
         extracting = true

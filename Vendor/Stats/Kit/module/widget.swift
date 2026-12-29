@@ -9,7 +9,8 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import Combine
+import SwiftUI
 
 public enum widget_t: String, CaseIterable {
     case lineChart = "line_chart"
@@ -39,180 +40,99 @@ public enum widget_t: String, CaseIterable {
     }
 }
 
-public protocol widget_p: NSView {
-    var widthHandler: (() -> Void)? { get set }
-    var onClick: (() -> Void)? { get set }
+/// Reader callbacks are delivered on the main queue. A single model feeds
+/// both the status item and the live thumbnail in Cat's settings.
+public class WidgetWrapper: ObservableObject {
+    public let type: widget_t
+    public let title: String
+    let config: NSDictionary
+    public let objectWillChange = ObservableObjectPublisher()
 
-    func settings() -> NSView
-}
-
-open class WidgetWrapper: NSView, widget_p {
-    public var type: widget_t
-    public var title: String
-    public var widthHandler: (() -> Void)? = nil
-    public var onClick: (() -> Void)? = nil
-    public var shadowSize: CGSize
-    internal var queue: DispatchQueue
-    var pixelWidth: CGFloat { 1 / (window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1) }
-
-    public init(_ type: widget_t, title: String, frame: NSRect) {
+    init(_ type: widget_t, title: String, config: NSDictionary = [:]) {
         self.type = type
-        self.title = title
-        self.shadowSize = frame.size
-        self.queue = DispatchQueue(label: "eu.exelban.Stats.WidgetWrapper.\(type.rawValue).\(title)")
-
-        super.init(frame: frame)
-        self.autoresizingMask = [.minYMargin, .maxYMargin]
+        self.title = config["Title"] as? String ?? title
+        self.config = config
     }
 
-    required public init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    func key(_ option: String) -> String { "\(title)_\(type.rawValue)_\(option)" }
+
+    func flag(_ option: String, _ fallback: Bool = false) -> Bool {
+        Store.shared.bool(key: key(option), defaultValue: fallback)
     }
 
-    public func setWidth(_ width: CGFloat) {
-        var newWidth = width
-        if width == 0 || width == 1 {
-            newWidth = self.emptyView()
-        }
-
-        guard self.shadowSize.width != newWidth else { return }
-        self.shadowSize.width = newWidth
-
-        DispatchQueue.main.async {
-            self.setFrameSize(NSSize(width: newWidth, height: self.frame.size.height))
-            self.widthHandler?()
-        }
+    func choice(_ option: String, _ fallback: String) -> String {
+        Store.shared.string(key: key(option), defaultValue: fallback)
     }
 
-    public func emptyView() -> CGFloat {
-        let size: CGFloat = 15
-        let lineWidth = self.pixelWidth
-        let offset = lineWidth / 2
-        let width: CGFloat = (Constants.Widget.margin.x*2) + size + (lineWidth*2)
-
-        NSColor.textColor.set()
-
-        var circle = NSBezierPath()
-        circle = NSBezierPath(ovalIn: CGRect(x: Constants.Widget.margin.x+offset, y: 1+offset, width: size, height: size))
-        circle.stroke()
-        circle.lineWidth = lineWidth
-
-        let line = NSBezierPath()
-        line.move(to: NSPoint(x: 3, y: 3.5))
-        line.line(to: NSPoint(x: 13.5, y: 14))
-        line.lineWidth = lineWidth
-        line.stroke()
-
-        return width
+    func toggle(_ option: String, _ fallback: Bool = false, change: ((Bool) -> Void)? = nil) -> Binding<Bool> {
+        Binding(get: { self.flag(option, fallback) }, set: { value in
+            Store.shared.set(key: self.key(option), value: value)
+            change?(value)
+            self.redraw()
+        })
     }
 
-    // Readers finish on separate queues. Let AppKit commit their status
-    // items together without delaying the samples or popup callbacks.
-    private static let pendingRedraws = NSHashTable<WidgetWrapper>.weakObjects()
+    func selection(_ option: String, _ fallback: String, change: ((String) -> Void)? = nil) -> Binding<String> {
+        Binding(get: { self.choice(option, fallback) }, set: { value in
+            Store.shared.set(key: self.key(option), value: value)
+            change?(value)
+            self.redraw()
+        })
+    }
 
-    public func redraw() {
-        let pending = WidgetWrapper.pendingRedraws
-        let schedule = pending.count == 0
-        pending.add(self)
-        guard schedule else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) {
-            let widgets = pending.allObjects
-            pending.removeAllObjects()
-            for widget in widgets { widget.needsDisplay = true }
+    var alignment: HorizontalAlignment {
+        switch choice("alignment", "left") {
+        case "right": .trailing
+        case "center": .center
+        default: .leading
         }
     }
 
-    open func settings() -> NSView { return NSView() }
+    var colors: [SColor] {
+        let unsupported = config["Unsupported colors"] as? [String] ?? []
+        return SColor.allCases.filter { !unsupported.contains($0.key) && ($0 != .cluster || type == .barChart) }
+    }
 
-    open override func mouseDown(with event: NSEvent) {
-        if let f = self.onClick {
-            f()
-            return
+    func color(_ key: String, value: Double? = nil, pressure: RAMPressure = .normal, inverted: Bool = false) -> Color {
+        let color = SColor.fromString(key)
+        switch color {
+        case .monochrome: return inverted ? Color(nsColor: .textBackgroundColor) : .primary
+        case .pressure: return pressure.pressureColor()
+        case .utilization: return value?.usageColor() ?? .primary
+        case .systemAccent: return .accentColor
+        default: return color.color
         }
-        super.mouseDown(with: event)
+    }
+
+    public func redraw() { objectWillChange.send() }
+
+    @MainActor func display() -> AnyView { AnyView(EmptyView()) }
+    @MainActor func controls() -> AnyView { AnyView(EmptyView()) }
+    @MainActor public func settings() -> AnyView { AnyView(WidgetSettings(model: self)) }
+}
+
+private struct WidgetSettings: View {
+    @ObservedObject var model: WidgetWrapper
+    var body: some View { model.controls() }
+}
+
+struct WidgetContent: View {
+    @ObservedObject var model: WidgetWrapper
+    var resized: ((CGSize) -> Void)? = nil
+    var body: some View {
+        model.display()
+            .lineLimit(1)
+            .frame(minWidth: 6)
+            .frame(height: Constants.Widget.chartHeight)
+            .fixedSize()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { resized?($0) }
     }
 }
 
-/// AppKit can update the same status item several times per sample, including
-/// snapshots for menu bars with different appearances. Keep only this reading.
-public class BitmapWidget: WidgetWrapper {
-    private struct Frame: Hashable {
-        let appearance: NSAppearance.Name
-        let size: CGSize
-        let scale: CGFloat
-    }
-    private var images: [Frame: CGImage] = [:]
-
-    override public init(_ type: widget_t, title: String, frame: NSRect) {
-        super.init(type, title: title, frame: frame)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-        NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged(_:)),
-                                               name: NSColor.systemColorsDidChangeNotification, object: nil)
-    }
-
-    required public init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    public override var wantsUpdateLayer: Bool { true }
-
-    public override func redraw() {
-        images.removeAll(keepingCapacity: true)
-        super.redraw()
-    }
-
-    @objc private func systemColorsChanged(_ notification: Notification) {
-        invalidateImage()
-    }
-
-    func invalidateImage() {
-        images.removeAll(keepingCapacity: true)
-        needsDisplay = true
-    }
-
-    public override func setFrameSize(_ newSize: NSSize) {
-        let resized = frame.size != newSize
-        super.setFrameSize(newSize)
-        if resized { invalidateImage() }
-    }
-
-    public override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        invalidateImage()
-    }
-
-    public override func updateLayer() {
-        guard let layer, !bounds.isEmpty else { return }
-        let scale = window?.backingScaleFactor ?? layer.contentsScale
-        let key = Frame(appearance: effectiveAppearance.name, size: bounds.size, scale: scale)
-        if let image = images[key] {
-            if (layer.contents as AnyObject?) !== image { layer.contents = image }
-            return
-        }
-        let colorSpace = window?.colorSpace?.cgColorSpace ?? CGColorSpaceCreateDeviceRGB()
-        guard let context = CGContext(data: nil, width: Int(ceil(bounds.width * scale)),
-                                      height: Int(ceil(bounds.height * scale)), bitsPerComponent: 8, bytesPerRow: 0,
-                                      space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return }
-        context.scaleBy(x: scale, y: scale)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        effectiveAppearance.performAsCurrentDrawingAppearance { drawWidget() }
-        NSGraphicsContext.restoreGraphicsState()
-        let image = context.makeImage()
-        images[key] = image
-        layer.contents = image
-    }
-
-    public override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        drawWidget()
-    }
-
-    func drawWidget() {}
+/// Leave clicks and command-drag positioning to the system status button.
+private final class StatusHost: NSHostingView<WidgetContent> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
-
 
 public final class SWidget {
     public let type: widget_t
@@ -222,6 +142,7 @@ public final class SWidget {
     public var isActive: Bool { self.menuBarItem != nil }
 
     private let identifier: String
+    private var host: StatusHost?
 
     init(type: widget_t, config: module_c) {
         self.type = type
@@ -243,40 +164,53 @@ public final class SWidget {
         case .stack:
             self.item = StackWidget(title: self.module, config: options)
         case .label:
-            self.item = Label(title: self.module, config: options)
+            self.item = LabelWidget(title: self.module, config: options)
         case .tachometer:
             self.item = Tachometer(title: self.module)
         case .text:
             self.item = TextWidget(title: self.module)
         case .icon:
-            self.item = IconWidget(title: self.module, config: options, icon: config.icon)
+            self.item = IconWidget(title: self.module, config: options, symbol: config.symbol)
         }
-        self.item.identifier = NSUserInterfaceItemIdentifier(self.type.rawValue)
-        self.item.widthHandler = { [weak self] in
-            guard let self, let statusItem = self.menuBarItem, statusItem.length != self.item.frame.width else { return }
-            statusItem.length = self.item.frame.width
-        }
+    }
+
+    private func detach() {
+        host?.removeFromSuperview()
+        host = nil
+        menuBarItem = nil
+    }
+
+    // A fixed-size SwiftUI view reports its natural width even when the
+    // previous reading occupied less space. Resize only on width changes.
+    private func resize(_ size: CGSize) {
+        guard let host, let statusItem = menuBarItem, let button = statusItem.button else { return }
+        let width = ceil(size.width)
+        guard width > 0 else { return }
+        if statusItem.length != width { statusItem.length = width }
+        host.frame = CGRect(x: 0, y: (button.bounds.height - size.height) / 2, width: width, height: size.height)
     }
 
     func enable(reusing previous: SWidget? = nil) {
         guard self.menuBarItem == nil else { return }
         let statusItem: NSStatusItem
         if let previous, let existing = previous.menuBarItem {
-            previous.item.removeFromSuperview()
-            previous.menuBarItem = nil
+            previous.detach()
             statusItem = existing
-            statusItem.length = self.item.frame.width
         } else {
             restoreNSStatusItemPosition(id: self.identifier)
-            statusItem = NSStatusBar.system.statusItem(withLength: self.item.frame.width)
+            statusItem = NSStatusBar.system.statusItem(withLength: Constants.Widget.width)
             statusItem.autosaveName = self.identifier
         }
         self.menuBarItem = statusItem
         if let button = statusItem.button {
-            self.item.setFrameOrigin(NSPoint(x: 0, y: (button.bounds.height - self.item.frame.height) / 2))
-            button.addSubview(self.item)
+            let host = StatusHost(rootView: WidgetContent(model: item, resized: { [weak self] in
+                self?.resize($0)
+            }))
+            host.autoresizingMask = [.minYMargin, .maxYMargin]
+            self.host = host
+            button.addSubview(host)
+            resize(host.fittingSize)
         }
-        statusItem.button?.image = NSImage()
         statusItem.button?.toolTip = "\(localizedString(self.module)): \(self.type.name())"
         statusItem.button?.target = self
         statusItem.button?.action = #selector(self.togglePopup)
@@ -287,9 +221,8 @@ public final class SWidget {
     func disable() {
         guard let statusItem = self.menuBarItem else { return }
         saveNSStatusItemPosition(id: self.identifier)
-        self.item.removeFromSuperview()
+        detach()
         NSStatusBar.system.removeStatusItem(statusItem)
-        self.menuBarItem = nil
     }
 
     @objc func togglePopup() {
@@ -304,7 +237,14 @@ public final class SWidget {
     }
 }
 
+private struct MenuBarPreview: View {
+    let menu: MenuBar
+    var body: some View { WidgetContent(model: menu.selected.item) }
+}
+
+@Observable
 public final class MenuBar {
+    @MainActor public var preview: AnyView { AnyView(MenuBarPreview(menu: self)) }
     public let widgets: [SWidget]
     public var activeWidgets: [SWidget] { self.widgets.filter { $0.isActive } }
     public var onWidgetChange: (() -> Void)?
@@ -323,7 +263,7 @@ public final class MenuBar {
         self.selected = self.widgets.first { $0.type.rawValue == saved } ?? primary
     }
 
-    func select(_ widget: SWidget) {
+    public func select(_ widget: SWidget) {
         guard widget !== self.selected, self.widgets.contains(where: { $0 === widget }) else { return }
         if self.selected.isActive { widget.enable(reusing: self.selected) }
         self.selected = widget

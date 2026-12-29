@@ -54,6 +54,7 @@ struct CatMenuBarLabel: View {
 
 struct MenuBarView: View {
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
     @ObservedObject private var state: AppState
     @ObservedObject private var inputMethods: InputMethodService
     @State private var finderStatus: FinderExtensionStatus = .current
@@ -73,7 +74,7 @@ struct MenuBarView: View {
                     .disabled(true)
             case .inactive:
                 Button(AppLocalization.localized("Check Finder Extension…"), systemImage: "arrow.up.forward.square") {
-                    FinderExtensionStatus.openSystemSettings()
+                    openURL(FinderExtensionStatus.systemSettingsURL)
                 }
                 .help(AppLocalization.localized(FinderExtensionStatus.checkInstructions))
             case .unknown:
@@ -87,8 +88,8 @@ struct MenuBarView: View {
         Divider()
         ForEach(FileTool.allCases, id: \.self) { tool in
             if tool == .encrypt { Divider() }
-            Button(tool.title, systemImage: tool.icon) {
-                Task { await runtime.run(tool) }
+            FileToolButton(tool: tool, systemImage: tool.icon) { urls in
+                Task { await runtime.run(tool, urls: urls) }
             }
             .keyboardShortcut(tool == .openArchive ? KeyboardShortcut("o") : nil)
         }
@@ -111,6 +112,7 @@ struct MenuBarView: View {
             showSettingsWindow(openWindow: openWindow)
         }
         .keyboardShortcut(",")
+        .transferFolderPicker(runtime.actions.transferFolderPicker)
         Button(AppLocalization.localized("Quit"), systemImage: "power") {
             runtime.connection.sendQuit()
             Task { @MainActor in

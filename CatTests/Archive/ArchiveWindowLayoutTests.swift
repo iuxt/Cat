@@ -4,19 +4,42 @@ import Testing
 @testable import Cat
 
 @MainActor
+@Suite(.serialized)
 struct ArchiveWindowLayoutTests {
+    private func nextWindow(after previous: Set<Int>) async throws -> NSWindow {
+        for _ in 0..<120 {
+            if let window = NSApp.windows.first(where: {
+                !previous.contains($0.windowNumber) && $0.isVisible && $0.title == AppLocalization.localized("Archives")
+            }) { return window }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Archive window did not open"])
+    }
+
     @Test func closingConfigurationWindowPreservesItsFrame() async throws {
         let previous = Set(NSApp.windows.map(\.windowNumber))
         let presenter = ArchiveWindowPresenter()
         presenter.show(requests: [.init(operation: .compress, urls: [URL(fileURLWithPath: "/tmp/example.txt")])])
-        let window = try #require(NSApp.windows.first { !previous.contains($0.windowNumber) && $0.isVisible })
+        let window = try await nextWindow(after: previous)
         defer { window.orderOut(nil) }
         try await settle(window)
         let frame = window.frame
 
         window.performClose(nil)
         try await settle(window)
+        #expect(!window.isVisible)
+        #expect(window.frame == frame)
 
+        // Once the original request is released, an unrelated request
+        // must not collapse the old window during its final layout.
+        let otherTitle = UUID().uuidString
+        ToolWindowRequests.shared.show { _ in
+            Text(otherTitle).frame(width: 450, height: 220).navigationTitle(otherTitle)
+        }
+        defer { NSApp.windows.first { $0.title == otherTitle }?.close() }
+        try await settle(window)
+
+        #expect(NSApp.windows.contains { $0.title == otherTitle && $0.isVisible })
         #expect(!window.isVisible)
         #expect(window.frame == frame)
         withExtendedLifetime(presenter) {}
@@ -26,19 +49,16 @@ struct ArchiveWindowLayoutTests {
         let previous = Set(NSApp.windows.map(\.windowNumber))
         let presenter = ArchiveWindowPresenter()
         presenter.show(requests: [.init(operation: .compress, urls: [URL(fileURLWithPath: "/tmp/example.txt")])])
-        let window = try #require(NSApp.windows.first { !previous.contains($0.windowNumber) && $0.isVisible })
+        let window = try await nextWindow(after: previous)
         defer { window.performClose(nil) }
         try await settle(window)
         #expect(!window.styleMask.contains(.resizable))
         #expect(abs(window.contentLayoutRect.width - 400) <= 1)
         #expect(window.contentLayoutRect.height > 350)
         #expect(window.frame.height <= (window.screen?.visibleFrame.height ?? 10000) + 1)
-        let closeButton = try #require(window.standardWindowButton(.closeButton))
-        let picker = try #require(window.titlebarAccessoryViewControllers.first?.view)
-        let buttonCenter = closeButton.convert(NSPoint(x: closeButton.bounds.midX, y: closeButton.bounds.midY), to: nil)
-        let pickerCenter = picker.convert(NSPoint(x: picker.bounds.midX, y: picker.bounds.midY), to: nil)
-        #expect(abs(buttonCenter.y - pickerCenter.y) <= 1)
-        #expect(pickerCenter.x > window.contentLayoutRect.midX)
+        let toolbar = try #require(window.toolbar)
+        #expect(toolbar.isVisible)
+        #expect(!toolbar.items.isEmpty)
         withExtendedLifetime(presenter) {}
     }
 
@@ -54,9 +74,10 @@ struct ArchiveWindowLayoutTests {
         for format in [ArchiveCompressionFormat.zip, .sevenZip, .dmg] {
             var form = ArchiveFormState()
             form.format = format
-            let root = ArchiveView(model: model, maximumContentHeight: 700, contentHeightChanged: { height in
-                window.setContentSize(NSSize(width: 400, height: ceil(height)))
-            }, close: {}, minimumContentWidth: 400, form: form)
+            let root = ArchiveView(model: model, maximumContentHeight: 700, close: {}, minimumContentWidth: 400, form: form)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    window.setContentSize(NSSize(width: 400, height: ceil($0)))
+                }
             host.rootView = AnyView(root.id(UUID()))
             try await settle(window)
             heights.append(window.contentLayoutRect.height)
@@ -69,9 +90,11 @@ struct ArchiveWindowLayoutTests {
         expanded.volumeSizeText = "invalid volume"
         expanded.password = "password"
         expanded.confirmation = "different"
-        host.rootView = AnyView(ArchiveView(model: model, maximumContentHeight: 450, contentHeightChanged: { height in
-            window.setContentSize(NSSize(width: 400, height: ceil(height)))
-        }, close: {}, minimumContentWidth: 400, form: expanded).id(UUID()))
+        host.rootView = AnyView(ArchiveView(model: model, maximumContentHeight: 450, close: {}, minimumContentWidth: 400, form: expanded)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                window.setContentSize(NSSize(width: 400, height: ceil($0)))
+            }
+            .id(UUID()))
         try await settle(window)
         #expect(window.contentLayoutRect.height <= 451)
         #expect(window.contentLayoutRect.height >= 449)

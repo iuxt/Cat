@@ -1,4 +1,5 @@
-import AppKit
+import Sparkle
+import SwiftUI
 import Testing
 @testable import Cat
 
@@ -16,23 +17,21 @@ struct UpdaterTests {
     }
 
     @MainActor @Test func updateWindowUsesMatchingGitHubBodyAndLocalizedHistoryLink() async throws {
-        let selector = NSSelectorFromString("standardUserDriverWillShowReleaseNotesText:forUpdate:withBundleDisplayVersion:bundleVersion:")
-        #expect(ReleaseNotesDelegate().responds(to: selector))
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ReleaseResponse.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let release = try await GitHubRelease.latest(using: session)
         let notes = try #require(ReleaseNotes.render(release: release, version: "2.0.0", embedded: "Fallback"))
-        let lines = notes.string.split(whereSeparator: \.isNewline)
+        let lines = String(notes.characters).split(whereSeparator: \.isNewline)
         #expect(lines.first == "Highlights")
         let header = try #require(lines.dropFirst().first)
         #expect(header.hasPrefix(AppLocalization.localized("Changelog")))
         #expect(header.contains(AppLocalization.localized("Full commit history")))
-        #expect(notes.string.contains("• 更新 [Finder] *support* & `tools`"))
-        #expect(notes.string.contains(String(repeating: "long text ", count: 200).trimmingCharacters(in: .whitespaces)))
-        #expect(!notes.string.contains("Download the DMG"))
-        #expect(!notes.string.contains("Fallback"))
+        #expect(String(notes.characters).contains("• 更新 [Finder] *support* & `tools`"))
+        #expect(String(notes.characters).contains(String(repeating: "long text ", count: 200).trimmingCharacters(in: .whitespaces)))
+        #expect(!String(notes.characters).contains("Download the DMG"))
+        #expect(!String(notes.characters).contains("Fallback"))
         #expect(historyLink(notes) == "https://github.com/iuxt/Cat/compare/v1.0.0...v2.0.0")
     }
 
@@ -48,7 +47,7 @@ struct UpdaterTests {
         ]
         for release in releases {
             let notes = try #require(ReleaseNotes.render(release: release, version: "2.0.0", embedded: embedded))
-            #expect(notes.string.contains("Signed change"))
+            #expect(String(notes.characters).contains("Signed change"))
             #expect(historyLink(notes) == "https://github.com/iuxt/Cat/commits/v2.0.0")
         }
         #expect(ReleaseNotes.render(release: nil, version: "2.0.0", embedded: nil) == nil)
@@ -65,15 +64,15 @@ struct UpdaterTests {
         ] {
             let release = GitHubRelease(tagName: "v2.0.0", body: "A change\n\(footer)", draft: false, prerelease: false)
             let notes = try #require(ReleaseNotes.render(release: release, version: "2.0.0", embedded: nil))
-            #expect(notes.string.contains("A change"))
+            #expect(String(notes.characters).contains("A change"))
             #expect(historyLink(notes) == expected)
         }
     }
 
-    private func historyLink(_ notes: NSAttributedString) -> String? {
-        let range = (notes.string as NSString).range(of: AppLocalization.localized("Full commit history"))
-        guard range.location != NSNotFound else { return nil }
-        return (notes.attribute(.link, at: range.location, effectiveRange: nil) as? URL)?.absoluteString
+    private func historyLink(_ notes: AttributedString) -> String? {
+        notes.runs.first { run in
+            run.link != nil && String(notes.characters[run.range]) == AppLocalization.localized("Full commit history")
+        }?.link?.absoluteString
     }
 }
 

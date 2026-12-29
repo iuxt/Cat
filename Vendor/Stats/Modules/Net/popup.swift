@@ -9,7 +9,7 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
 import Kit
 
 // swiftlint:disable:next type_body_length
@@ -59,8 +59,6 @@ internal class Popup: PopupWrapper {
     private var publicIPv6View: NSView? = nil
     private var publicIPState = false
     private var connectivityEnabled = false
-    private weak var publicIPSwitch: NSSwitch?
-    var publicIPChanged: ((Bool) -> Void)?
     private var emojiCCState: Bool = true
 
     private var processesView: NSView? = nil
@@ -72,7 +70,6 @@ internal class Popup: PopupWrapper {
     private var chartScale: Scale = .none
     private var chartFixedScale: Int = 12
     private var chartFixedScaleSize: SizeUnit = .MB
-    private weak var chartPrefSection: PreferencesSection?
     private var connectivityChart: GridChartView? = nil
 
     private let processesCache = PopupCache<[Network_Process]>()
@@ -83,7 +80,7 @@ internal class Popup: PopupWrapper {
     private var latency: [Double] = []
     private var jitter: [Double] = []
 
-    public var locationPermissionAction: (() -> Void)?
+    var locationPermissionAction: ((@escaping () -> Void) -> Void)?
     private var locationPermissionButton: NSButton?
 
     private var base: DataSizeBase {
@@ -99,22 +96,8 @@ internal class Popup: PopupWrapper {
         (22*CGFloat(self.numberOfProcesses)) + (self.numberOfProcesses == 0 ? 0 : Constants.Popup.separatorHeight + 22)
     }
 
-    private var downloadColorState: SColor = .secondBlue
-    private var downloadColor: NSColor {
-        var value = NSColor.systemBlue
-        if let color = self.downloadColorState.additional as? NSColor {
-            value = color
-        }
-        return value
-    }
-    private var uploadColorState: SColor = .secondRed
-    private var uploadColor: NSColor {
-        var value = NSColor.systemRed
-        if let color = self.uploadColorState.additional as? NSColor {
-            value = color
-        }
-        return value
-    }
+    private var downloadColor = NSColor.systemBlue
+    private var uploadColor = NSColor.systemRed
 
     public init(_ module: ModuleType) {
         super.init(module, frame: NSRect(x: 0, y: 0, width: Constants.Popup.width, height: 0))
@@ -122,16 +105,8 @@ internal class Popup: PopupWrapper {
         self.spacing = 0
         self.orientation = .vertical
 
-        self.downloadColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_downloadColor", defaultValue: self.downloadColorState.key))
-        self.uploadColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_uploadColor", defaultValue: self.uploadColorState.key))
-        self.reverseOrderState = Store.shared.bool(key: "\(self.title)_reverseOrder", defaultValue: self.reverseOrderState)
-        self.chartHistory = Store.shared.int(key: "\(self.title)_chartHistory", defaultValue: self.chartHistory)
-        self.bandwidthHistory.resize(self.chartHistory)
-        self.chartScale = Scale.fromString(Store.shared.string(key: "\(self.title)_chartScale", defaultValue: self.chartScale.key))
-        self.chartFixedScale = Store.shared.int(key: "\(self.title)_chartFixedScale", defaultValue: self.chartFixedScale)
-        self.chartFixedScaleSize = SizeUnit.fromString(Store.shared.string(key: "\(self.title)_chartFixedScaleSize", defaultValue: self.chartFixedScaleSize.key))
-        self.interfaceDetailsState = Store.shared.bool(key: "\(self.title)_interfaceDetails", defaultValue: self.interfaceDetailsState)
-        self.emojiCCState = Store.shared.bool(key: "\(self.title)_emojiCC", defaultValue: self.emojiCCState)
+        self.interfaceDetailsState = Store.shared.bool(key: "\(self.title)_interfaceDetails", defaultValue: false)
+        self.reloadPreferences()
     }
 
     required init?(coder: NSCoder) {
@@ -461,7 +436,11 @@ internal class Popup: PopupWrapper {
         if self.usageCache.value?.wifiLocationAuthorization == .denied {
             (self.window as? PopupWindow)?.dismissIfUnlocked()
         }
-        action()
+        action {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+                NSWorkspace.shared.open(url)
+            }
+        }
     }
 
     public func usageCallback(_ value: Network_Usage) {
@@ -717,14 +696,13 @@ internal class Popup: PopupWrapper {
         self.processes?.update(list) { process in
             let upload = Units(bytes: Int64(process.upload)).getReadableSpeed(base: self.base, unit: self.speedUnit)
             let download = Units(bytes: Int64(process.download)).getReadableSpeed(base: self.base, unit: self.speedUnit)
-            return ([download, upload], nil)
+            return [download, upload]
         }
     }
 
     func setNetworkOptions(publicIP: Bool, connectivity: Bool) {
         if self.publicIPState != publicIP {
             self.publicIPState = publicIP
-            self.publicIPSwitch?.state = publicIP ? .on : .off
             self.usageCache.value?.raddr = Network_addr()
             if self.contentLoaded {
                 if publicIP {
@@ -753,118 +731,34 @@ internal class Popup: PopupWrapper {
         if self.contentLoaded { self.renderConnectivity(nil) }
     }
 
-    // MARK: - Settings
-
-    public override func settings() -> NSView? {
-        let view = SettingsContainerView()
-        view.addArrangedSubview(self.keyboardShortcutSettings())
-
-        let chartSection = PreferencesSection(group: "Chart history settings", [
-            PreferencesRow(localizedString("Chart history"), component: self.selectView(
-                action: #selector(self.togglechartHistory),
-                items: LineChartHistory,
-                selected: "\(self.chartHistory)"
-            )),
-            PreferencesRow(localizedString("Main chart scaling"), component: self.selectView(
-                action: #selector(self.toggleChartScale),
-                items: Scale.allCases,
-                selected: self.chartScale.key
-            )),
-            PreferencesRow(localizedString("Scale value"), component: StepperInput(
-                self.chartFixedScale, range: NSRange(location: 1, length: 1023),
-                unit: self.chartFixedScaleSize.key, units: SizeUnit.allCases,
-                callback: self.toggleFixedScale, unitCallback: self.toggleFixedScaleSize
-            )),
-            PreferencesRow(localizedString("Swap upload and download"), component: self.switchView(
-                action: #selector(self.toggleReverseOrder),
-                state: self.reverseOrderState
-            ))
-        ])
-        view.addArrangedSubview(chartSection)
-        self.chartPrefSection = chartSection
-        self.chartPrefSection?.setRowVisibility(2, newState: self.chartScale == .fixed)
-
-        view.addArrangedSubview(PreferencesSection(group: "Colors", [
-            PreferencesRow(localizedString("Color of download"), component: self.colorSelectView(
-                action: #selector(self.toggleDownloadColor),
-                items: SColor.allColors,
-                selected: self.downloadColorState.key
-            )),
-            PreferencesRow(localizedString("Color of upload"), component: self.colorSelectView(
-                action: #selector(self.toggleUploadColor),
-                items: SColor.allColors,
-                selected: self.uploadColorState.key
-            ))
-        ]))
-
-        let publicIP = self.switchView(action: #selector(self.togglePublicIP), state: self.publicIPState)
-        self.publicIPSwitch = publicIP
-        view.addArrangedSubview(PreferencesSection(group: "Address display", [
-            PreferencesRow(localizedString("Public IP"), component: publicIP),
-            PreferencesRow(localizedString("Show country code instead of emoji"), component: self.switchView(
-                action: #selector(self.toggleEmojiCC),
-                state: !self.emojiCCState
-            ))
-        ]))
-
-        return view
-    }
-
-    @objc private func toggleUploadColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.uploadColorState = SColor.fromString(key, defaultValue: self.uploadColorState)
-        Store.shared.set(key: "\(self.title)_uploadColor", value: self.uploadColorState.key)
-        self.uploadRow?.setColor(self.uploadColor)
-        if let color = self.uploadColorState.additional as? NSColor {
-            self.processes?.setColor(1, color)
-            self.uploadColorView?.layer?.backgroundColor = color.cgColor
-            self.chart?.setColors(out: color)
+    override func reloadPreferences() {
+        let history = Store.shared.int(key: "\(title)_chartHistory", defaultValue: 180)
+        if history != chartHistory {
+            chartHistory = history
+            bandwidthHistory.resize(history)
+            chart?.reinit(history)
         }
+        downloadColor = popupColor("downloadColor", .secondBlue)
+        uploadColor = popupColor("uploadColor", .secondRed)
+        reverseOrderState = Store.shared.bool(key: "\(title)_reverseOrder", defaultValue: false)
+        chartScale = Scale.fromString(Store.shared.string(key: "\(title)_chartScale", defaultValue: Scale.none.key))
+        chartFixedScale = Store.shared.int(key: "\(title)_chartFixedScale", defaultValue: 12)
+        chartFixedScaleSize = SizeUnit.fromString(Store.shared.string(key: "\(title)_chartFixedScaleSize", defaultValue: SizeUnit.MB.key))
+        emojiCCState = Store.shared.bool(key: "\(title)_emojiCC", defaultValue: true)
+
+        guard contentLoaded else { return }
+        downloadRow?.setColor(downloadColor)
+        uploadRow?.setColor(uploadColor)
+        processes?.setColor(0, downloadColor)
+        processes?.setColor(1, uploadColor)
+        downloadColorView?.layer?.backgroundColor = downloadColor.cgColor
+        uploadColorView?.layer?.backgroundColor = uploadColor.cgColor
+        chart?.setColors(in: downloadColor, out: uploadColor)
+        chart?.setReverseOrder(reverseOrderState)
+        chart?.setScale(chartScale, Double(chartFixedScaleSize.toBytes(chartFixedScale)))
+        replay(usageCache, render: renderUsage)
     }
-    @objc private func toggleDownloadColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.downloadColorState = SColor.fromString(key, defaultValue: self.downloadColorState)
-        Store.shared.set(key: "\(self.title)_downloadColor", value: self.downloadColorState.key)
-        self.downloadRow?.setColor(self.downloadColor)
-        if let color = self.downloadColorState.additional as? NSColor {
-            self.processes?.setColor(0, color)
-            self.downloadColorView?.layer?.backgroundColor = color.cgColor
-            self.chart?.setColors(in: color)
-        }
-    }
-    @objc private func toggleReverseOrder(_ sender: NSControl) {
-        self.reverseOrderState = controlState(sender)
-        self.chart?.setReverseOrder(self.reverseOrderState)
-        Store.shared.set(key: "\(self.title)_reverseOrder", value: self.reverseOrderState)
-        self.display()
-    }
-    @objc private func togglechartHistory(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
-        self.chartHistory = value
-        self.bandwidthHistory.resize(value)
-        Store.shared.set(key: "\(self.title)_chartHistory", value: value)
-        self.chart?.reinit(self.chartHistory)
-    }
-    @objc private func toggleChartScale(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String,
-              let value = Scale.allCases.first(where: { $0.key == key }) else { return }
-        self.chartScale = value
-        self.chart?.setScale(self.chartScale, Double(self.chartFixedScaleSize.toBytes(self.chartFixedScale)))
-        self.chartPrefSection?.setRowVisibility(2, newState: self.chartScale == .fixed)
-        Store.shared.set(key: "\(self.title)_chartScale", value: key)
-        self.display()
-    }
-    @objc private func toggleFixedScale(_ newValue: Int) {
-        self.chartFixedScale = newValue
-        self.chart?.setScale(self.chartScale, Double(self.chartFixedScaleSize.toBytes(newValue)))
-        Store.shared.set(key: "\(self.title)_chartFixedScale", value: newValue)
-    }
-    private func toggleFixedScaleSize(_ newValue: KeyValue_p) {
-        guard let newUnit = newValue as? SizeUnit else { return }
-        self.chartFixedScaleSize = newUnit
-        Store.shared.set(key: "\(self.title)_chartFixedScaleSize", value: self.chartFixedScaleSize.key)
-        self.display()
-    }
+
     @objc private func toggleInterfaceDetails() {
         self.interfaceDetailsState = !self.interfaceDetailsState
         Store.shared.set(key: "\(self.title)_interfaceDetails", value: self.interfaceDetailsState)
@@ -890,14 +784,6 @@ internal class Popup: PopupWrapper {
         }
 
         self.resizeToFitContent()
-    }
-    @objc private func togglePublicIP(_ sender: NSSwitch) {
-        self.publicIPChanged?(sender.state == .on)
-        sender.state = self.publicIPState ? .on : .off
-    }
-    @objc private func toggleEmojiCC(_ sender: NSControl) {
-        self.emojiCCState = !controlState(sender)
-        Store.shared.set(key: "\(self.title)_emojiCC", value: self.emojiCCState)
     }
 
     // MARK: - helpers

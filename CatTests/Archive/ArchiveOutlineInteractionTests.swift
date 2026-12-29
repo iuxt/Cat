@@ -32,26 +32,28 @@ struct ArchiveOutlineInteractionTests {
         #expect(labels.contains(AppLocalization.localized("Extract Selected…")))
         #expect(window.title == archive.lastPathComponent)
         let outline = try #require(Self.outline(in: host))
+        try await waitUntil(host) { outline.numberOfRows == 3 }
         let rootItem = try #require(outline.item(atRow: 0))
         #expect(outline.isItemExpanded(rootItem))
-        let folder = try #require((0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) as? ArchiveOutlineView.Node }
-            .first { $0.entry.normalizedPath == "temp/data" })
+        let folder = try #require(outline.item(atRow: 1))
         outline.expandItem(folder)
-        let config = try #require((0..<outline.numberOfRows).compactMap { outline.item(atRow: $0) as? ArchiveOutlineView.Node }
-            .first { $0.entry.name == "config.json" })
-        outline.selectRowIndexes(IndexSet(integer: outline.row(forItem: config)), byExtendingSelection: false)
+        try await waitUntil(host) { outline.numberOfRows == 5 }
+        let config = try #require(model.entries.first { $0.name == "config.json" })
+        // The root and data directories, then certs, config.json and run.sh.
+        outline.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
         try await waitUntil(host) { model.previewText == contents }
-        #expect(model.selection == config.entry.id)
+        #expect(model.selection == config.id)
         #expect(model.fileCount == 2)
         #expect(model.folderCount == 3)
         let previousTree = model.outline.id
-        outline.sortDescriptors = [NSSortDescriptor(key: "size", ascending: false)]
+        model.sortOrder = [.init(field: .size, order: .reverse)]
         try await waitUntil(host) { model.outline.id != previousTree && outline.selectedRow >= 0 }
-        #expect(model.selection == config.entry.id)
-        #expect((outline.item(atRow: outline.selectedRow) as? ArchiveOutlineView.Node)?.entry.id == config.entry.id)
-        #expect(outline.isItemExpanded(folder))
+        #expect(model.selection == config.id)
+        #expect(outline.selectedRow == 3)
+        #expect(outline.isItemExpanded(outline.item(atRow: 1)))
         let scroll = try #require(outline.enclosingScrollView)
-        #expect(outline.tableColumns.filter { !$0.isHidden }.map(\.identifier.rawValue) == ["name", "size", "modified", "kind"])
+        let titles = ["Name", "Size", "Date Modified", "Kind"].map { AppLocalization.localized($0) }
+        #expect(outline.tableColumns.filter { !$0.isHidden }.map(\.title) == titles)
         #expect(outline.rect(ofColumn: 3).maxX <= scroll.contentSize.width + 1)
         window.setContentSize(NSSize(width: 1060, height: 500))
         try await waitUntil(host) {
@@ -59,7 +61,7 @@ struct ArchiveOutlineInteractionTests {
                 && outline.rect(ofColumn: 3).maxX <= scroll.contentSize.width + 1
         }
 
-        let indices = IndexSet([outline.row(forItem: config), outline.row(forItem: folder)])
+        let indices = IndexSet([1, 3])
         outline.selectRowIndexes(indices, byExtendingSelection: false)
         try await waitUntil(host) { model.selectedIDs.count == 2 && model.previewURL == nil }
         #expect(outline.selectedRowIndexes == indices)
@@ -67,8 +69,8 @@ struct ArchiveOutlineInteractionTests {
         try await waitUntil(host) { model.outline.children.isEmpty && model.outline.roots.count == 2 && model.previewText == contents }
         #expect(model.outline.roots.allSatisfy { !$0.isDirectory })
         model.filter = .all
-        try await waitUntil(host) { !model.outline.children.isEmpty && outline.row(forItem: config) >= 0 }
-        #expect(model.selection == config.entry.id)
+        try await waitUntil(host) { !model.outline.children.isEmpty && outline.numberOfRows == 5 && outline.selectedRow == 3 }
+        #expect(model.selection == config.id)
         window.makeFirstResponder(outline)
         let find = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command,
@@ -82,6 +84,16 @@ struct ArchiveOutlineInteractionTests {
         try await waitUntil(host) { model.search == "config" }
         try await waitUntil(host) { model.outline.roots.map(\.name) == ["config.json"] }
         #expect(model.previewText == contents)
+
+        window.makeFirstResponder(outline)
+        let info = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "i", charactersIgnoringModifiers: "i", isARepeat: false, keyCode: 34
+        ))
+        window.sendEvent(info)
+        try await waitUntil(host) { window.attachedSheet != nil }
+        if let sheet = window.attachedSheet { window.endSheet(sheet) }
     }
 
     @Test func verificationToastPreservesOutlineLayoutAndDismisses() async throws {
@@ -110,7 +122,7 @@ struct ArchiveOutlineInteractionTests {
         #expect(scroll.convert(scroll.bounds, to: host) == originalFrame)
     }
 
-    private static func outline(in view: NSView) -> NSOutlineView? {
+    static func outline(in view: NSView) -> NSOutlineView? {
         if let outline = view as? NSOutlineView { return outline }
         for child in view.subviews {
             if let outline = outline(in: child) { return outline }
@@ -118,10 +130,10 @@ struct ArchiveOutlineInteractionTests {
         return nil
     }
 
-    private func waitUntil(_ host: NSView, condition: () -> Bool) async throws {
+    private func waitUntil(_ host: NSView, sourceLocation: SourceLocation = #_sourceLocation, condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !condition() {
-            guard ContinuousClock.now < deadline else { throw CocoaError(.fileReadUnknown) }
+            try #require(ContinuousClock.now < deadline, "Timed out waiting for archive table update", sourceLocation: sourceLocation)
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(20))
         }
@@ -145,22 +157,36 @@ extension ArchiveOutlineInteractionTests {
         let window = NSWindow(contentRect: NSRect(x: -8000, y: -5000, width: 1200, height: 720),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host
-        defer { window.contentView = nil }
-        model.load()
+        window.orderBack(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
         try await waitUntil(host) { !model.loading && !model.entries.isEmpty && Self.outline(in: host) != nil }
         let outline = try #require(Self.outline(in: host))
-        let coordinator = try #require(outline.delegate as? ArchiveOutlineView.Coordinator)
+        func contextMenu(row: Int) throws -> NSMenu {
+            let y = row < 0 ? outline.bounds.maxY - 5 : outline.rect(ofRow: row).midY
+            let event = try #require(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: outline.convert(NSPoint(x: 45, y: y), to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            let menu = try #require(outline.menu(for: event))
+            menu.update()
+            return menu
+        }
         #expect(model.canEdit)
-        let blank = try #require(coordinator.contextMenu(row: -1))
+        let blank = try contextMenu(row: -1)
         #expect(blank.item(withTitle: AppLocalization.localized("Add Files…"))?.isEnabled == true)
-        let rootMenu = try #require(coordinator.contextMenu(row: 0))
+        let rootMenu = try contextMenu(row: 0)
         #expect(rootMenu.item(withTitle: AppLocalization.localized("Replace File…")) == nil)
-        #expect(model.selectedEntry?.name == "files")
+        // SwiftUI leaves the current selection alone until an action runs.
+        #expect(rootMenu.item(withTitle: AppLocalization.localized("Collapse")) != nil)
+        outline.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        try await waitUntil(host) { model.selectedEntry?.name == "files" }
 
         model.search = "txt"
         try await waitUntil(host) { model.outline.roots.count == 2 && outline.numberOfRows == 2 && model.selection == nil }
         outline.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
-        let multi = try #require(coordinator.contextMenu(row: 1))
+        try await waitUntil(host) { model.selectedIDs.count == 2 }
+        let multi = try contextMenu(row: 1)
         #expect(model.selectedEntries.count == 2)
         #expect(multi.item(withTitle: AppLocalization.localized("Rename Archive Item…")) == nil)
         let delete = String(format: AppLocalization.localized("Delete %lld Items from Archive…"), Int64(2))
@@ -171,9 +197,12 @@ extension ArchiveOutlineInteractionTests {
         try await waitUntil(host) { !model.extracting }
         let urls = try #require(board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL])
         #expect(urls.count == 2)
-        outline.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
-        let menu = try #require(coordinator.contextMenu(row: 0))
-        #expect(model.selectedEntry?.name == "first.txt")
+        #expect(Self.outline(in: host) === outline)
+        #expect(model.outline.roots.map(\.name) == ["first.txt", "second.txt"])
+        model.selection = model.outline.roots.last?.id
+        try await waitUntil(host) { outline.selectedRowIndexes == IndexSet(integer: 1) }
+        #expect(model.selectedEntry?.name == "second.txt")
+        let menu = try contextMenu(row: 0)
         #expect(menu.item(withTitle: AppLocalization.localized("Open With"))?.submenu?.items.isEmpty == false)
         #expect(menu.item(withTitle: AppLocalization.localized("Replace File…"))?.isEnabled == true)
         let show = menu.indexOfItem(withTitle: AppLocalization.localized("Show in Containing Folder"))

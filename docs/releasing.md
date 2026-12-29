@@ -90,9 +90,9 @@ python3 scripts/test-dmg.py
 
 ## Sparkle 应用内更新
 
-在「设置 → 关于 → 检查更新」手动启动 Sparkle。应用读取 GitHub 最新正式 Release 的 [appcast.xml](https://github.com/iuxt/Cat/releases/latest/download/appcast.xml)，检查签名和应用标识，再根据 `CFBundleVersion` 判断是否有更新。主应用和扩展的构建版本均跟随 `VERSION`，发布新版时需递增。应用默认不在后台检查或安装。
+在「设置 → 关于 → 检查更新」手动启动 Sparkle。Cat 通过 `SPUUserDriver` 用 SwiftUI 显示版本说明、下载进度、错误提示和安装选项。Sparkle 负责检查更新、验证签名、下载、安装和重新启动。应用读取 GitHub 最新正式 Release 的 [appcast.xml](https://github.com/iuxt/Cat/releases/latest/download/appcast.xml)，检查签名和应用标识，再根据 `CFBundleVersion` 判断是否有更新。主应用和扩展的构建版本均跟随 `VERSION`，发布新版时需递增。应用默认不在后台检查或安装。
 
-手动检查时，应用会先通过 GitHub Releases API 读取最新正式版正文，最多等待 3 秒。更新窗口仅使用标签与 Sparkle 检出的版本一致的正文，显示补充说明、更新日志和完整提交记录链接。发布时，脚本也会将不含安装说明的 Markdown 嵌入签名清单。API 限流、超时、正文缺失或版本不一致时，窗口使用清单中的日志。旧版 HTML 清单仍由 Sparkle 按原方式显示。
+手动检查时，应用会先通过 GitHub Releases API 读取最新正式版正文，最多等待 3 秒。更新窗口仅使用标签与 Sparkle 检出的版本一致的正文，显示补充说明、更新日志和完整提交记录链接。发布时，脚本也会将不含安装说明的 Markdown 嵌入签名清单。API 限流、超时、正文缺失或版本不一致时，窗口使用清单中的日志。旧版 HTML 说明通过 SwiftUI 的 `WebView` 显示，禁用脚本和外部资源，点击网页链接会打开默认浏览器。
 
 Release 工作流仅在生成更新清单时读取 GitHub Actions 仓库密钥 `SPARKLE_PRIVATE_KEY`。值为 Sparkle 导出的 Base64 格式 Ed25519 私钥。对应公钥保存在主应用 `Info.plist` 的 `SUPublicEDKey`。私钥应保存在仓库外并妥善备份。Sparkle 签名和 Apple 代码签名相互独立。
 

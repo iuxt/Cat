@@ -9,18 +9,15 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import AppKit
 import Kit
 
 internal class Popup: PopupWrapper {
     private var driveHistories: [String: NetworkChartData] = [:]
     private var chartHistory: Int = 180
-    private var mainColorState: SColor = .secondBlue
-    private var mainColor: NSColor { self.mainColorState.additional as? NSColor ?? NSColor.systemBlue }
-    private var readColorState: SColor = .secondBlue
-    private var readColor: NSColor { self.readColorState.additional as? NSColor ?? NSColor.systemBlue }
-    private var writeColorState: SColor = .secondRed
-    private var writeColor: NSColor { self.writeColorState.additional as? NSColor ?? NSColor.systemRed }
+    private var mainColor = NSColor.systemBlue
+    private var readColor = NSColor.systemBlue
+    private var writeColor = NSColor.systemRed
     private var reverseOrderState: Bool = false
     private var base: DataSizeBase {
         DataSizeBase(rawValue: Store.shared.string(key: "\(self.title)_base", defaultValue: DataSizeBase.byte.rawValue)) ?? .byte
@@ -54,7 +51,6 @@ internal class Popup: PopupWrapper {
     private var mainDiskID: String?
     private var capacity: Disks?
     private var activity: Disks?
-    private var settingsLoaded: Bool = false
 
     private var numberOfProcesses: Int {
         Store.shared.int(key: "\(self.title)_processes", defaultValue: 5)
@@ -65,8 +61,6 @@ internal class Popup: PopupWrapper {
     private var processes: ProcessesView? = nil
     private var processesView: NSView? = nil
 
-    private let settingsSection = PreferencesSection(group: "Disks to show")
-    private var settingsNames: [String: String] = [:]
     private var smartValues: [String: smart_t] = [:]
 
     public init(_ module: ModuleType) {
@@ -76,12 +70,7 @@ internal class Popup: PopupWrapper {
         self.distribution = .fill
         self.spacing = 0
 
-        self.chartHistory = Store.shared.int(key: "\(self.title)_chartHistory", defaultValue: self.chartHistory)
-        self.activityHistory.resize(self.chartHistory)
-        self.mainColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_mainColor", defaultValue: self.mainColorState.key))
-        self.readColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_readColor", defaultValue: self.readColorState.key))
-        self.writeColorState = SColor.fromString(Store.shared.string(key: "\(self.title)_writeColor", defaultValue: self.writeColorState.key))
-        self.reverseOrderState = Store.shared.bool(key: "\(self.title)_reverseOrder", defaultValue: self.reverseOrderState)
+        self.reloadPreferences()
     }
 
     required init?(coder: NSCoder) {
@@ -264,7 +253,6 @@ internal class Popup: PopupWrapper {
 
         self.driveHistories = self.driveHistories.filter { keys.contains($0.key) }
 
-        if self.settingsLoaded { self.updateSettings(value) }
         guard self.contentLoaded, let disks = self.disks else { return }
 
         self.chart?.superview?.isHidden = mainDiskID == nil
@@ -278,7 +266,7 @@ internal class Popup: PopupWrapper {
 
         self.circle?.alphaValue = mainDisk == nil ? 0 : 1
         self.circle?.setValue(percentage)
-        self.circle?.setSegments([ColorValue(percentage, color: self.mainColor)])
+        self.circle?.setSegments([PopupColorValue(percentage, color: self.mainColor)])
 
         self.freeField?.stringValue = mainDisk.map { DiskSize(min($0.free, $0.size)).getReadableMemory() } ?? "n/a"
         self.usedField?.stringValue = mainDisk.map { DiskSize(max($0.size - $0.free, 0)).getReadableMemory() } ?? "n/a"
@@ -303,7 +291,7 @@ internal class Popup: PopupWrapper {
                     width: Constants.Popup.width,
                     drive: drive,
                     history: history,
-                    resize: self.resizeToFitContent
+                    resize: { [weak self] in self?.resizeToFitContent() }
                 )
                 if let activity = self.activity?.first(where: { $0.uuid == drive.uuid }) {
                     view.updateStats(stats: activity.activity)
@@ -312,25 +300,6 @@ internal class Popup: PopupWrapper {
                 if let smart = self.smartValues[drive.uuid] {
                     view.updateSMART(smart)
                 }
-            }
-        }
-    }
-
-    private func updateSettings(_ value: Disks) {
-        let drives = value.array
-        for (id, name) in self.settingsNames where !drives.contains(where: { $0.uuid == id && $0.mediaName == name }) {
-            self.settingsSection.delete(id)
-            self.settingsNames.removeValue(forKey: id)
-        }
-        value.forEach { (drive: drive) in
-            if !self.settingsSection.contains(drive.uuid) {
-                let btn = self.switchView(
-                    action: #selector(self.toggleDisk),
-                    state: drive.popupState
-                )
-                btn.identifier = NSUserInterfaceItemIdentifier(drive.uuid)
-                self.settingsSection.add(PreferencesRow(drive.mediaName, id: drive.uuid, component: btn))
-                self.settingsNames[drive.uuid] = drive.mediaName
             }
         }
     }
@@ -385,7 +354,7 @@ internal class Popup: PopupWrapper {
         self.processes?.update(list, empty: "-") { process in
             let write = Units(bytes: Int64(process.write)).getReadableSpeed(base: process.base, unit: process.speedUnit)
             let read = Units(bytes: Int64(process.read)).getReadableSpeed(base: process.base, unit: process.speedUnit)
-            return ([read, write], nil)
+            return [read, write]
         }
     }
 
@@ -403,97 +372,28 @@ internal class Popup: PopupWrapper {
         })
     }
 
-    // MARK: - Settings
-
-    public override func settings() -> NSView? {
-        self.settingsLoaded = true
-        if let capacity = self.capacity { self.updateSettings(capacity) }
-        let view = SettingsContainerView()
-        view.addArrangedSubview(self.keyboardShortcutSettings())
-
-        view.addArrangedSubview(PreferencesSection(group: "Chart history settings", [
-            PreferencesRow(localizedString("Chart history"), component: self.selectView(
-                action: #selector(self.toggleChartHistory),
-                items: LineChartHistory,
-                selected: "\(self.chartHistory)"
-            )),
-            PreferencesRow(localizedString("Swap reads and writes"), component: self.switchView(
-                action: #selector(self.toggleReverseOrder),
-                state: self.reverseOrderState
-            ))
-        ]))
-
-        view.addArrangedSubview(PreferencesSection(group: "Colors", [
-            PreferencesRow(localizedString("Used space"), component: self.colorSelectView(
-                action: #selector(self.toggleMainColor),
-                items: SColor.allColors.filter({ $0 != .monochrome }),
-                selected: self.mainColorState.key
-            )),
-            PreferencesRow(localizedString("Write color"), component: self.colorSelectView(
-                action: #selector(self.toggleWriteColor),
-                items: SColor.allColors,
-                selected: self.writeColorState.key
-            )),
-            PreferencesRow(localizedString("Read color"), component: self.colorSelectView(
-                action: #selector(self.toggleReadColor),
-                items: SColor.allColors,
-                selected: self.readColorState.key
-            ))
-        ]))
-
-        view.addArrangedSubview(self.settingsSection)
-
-        return view
-    }
-
-    @objc private func toggleMainColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.mainColorState = SColor.fromString(key, defaultValue: self.mainColorState)
-        Store.shared.set(key: "\(self.title)_mainColor", value: self.mainColorState.key)
-    }
-    @objc private func toggleWriteColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.writeColorState = SColor.fromString(key, defaultValue: self.writeColorState)
-        Store.shared.set(key: "\(self.title)_writeColor", value: self.writeColorState.key)
-        self.chart?.setColors(out: self.writeColor)
-        if let color = self.writeColorState.additional as? NSColor {
-            self.processes?.setColor(1, color)
-            for view in self.diskViews {
-                view.setChartColor(write: color)
-            }
+    override func reloadPreferences() {
+        let history = Store.shared.int(key: "\(title)_chartHistory", defaultValue: 180)
+        if history != chartHistory {
+            chartHistory = history
+            activityHistory.resize(history)
+            chart?.reinit(history)
         }
-    }
-    @objc private func toggleReadColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.readColorState = SColor.fromString(key, defaultValue: self.readColorState)
-        Store.shared.set(key: "\(self.title)_readColor", value: self.readColorState.key)
-        self.chart?.setColors(in: self.readColor)
-        if let color = self.readColorState.additional as? NSColor {
-            self.processes?.setColor(0, color)
-            for view in self.diskViews {
-                view.setChartColor(read: color)
-            }
+        mainColor = popupColor("mainColor", .secondBlue)
+        readColor = popupColor("readColor", .secondBlue)
+        writeColor = popupColor("writeColor", .secondRed)
+        reverseOrderState = Store.shared.bool(key: "\(title)_reverseOrder", defaultValue: false)
+
+        guard contentLoaded else { return }
+        chart?.setColors(in: readColor, out: writeColor)
+        chart?.setReverseOrder(reverseOrderState)
+        processes?.setColor(0, readColor)
+        processes?.setColor(1, writeColor)
+        if let capacity { capacityCallback(capacity, mainDiskID: mainDiskID) }
+        for view in diskViews {
+            view.setChartColor(read: readColor, write: writeColor)
+            view.setChartReverseOrder(reverseOrderState)
         }
-    }
-    @objc private func toggleChartHistory(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String, let value = Int(key) else { return }
-        self.chartHistory = value
-        self.activityHistory.resize(value)
-        Store.shared.set(key: "\(self.title)_chartHistory", value: value)
-        self.chart?.reinit(value)
-    }
-    @objc private func toggleReverseOrder(_ sender: NSControl) {
-        self.reverseOrderState = controlState(sender)
-        self.chart?.setReverseOrder(self.reverseOrderState)
-        for view in self.diskViews {
-            view.setChartReverseOrder(self.reverseOrderState)
-        }
-        Store.shared.set(key: "\(self.title)_reverseOrder", value: self.reverseOrderState)
-        self.display()
-    }
-    @objc private func toggleDisk(_ sender: NSControl) {
-        guard let id = sender.identifier else { return }
-        Store.shared.set(key: "\(self.title)_\(id.rawValue)_popup", value: controlState(sender))
     }
 }
 
@@ -517,7 +417,7 @@ internal class DiskView: NSStackView {
     }
 
     private var mainColor: NSColor {
-        SColor.fromString(Store.shared.string(key: "\(ModuleType.disk.stringValue)_mainColor", defaultValue: SColor.secondBlue.key)).additional as! NSColor
+        SColor.fromString(Store.shared.string(key: "\(ModuleType.disk.stringValue)_mainColor", defaultValue: SColor.secondBlue.key)).nsColor
     }
 
     init(width: CGFloat, drive d: drive, history: NetworkChartData, resize: @escaping () -> Void) {
@@ -533,7 +433,7 @@ internal class DiskView: NSStackView {
         self.barView.widthAnchor.constraint(equalToConstant: innerWidth).isActive = true
         self.barView.heightAnchor.constraint(equalToConstant: 8).isActive = true
         if d.size != 0 {
-            self.barView.setValue(ColorValue(Double(d.size - d.free) / Double(d.size)))
+            self.barView.setValue(PopupColorValue(Double(d.size - d.free) / Double(d.size)))
         }
         self.legendView = LegendView(width: innerWidth, id: "\(d.mediaName)_\(d.path?.absoluteString ?? "")", size: d.size, free: d.free)
         self.detailsView = DetailsView(width: innerWidth, details: d)
@@ -576,7 +476,7 @@ internal class DiskView: NSStackView {
         self.nameView.update(value)
         self.legendView.update(free: value.free)
         if self.size != 0 {
-            self.barView.setValue(ColorValue(Double(self.size - value.free) / Double(self.size), color: self.mainColor))
+            self.barView.setValue(PopupColorValue(Double(self.size - value.free) / Double(self.size), color: self.mainColor))
         }
         self.detailsView.update(details: value)
     }
@@ -699,10 +599,10 @@ internal class ChartView: NSStackView {
     }()
 
     private var readColor: NSColor {
-        SColor.fromString(Store.shared.string(key: "\(ModuleType.disk.stringValue)_readColor", defaultValue: SColor.secondBlue.key)).additional as! NSColor
+        SColor.fromString(Store.shared.string(key: "\(ModuleType.disk.stringValue)_readColor", defaultValue: SColor.secondBlue.key)).nsColor
     }
     private var writeColor: NSColor {
-        SColor.fromString(Store.shared.string(key: "\(ModuleType.disk.stringValue)_writeColor", defaultValue: SColor.secondRed.key)).additional as! NSColor
+        SColor.fromString(Store.shared.string(key: "\(ModuleType.disk.stringValue)_writeColor", defaultValue: SColor.secondRed.key)).nsColor
     }
     private var base: DataSizeBase {
         DataSizeBase(rawValue: Store.shared.string(key: "\(ModuleType.disk.stringValue)_base", defaultValue: DataSizeBase.byte.rawValue)) ?? .byte

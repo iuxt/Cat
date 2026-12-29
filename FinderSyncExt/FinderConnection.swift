@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import Synchronization
 
 /// Finder menu callbacks can run on a different queue from message delivery.
@@ -98,10 +98,6 @@ final class FinderConnection: Sendable {
     }
 
     @MainActor private func showAlert(title: String, message: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: AppLocalization.localized("OK"))
-        alert.runModal()
+        CatDialog(title: title, message: message).runModal()
     }
 }

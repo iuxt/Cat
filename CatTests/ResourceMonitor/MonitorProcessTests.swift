@@ -1,4 +1,4 @@
-import AppKit
+import SwiftUI
 import Testing
 @testable import Kit
 @testable import RAM
@@ -9,12 +9,103 @@ struct MonitorProcessTests {
         let pid: Int
         var startTime: UInt64?
         var name: String { "Test \(pid)" }
-        var icon: NSImage { NSImage(size: NSSize(width: 12, height: 12)) }
+        var icon: Image { Image(systemName: "app") }
         var usage = "10%"
     }
 
-    private func update(_ view: ProcessesView, _ samples: [Sample]) {
+    private func update(_ view: ProcessRows, _ samples: [Sample]) {
         view.update(samples) { ([$0.usage], nil) }
+    }
+
+    @Test func lockedRowsTakeTheirCurrentReadingsBeforeRemainingRanksAreFilled() throws {
+        let view = ProcessRows(count: 3)
+        let a = Sample(pid: 101, startTime: 1)
+        let b = Sample(pid: 102, startTime: 2)
+        var c = Sample(pid: 103, startTime: 3)
+        update(view, [a, b, c])
+        let rows = view.list
+        try #require(rows.count == 3)
+        rows[0].toggleLock()
+        rows[2].toggleLock()
+        c.usage = "75%"
+        update(view, [c, a, b])
+        #expect(rows.map { $0.identity?.pid } == [101, 102, 103])
+        #expect(rows[2].toolTip.contains("75%"))
+        update(view, [b, c])
+        #expect(rows.map { $0.identity?.pid } == [102, nil, 103])
+        #expect(!rows[0].lock && rows[2].lock)
+        rows[2].toggleLock()
+        update(view, [c, b])
+        #expect(rows.map { $0.identity?.pid } == [103, 102, nil])
+    }
+
+    @Test func previewRowKeepsColumnsAndUpdatesLockedUsage() throws {
+        let view = ProcessRows(count: 1)
+        let row = try #require(view.list.first)
+        var sample = Sample(pid: 101, startTime: 1)
+        let preview = PreviewProcessesView(rows: view, columns: [("CPU", nil)])
+        let host = NSHostingView(rootView: preview.frame(width: 460))
+        update(view, [sample])
+        let size = host.fittingSize
+        #expect(size.width == 460 && size.height >= 50)
+        #expect(row.values == ["10%"] && row.name == sample.name)
+        #expect(row.icon != nil && !row.lock)
+        row.toggleLock()
+        sample.usage = "135.7%"
+        update(view, [sample])
+        #expect(row.lock && row.values == ["135.7%"])
+        #expect(host.fittingSize == size)
+        update(view, [])
+        #expect(!row.lock && row.identity == nil && row.icon == nil)
+        #expect(row.values.isEmpty && row.name.isEmpty)
+    }
+
+    @Test func reusedOrUnverifiablePIDsDoNotInheritALock() throws {
+        let view = ProcessRows(count: 1)
+        let row = try #require(view.list.last)
+        update(view, [Sample(pid: 101, startTime: 1)])
+        row.toggleLock()
+        #expect(row.lock)
+        update(view, [Sample(pid: 101, startTime: 2)])
+        #expect(!row.lock)
+        #expect(row.identity?.startTime == 2)
+        for sample in [Sample(pid: 101, startTime: nil), Sample(pid: 0, startTime: 1), Sample(pid: 101, startTime: 0)] {
+            update(view, [sample])
+            row.toggleLock()
+            #expect(!row.lock && row.identity == nil)
+        }
+    }
+
+    @Test func terminationRechecksIdentityAndNeverSignalsAReusedPID() throws {
+        let view = ProcessRows(count: 1)
+        let row = try #require(view.list.last)
+        let original = Sample(pid: 101, startTime: 1)
+        var signals = 0
+        func attempt(token: Bool, start: UInt64?) {
+            row.terminate(tokenFor: { _ in token ? audit_token_t() : nil }, startTime: { _ in start }) { _ in
+                signals += 1
+                return true
+            }
+        }
+        update(view, [original])
+        attempt(token: true, start: 1)
+        #expect(signals == 0)
+        for (available, start) in [(false, 1 as UInt64?), (true, nil), (true, 2)] {
+            update(view, [original])
+            row.toggleLock()
+            attempt(token: available, start: start)
+            #expect(signals == 0)
+            #expect(!row.lock && row.identity == nil)
+        }
+        update(view, [original])
+        row.toggleLock()
+        attempt(token: true, start: 1)
+        #expect(signals == 1)
+        #expect(!row.lock && row.identity == nil)
+    }
+
+    private func update(_ view: ProcessesView, _ samples: [Sample]) {
+        view.update(samples) { [$0.usage] }
     }
 
     private func click(_ row: ProcessView) throws {
@@ -24,8 +115,8 @@ struct MonitorProcessTests {
         row.mouseDown(with: event)
     }
 
-    @Test func lockedRowsTakeTheirCurrentReadingsBeforeRemainingRanksAreFilled() throws {
-        let view = ProcessesView(values: [("CPU", nil)], n: 3, showPID: true)
+    @Test func popupLockedRowsTakeTheirCurrentReadingsBeforeRemainingRanksAreFilled() throws {
+        let view = ProcessesView(values: [("CPU", nil)], n: 3)
         let a = Sample(pid: 101, startTime: 1)
         let b = Sample(pid: 102, startTime: 2)
         var c = Sample(pid: 103, startTime: 3)
@@ -37,7 +128,7 @@ struct MonitorProcessTests {
         c.usage = "75%"
         update(view, [c, a, b])
         #expect(rows.map { $0.identity?.pid } == [101, 102, 103])
-        #expect(rows[2].toolTip?.contains("75%") == true)
+        #expect(rows[2].toolTip == "pid: 103")
         update(view, [b, c])
         #expect(rows.map { $0.identity?.pid } == [102, nil, 103])
         #expect(!rows[0].lock && rows[2].lock)
@@ -73,7 +164,7 @@ struct MonitorProcessTests {
         #expect(usage.stringValue.isEmpty && label.stringValue.isEmpty)
     }
 
-    @Test func reusedOrUnverifiablePIDsDoNotInheritALock() throws {
+    @Test func popupReusedOrUnverifiablePIDsDoNotInheritALock() throws {
         let view = ProcessesView(values: [("CPU", nil)], n: 1)
         let row = try #require(view.arrangedSubviews.last as? ProcessView)
         update(view, [Sample(pid: 101, startTime: 1)])
@@ -89,7 +180,7 @@ struct MonitorProcessTests {
         }
     }
 
-    @Test func terminationRechecksIdentityAndNeverSignalsAReusedPID() throws {
+    @Test func popupTerminationRechecksIdentityAndNeverSignalsAReusedPID() throws {
         let view = ProcessesView(values: [("CPU", nil)], n: 1)
         let row = try #require(view.arrangedSubviews.last as? ProcessView)
         let original = Sample(pid: 101, startTime: 1)

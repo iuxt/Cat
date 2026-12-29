@@ -5,7 +5,6 @@
 //  Created by Claude on 2026/06/28.
 //
 
-import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -30,16 +29,6 @@ struct EditFileTypeSheetView: View {
     @State private var showSelectApp = false
     @State private var showSelectTemplate = false
 
-    private static let legacyIconSymbols: [String: String] = [
-        "icon-file-json": "curlybraces",
-        "icon-file-txt": "doc.text",
-        "icon-file-md": "doc.richtext",
-        "icon-file-docx": "doc.richtext.fill",
-        "icon-file-pptx": "rectangle.on.rectangle.fill",
-        "icon-file-xlsx": "tablecells",
-        "document": "doc",
-    ]
-
     private static let iconChoices = [
         (symbol: "doc", title: "Document Icon"),
         (symbol: "doc.text", title: "Text Icon"),
@@ -59,7 +48,7 @@ struct EditFileTypeSheetView: View {
         self.appState = appState
         _name = State(initialValue: file.name)
         _ext = State(initialValue: file.ext)
-        _icon = State(initialValue: Self.legacyIconSymbols[file.icon] ?? file.icon)
+        _icon = State(initialValue: FileTypeIcon.symbolName(for: file.icon))
         _openApp = State(initialValue: file.openApp)
         _template = State(initialValue: file.template)
     }

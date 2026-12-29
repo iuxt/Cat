@@ -5,7 +5,7 @@
 //  Created by 李旭 on 2024/9/25.
 //
 
-import AppKit
+import Combine
 import SwiftUI
 
 @available(macOS 27, *)
@@ -72,65 +72,43 @@ struct SettingsWindowContent<Content: View>: View {
                 Color.clear
             }
         }
-        .background(SettingsWindowObserver(phase: $phase))
+        .onReceive(Self.windowEvents) { event in
+            guard let window = event.object as? NSWindow,
+                  window.identifier?.rawValue == SettingsWindow.windowID else { return }
+            if event.name == NSWindow.willCloseNotification {
+                phase = .closed
+            } else {
+                refresh(window)
+            }
+        }
         .onAppear {
             // Reopening a covered window need not change its occlusion state.
             // Mount its pages now, leaving previews paused until it is exposed.
             if phase == .closed { phase = .covered }
+            if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == SettingsWindow.windowID }) {
+                refresh(window)
+            }
+        }
+    }
+
+    // An accessory app can be inactive with visible windows. Track only
+    // settings, independently of Cat's file tools and pinned monitor panels.
+    private static var windowEvents: some Publisher<Notification, Never> {
+        let names = [NSWindow.willCloseNotification, NSWindow.didChangeOcclusionStateNotification,
+                     NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+                     NSWindow.didBecomeKeyNotification]
+        return Publishers.MergeMany(names.map { NotificationCenter.default.publisher(for: $0) })
+    }
+
+    private func refresh(_ window: NSWindow) {
+        if window.isVisible, !window.isMiniaturized, window.occlusionState.contains(.visible) {
+            phase = .visible
+        } else if phase != .closed {
+            phase = .covered
         }
     }
 }
 
 private enum SettingsWindowPhase {
     case visible, covered, closed
-}
-
-/// A menu bar app can remain inactive even when its window is on screen.
-/// Observe only the containing window, independently of other Cat panels.
-private struct SettingsWindowObserver: NSViewRepresentable {
-    @Binding var phase: SettingsWindowPhase
-
-    func makeNSView(context: Context) -> Observer {
-        let observer = Observer()
-        observer.phase = $phase
-        return observer
-    }
-
-    func updateNSView(_ observer: Observer, context: Context) {}
-
-    final class Observer: NSView {
-        var phase: Binding<SettingsWindowPhase>?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            let center = NotificationCenter.default
-            for name in [NSWindow.willCloseNotification, NSWindow.didChangeOcclusionStateNotification,
-                         NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
-                         NSWindow.didBecomeKeyNotification] {
-                center.removeObserver(self, name: name, object: nil)
-                if let window {
-                    center.addObserver(self, selector: #selector(changed), name: name, object: window)
-                }
-            }
-            // The view may attach during a SwiftUI update, after the first notification.
-            Task { @MainActor [weak self] in self?.refresh() }
-        }
-
-        @objc private func changed(_ event: Notification) {
-            if event.name == NSWindow.willCloseNotification {
-                phase?.wrappedValue = .closed
-            } else {
-                refresh()
-            }
-        }
-
-        private func refresh() {
-            guard let window, let phase else { return }
-            if window.isVisible, !window.isMiniaturized, window.occlusionState.contains(.visible) {
-                phase.wrappedValue = .visible
-            } else if phase.wrappedValue != .closed {
-                phase.wrappedValue = .covered
-            }
-        }
-    }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AboutSettingsTabView: View {
+    @Environment(\.openURL) private var openURL
     @ObservedObject var updateManager: UpdateManager
 
     var body: some View {
@@ -21,7 +22,7 @@ struct AboutSettingsTabView: View {
                     Text(appLocalized: "A home for the tools that make everyday work on your Mac easier.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button(action: updateManager.checkForUpdates) {
+                    Button { updateManager.checkForUpdates(openURL: openURL) } label: {
                         Text(appLocalized: updateManager.isLoadingNotes ? "Checking for updates..." : "Check for Updates")
                     }
                     .disabled(!updateManager.canCheckForUpdates)

@@ -8,7 +8,6 @@
 
 import Foundation
 import OSLog
-import AppKit
 
 // MARK: - Logger
 

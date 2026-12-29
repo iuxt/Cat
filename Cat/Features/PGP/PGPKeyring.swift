@@ -140,6 +140,14 @@ nonisolated extension PGPService {
 
     @concurrent
     static func exportPublicKeys(_ fingerprints: [String], to destination: URL, home: URL = keyringHome) async throws {
+        let data = try await publicKeyData(fingerprints, home: home)
+        let scoped = destination.startAccessingSecurityScopedResource()
+        defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
+        try data.write(to: destination, options: .atomic)
+    }
+
+    @concurrent
+    static func publicKeyData(_ fingerprints: [String], home: URL = keyringHome) async throws -> Data {
         guard !fingerprints.isEmpty, fingerprints.allSatisfy(isFingerprint) else { throw PGPError.failed("") }
         let fm = FileManager.default
         let directory = fm.temporaryDirectory.appendingPathComponent("cat-public-key-\(UUID())", isDirectory: true)
@@ -150,8 +158,6 @@ nonisolated extension PGPService {
         request.fingerprints = fingerprints
         request.output = file.path
         _ = try await PGPEngine.run(request)
-        let scoped = destination.startAccessingSecurityScopedResource()
-        defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
-        try Data(contentsOf: file).write(to: destination, options: .atomic)
+        return try Data(contentsOf: file)
     }
 }

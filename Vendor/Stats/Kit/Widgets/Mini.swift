@@ -9,184 +9,65 @@
 //  Copyright © 2020 Serhiy Mytrovtsiy. All rights reserved.
 //
 
-import Cocoa
+import SwiftUI
 
-public class Mini: BitmapWidget {
-    private var labelState: Bool = true
-    private var colorState: SColor = .monochrome
-    private var alignmentState: String = "left"
-
-    private var colors: [SColor] = SColor.allCases.filter { $0 != .cluster }
-
-    private var _value: Double?
-    private var _text = "—"
-    private var _label: String?
-    private var _pressureLevel: RAMPressure = .normal
-
-    private var width: CGFloat {
-        (self.labelState ? 31 : 36) + (2*Constants.Widget.margin.x)
-    }
-
-    private var alignment: NSTextAlignment {
-        if let alignmentPair = Alignments.first(where: { $0.key == self.alignmentState }) {
-            return alignmentPair.additional as? NSTextAlignment ?? .left
-        }
-        return .left
-    }
+public class Mini: WidgetWrapper {
+    private var value: Double?
+    private var text = "—"
+    private var label: String?
+    private var pressure = RAMPressure.normal
+    private var colorKey: String { choice("color", SColor.monochrome.key) }
 
     public init(title: String, config: NSDictionary) {
-        let widgetTitle = config["Title"] as? String ?? title
-        if let unsupportedColors = config["Unsupported colors"] as? [String] {
-            self.colors = self.colors.filter { !unsupportedColors.contains($0.key) }
-        }
-        self.labelState = Store.shared.bool(key: "\(widgetTitle)_\(widget_t.mini.rawValue)_label", defaultValue: self.labelState)
-
-        super.init(.mini, title: widgetTitle, frame: CGRect(
-            x: Constants.Widget.margin.x,
-            y: Constants.Widget.margin.y,
-            width: (self.labelState ? 31 : 36) + (2*Constants.Widget.margin.x),
-            height: Constants.Widget.chartHeight
-        ))
-
-        self.colorState = SColor.fromString(Store.shared.string(key: "\(self.title)_\(self.type.rawValue)_color", defaultValue: self.colorState.key))
-        self.alignmentState = Store.shared.string(key: "\(self.title)_\(self.type.rawValue)_alignment", defaultValue: self.alignmentState)
+        super.init(.mini, title: title, config: config)
     }
 
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func drawWidget() {
-        let (value, text, label, pressureLevel) = self.queue.sync {
-            (self._value, self._text, self._label, self._pressureLevel)
+    override func display() -> AnyView {
+        let labeled = flag("label", true)
+        let alignment: HorizontalAlignment = labeled ? self.alignment : .center
+        return AnyView(VStack(alignment: alignment, spacing: 0) {
+            if labeled {
+                Text(label ?? title)
+                    .font(.system(size: 7, weight: .light))
+                    .frame(width: 31, height: 7, alignment: Alignment(horizontal: alignment, vertical: .center))
+            }
+            Text(text)
+                .font(.system(size: labeled ? 12 : 14))
+                .foregroundStyle(color(colorKey, value: value, pressure: pressure))
+                .frame(height: labeled ? 11 : 16)
         }
-
-        let valueSize: CGFloat = self.labelState ? 12 : 14
-        var origin: CGPoint = CGPoint(x: Constants.Widget.margin.x, y: (self.bounds.height-valueSize)/2 + Constants.Widget.margin.y)
-        let style = NSMutableParagraphStyle()
-        style.alignment = self.labelState ? self.alignment : .center
-
-        if self.labelState {
-            let style = NSMutableParagraphStyle()
-            style.alignment = self.alignment
-
-            let stringAttributes = [
-                NSAttributedString.Key.font: NSFont.systemFont(ofSize: 7, weight: .light),
-                NSAttributedString.Key.foregroundColor: self.isDarkMode ? NSColor.white : NSColor.textColor,
-                NSAttributedString.Key.paragraphStyle: style
-            ]
-            let rect = CGRect(x: origin.x, y: 12, width: self.width - (Constants.Widget.margin.x*2), height: 7)
-            let str = NSAttributedString.init(string: label ?? self.title, attributes: stringAttributes)
-            str.draw(with: rect)
-
-            origin.y = 1
-        }
-
-        var color: NSColor = .controlAccentColor
-        switch self.colorState {
-        case .systemAccent: color = .controlAccentColor
-        case .utilization: color = value?.usageColor() ?? .textColor
-        case .pressure: color = pressureLevel.pressureColor()
-        case .monochrome: color = (self.isDarkMode ? NSColor.white : NSColor.black)
-        default: color = self.colorState.additional as? NSColor ?? .controlAccentColor
-        }
-
-        let stringAttributes = [
-            NSAttributedString.Key.font: NSFont.systemFont(ofSize: valueSize, weight: .regular),
-            NSAttributedString.Key.foregroundColor: color,
-            NSAttributedString.Key.paragraphStyle: style
-        ]
-        let str = NSAttributedString(string: text, attributes: stringAttributes)
-        let width = max(self.width, ceil(str.size().width) + (Constants.Widget.margin.x * 2))
-        let rect = CGRect(x: origin.x, y: origin.y, width: width - (Constants.Widget.margin.x*2), height: valueSize+1)
-        str.draw(with: rect)
-
-        self.setWidth(width)
+        .frame(minWidth: labeled ? 31 : 36, alignment: Alignment(horizontal: alignment, vertical: .center)))
     }
 
     public func setValue(_ newValue: Double?, text: String? = nil) {
-        let value = newValue?.isFinite == true ? newValue : nil
-        // Compare what the status item actually shows. Two samples can round
-        // to the same percentage while crossing a utilization color boundary.
-        let display = text ?? value.flatMap { Int(exactly: ($0 * 100).rounded()) }.map { "\($0)%" } ?? "—"
-        let updated = self.queue.sync { () -> Bool in
-            let changed = self._text != display ||
-                (self.colorState == .utilization && self._value?.usageColor() != value?.usageColor())
-            self._value = value
-            self._text = display
-            return changed
-        }
-        if updated { self.redraw() }
+        let next = newValue?.isFinite == true ? newValue : nil
+        let display = text ?? next.flatMap { Int(exactly: ($0 * 100).rounded()) }.map { "\($0)%" } ?? "—"
+        let changed = self.text != display ||
+            (colorKey == SColor.utilization.key && value?.usageColor() != next?.usageColor())
+        value = next
+        self.text = display
+        if changed { redraw() }
     }
 
     public func setTitle(_ title: String?) {
-        let updated = self.queue.sync { () -> Bool in
-            guard self._label != title else { return false }
-            self._label = title
-            return true
-        }
-        if updated { self.redraw() }
+        guard label != title else { return }
+        label = title
+        redraw()
     }
 
-    public func setPressure(_ newPressureLevel: RAMPressure) {
-        let updated = self.queue.sync { () -> Bool in
-            guard self._pressureLevel != newPressureLevel else { return false }
-            self._pressureLevel = newPressureLevel
-            return true
-        }
-        if updated && self.colorState == .pressure { self.redraw() }
+    public func setPressure(_ level: RAMPressure) {
+        guard pressure != level else { return }
+        pressure = level
+        if colorKey == SColor.pressure.key { redraw() }
     }
 
-    // MARK: - Settings
-
-    private weak var displaySection: PreferencesSection?
-
-    public override func settings() -> NSView {
-        let view = SettingsContainerView()
-
-        let display = PreferencesSection(group: self.title == "RAM" ? "Memory percentage" : "Mini widget", [
-            PreferencesRow(localizedString(self.title == "RAM" ? "Show RAM label" : "Label"), component: self.switchView(
-                action: #selector(self.toggleLabel),
-                state: self.labelState
-            )),
-            PreferencesRow(localizedString("Value color"), component: self.colorSelectView(
-                action: #selector(self.toggleColor),
-                items: self.colors,
-                selected: self.colorState.key
-            )),
-            PreferencesRow(localizedString("Alignment"), component: self.selectView(
-                action: #selector(self.toggleAlignment),
-                items: Alignments,
-                selected: self.alignmentState
-            ))
-        ])
-        view.addArrangedSubview(display)
-        self.displaySection = display
-        display.setRowVisibility(2, newState: self.labelState)
-
-        return view
-    }
-
-    @objc private func toggleColor(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        self.colorState = SColor.fromString(key, defaultValue: self.colorState)
-        Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_color", value: self.colorState.key)
-        self.invalidateImage()
-    }
-
-    @objc private func toggleLabel(_ sender: NSControl) {
-        self.labelState = controlState(sender)
-        self.displaySection?.setRowVisibility(2, newState: self.labelState)
-        Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_label", value: self.labelState)
-        self.invalidateImage()
-    }
-
-    @objc private func toggleAlignment(_ sender: NSMenuItem) {
-        guard let key = sender.representedObject as? String else { return }
-        if let newAlignment = Alignments.first(where: { $0.key == key }) {
-            self.alignmentState = newAlignment.key
-        }
-        Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_alignment", value: key)
-        self.invalidateImage()
+    override func controls() -> AnyView {
+        AnyView(MonitorSection(title == "RAM" ? "Memory percentage" : "Mini widget") {
+            MonitorToggle(title == "RAM" ? "Show RAM label" : "Label", isOn: toggle("label", true))
+            MonitorColorPicker("Value color", items: colors, selection: selection("color", SColor.monochrome.key))
+            if flag("label", true) {
+                MonitorPicker("Alignment", items: Alignments, selection: selection("alignment", "left"))
+            }
+        })
     }
 }

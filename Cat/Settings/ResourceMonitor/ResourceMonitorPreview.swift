@@ -1,4 +1,3 @@
-import AppKit
 import Kit
 import SwiftUI
 
@@ -36,7 +35,7 @@ struct ResourceMonitorPreview: View {
     }
 
     var body: some View {
-        if let source = module.previewView as? Kit.PreviewWrapper {
+        if let source = (module as? Kit.Module)?.preview {
             GeometryReader { geometry in
                 if windowVisible {
                     let width = geometry.size.width
@@ -83,7 +82,7 @@ struct ResourceMonitorPreview: View {
                         let start = portions.prefix(index).reduce(0) { $0 + $1.fraction }
                         Circle()
                             .trim(from: start, to: start + portions[index].fraction)
-                            .stroke(Color(nsColor: portions[index].color), lineWidth: diameter * 0.095)
+                            .stroke(portions[index].color, lineWidth: diameter * 0.095)
                             .rotationEffect(.degrees(-90))
                             .padding(diameter * 0.048)
                     }
@@ -103,7 +102,7 @@ struct ResourceMonitorPreview: View {
                     ForEach(portions.indices, id: \.self) { index in
                         let part = portions[index]
                         GridRow {
-                            Circle().fill(Color(nsColor: part.color)).frame(width: 8, height: 8)
+                            Circle().fill(part.color).frame(width: 8, height: 8)
                             Text(part.label).foregroundStyle(.secondary).gridColumnAlignment(.leading)
                                 .lineLimit(2)
                             Text(part.fraction, format: .percent.precision(.fractionLength(0)))
@@ -120,14 +119,14 @@ struct ResourceMonitorPreview: View {
         case let .traffic(upload, download):
             VStack(spacing: 12) {
                 rate(upload, name: "Uploading", icon: "arrow.up", color: summary.primary.color)
-                rate(download, name: "Downloading", icon: "arrow.down", color: summary.secondary?.color ?? .systemBlue)
+                rate(download, name: "Downloading", icon: "arrow.down", color: summary.secondary?.color ?? .blue)
             }
         case let .sensors(readings):
             VStack(spacing: 9) {
                 ForEach(readings.indices, id: \.self) { index in
                     HStack(spacing: 7) {
                         if index == 0 {
-                            Circle().fill(Color(nsColor: summary.primary.color)).frame(width: 8, height: 8)
+                            Circle().fill(summary.primary.color).frame(width: 8, height: 8)
                         }
                         Text(readings[index].label).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
@@ -145,9 +144,9 @@ struct ResourceMonitorPreview: View {
         }
     }
 
-    private func rate(_ rate: PreviewSummary.Rate, name: String, icon: String, color: NSColor) -> some View {
+    private func rate(_ rate: PreviewSummary.Rate, name: String, icon: String, color: Color) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).foregroundStyle(Color(nsColor: color)).font(.headline)
+            Image(systemName: icon).foregroundStyle(color).font(.headline)
                 .accessibilityHidden(true)
             Text(Kit.localizedString(name)).foregroundStyle(.secondary)
             Spacer(minLength: 0)
@@ -252,7 +251,7 @@ private struct MonitorHistoryChart: View {
         let origin = dual ? bounds.midY : bounds.maxY
         let height = (down ? 1 : -1) * (dual ? bounds.height / 2 : bounds.height)
         let baseline = origin + height * (-lower / span)
-        let color = Color(nsColor: series.color)
+        let color = series.color
         var stroke = Path()
         var fill = Path()
         var first: CGPoint?

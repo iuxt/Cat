@@ -50,30 +50,53 @@ struct MenuBarLayoutTests {
 
     @Test func filePickersMatchTheirOperations() throws {
         for tool in FileTool.allCases {
-            let panel = tool.makePanel()
-            #expect(panel.canChooseFiles)
-            #expect(panel.canChooseDirectories == (tool == .compress))
-            #expect(panel.allowsMultipleSelection == (tool != .openArchive && tool != .verify))
-            if tool == .decrypt {
-                for ext in ["pgp", "gpg", "asc"] {
-                    let type = try #require(UTType(filenameExtension: ext))
-                    #expect(panel.allowedContentTypes.contains(type))
-                }
-                #expect(!panel.allowedContentTypes.contains(.zip))
+            #expect(tool.contentTypes.contains(.folder) == (tool == .compress))
+            #expect(tool.allowsMultipleSelection == (tool != .openArchive && tool != .verify))
+            switch tool {
+            case .verify, .decrypt:
+                let extensions = tool == .verify ? ["sig", "asc"] : ["pgp", "gpg", "asc"]
+                let types = try extensions.map { ext in try #require(UTType(filenameExtension: ext)) }
+                #expect(Set(tool.contentTypes) == Set(types))
+            default:
+                #expect(tool.contentTypes.contains(.item))
             }
         }
     }
 
     @Test func archivePickerAllowsNavigationAndRecognizesCompoundExtensions() throws {
-        let panel = FileTool.openArchive.makePanel()
-        let delegate = try #require(panel.delegate)
+        let filter = FileTool.archiveFilter
         let folder = URL(fileURLWithPath: "/tmp/example", isDirectory: true)
-        #expect(delegate.panel?(panel, shouldEnable: folder) == true)
-        for name in ["example.ZIP", "example.7z.001", "example.tar.gz"] {
-            #expect(delegate.panel?(panel, shouldEnable: folder.appendingPathComponent(name)) == true)
+        #expect(try filter.evaluate(folder))
+        for suffix in ArchiveFormat.suffixes {
+            for name in ["example." + suffix, "中文." + suffix.uppercased()] {
+                #expect(try filter.evaluate(folder.appendingPathComponent(name)))
+            }
         }
-        for name in ["example.001", "example.txt", "example.zip.txt"] {
-            #expect(delegate.panel?(panel, shouldEnable: folder.appendingPathComponent(name)) == false)
+        for name in ["example.001", "example.7z.002", "example.zip.002", "example.txt", "example.zip.txt", "example"] {
+            #expect(try !filter.evaluate(folder.appendingPathComponent(name)))
         }
+    }
+
+    @Test func pendingTransfersHaveIndependentDestinations() async throws {
+        let picker = TransferFolderPicker()
+        let first = Task { await picker.choose(title: "First") }
+        for _ in 0..<50 where !picker.isPresented { await Task.yield() }
+        let firstID = try #require(picker.requestID)
+        let second = Task { await picker.choose(title: "Second") }
+        await Task.yield()
+        #expect(picker.title == "First")
+        picker.finish(firstID, folder: nil)
+        #expect(await first.value == nil)
+        for _ in 0..<50 where !picker.isPresented { await Task.yield() }
+        let secondID = try #require(picker.requestID)
+        #expect(picker.title == "Second")
+        #expect(firstID != secondID)
+        picker.finish(firstID, folder: URL(filePath: "/tmp/stale"))
+        #expect(picker.requestID == secondID)
+        let chosen = URL(filePath: "/tmp/target")
+        picker.finish(secondID, folder: chosen)
+        #expect(await second.value == chosen)
+        #expect(!picker.isPresented)
+        #expect(picker.requestID == nil)
     }
 }

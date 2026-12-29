@@ -1,56 +1,32 @@
-import AppKit
 import SwiftUI
 
 @MainActor
-final class PGPDecryptionWindowPresenter: NSObject, NSWindowDelegate {
-    private var windows: Set<NSWindow> = []
-
-    func openMessages(_ urls: [URL]) async {
+final class PGPDecryptionWindowPresenter {
+    func openMessages(_ urls: [URL], reportUnsupported: ((CatDialog) -> Void)? = nil) async {
         let grouped = await PGPEncryptedFile.group(urls)
-        if let files = grouped[true] { open(files) }
+        if let files = grouped[true] {
+            var seen = Set<URL>()
+            let uniqueFiles = files.map(\.standardizedFileURL).filter { seen.insert($0).inserted }
+            ToolWindowRequests.shared.show { close in
+                PGPDecryptionView(files: uniqueFiles, close: close)
+                    .navigationTitle(Text(appLocalized: "PGP Decryption"))
+                    .frame(minWidth: 480, idealWidth: 600, minHeight: 300, idealHeight: 380)
+            }
+        }
         if let unsupported = grouped[false] {
-            let alert = NSAlert()
-            alert.messageText = AppLocalization.localized("Choose a regular OpenPGP encrypted file.")
-            alert.informativeText = unsupported.map(\.lastPathComponent).joined(separator: "\n")
-            alert.runModal()
+            let notice = CatDialog(title: AppLocalization.localized("Choose a regular OpenPGP encrypted file."),
+                                   message: unsupported.map(\.lastPathComponent).joined(separator: "\n"))
+            if let reportUnsupported { reportUnsupported(notice) }
+            else { notice.runModal() }
         }
     }
 
     func openVerification(_ signature: URL) {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: PGPVerificationView(signature: signature)))
-        window.title = AppLocalization.localized("Signature Verification")
-        window.isReleasedWhenClosed = false
-        window.styleMask = [.titled, .closable, .resizable]
-        window.setContentSize(NSSize(width: 560, height: 360))
-        window.contentMinSize = NSSize(width: 460, height: 320)
-        window.center()
-        window.delegate = self
-        windows.insert(window)
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    private func open(_ files: [URL]) {
-        var seen = Set<URL>()
-        let files = files.map(\.standardizedFileURL).filter { seen.insert($0).inserted }
-        let window = NSWindow()
-        window.contentViewController = NSHostingController(rootView: PGPDecryptionView(files: files) { [weak window] in
-            window?.close()
-        })
-        window.isReleasedWhenClosed = false
-        window.title = AppLocalization.localized("PGP Decryption")
-        window.styleMask = [.titled, .closable, .resizable]
-        window.setContentSize(NSSize(width: 600, height: 380))
-        window.minSize = NSSize(width: 480, height: 300)
-        window.center()
-        window.delegate = self
-        windows.insert(window)
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        if let window = notification.object as? NSWindow { windows.remove(window) }
+        ToolWindowRequests.shared.show { _ in
+            PGPVerificationView(signature: signature)
+                .navigationTitle(Text(appLocalized: "Signature Verification"))
+                .frame(minWidth: 460, idealWidth: 560, minHeight: 320, idealHeight: 360)
+        }
     }
 }
 
@@ -114,7 +90,7 @@ private struct PGPDecryptionView: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(isInspecting || decryptionTask != nil || decryptionInputs.isEmpty)
                 } else if !outputs.isEmpty {
-                    Button(AppLocalization.localized("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting(outputs) }
+                    ShowInFinderButton(urls: outputs)
                 }
             }
             .buttonStyle(.glass)

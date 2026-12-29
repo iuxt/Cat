@@ -47,6 +47,12 @@ nonisolated enum SettingsBackupIO {
 
     @concurrent
     static func write(_ snapshot: SettingsBackup, templates: [(String, URL)], to url: URL) async throws {
+        let data = try await encode(snapshot, templates: templates)
+        try data.write(to: url, options: .atomic)
+    }
+
+    @concurrent
+    static func encode(_ snapshot: SettingsBackup, templates: [(String, URL)]) async throws -> Data {
         var backup = snapshot
         var usage = TemplateUsage()
         for (id, source) in templates {
@@ -96,7 +102,7 @@ nonisolated enum SettingsBackupIO {
         encoder.outputFormat = .binary
         let data = try encoder.encode(backup)
         guard data.count <= dataLimit * 2 else { throw SettingsBackupError.tooLarge }
-        try data.write(to: url, options: .atomic)
+        return data
     }
 
     @concurrent

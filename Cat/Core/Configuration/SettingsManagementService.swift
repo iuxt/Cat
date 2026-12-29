@@ -27,13 +27,23 @@ final class SettingsManagementService {
     }
 
     func export(_ snapshot: AppConfigData, to url: URL) async throws {
+        let (backup, templates) = try makeBackup(snapshot)
+        try await SettingsBackupIO.write(backup, templates: templates, to: url)
+    }
+
+    func backupData(_ snapshot: AppConfigData) async throws -> Data {
+        let (backup, templates) = try makeBackup(snapshot)
+        return try await SettingsBackupIO.encode(backup, templates: templates)
+    }
+
+    private func makeBackup(_ snapshot: AppConfigData) throws -> (SettingsBackup, [(String, URL)]) {
         var backup = SettingsBackup(configuration: try JSONEncoder().encode(snapshot))
         for key in Self.booleanKeys where defaults.object(forKey: key) != nil { backup.booleans[key] = defaults.bool(forKey: key) }
         for key in Self.integerKeys where defaults.object(forKey: key) != nil { backup.integers[key] = defaults.integer(forKey: key) }
         for key in Self.stringKeys { backup.strings[key] = defaults.string(forKey: key) }
         for key in Self.dataKeys { backup.data[key] = defaults.data(forKey: key) }
         let templates = snapshot.newFiles.compactMap { file in file.template.map { (file.id, $0) } }
-        try await SettingsBackupIO.write(backup, templates: templates, to: url)
+        return (backup, templates)
     }
 
     func restore(from url: URL) async throws -> AppConfigData {
