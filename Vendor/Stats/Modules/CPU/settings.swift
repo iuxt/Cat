@@ -68,7 +68,7 @@ internal class Settings: NSStackView, Settings_v {
     private func updateProcessSummary() {
         self.processSection?.setFooter(self.numberOfProcesses == 0
             ? localizedString("The process list is hidden in the popup.")
-            : localizedString("The popup lists the %0 processes using the most CPU.", String(self.numberOfProcesses)))
+            : localizedString("The popup shows up to %0 processes with the highest CPU use. macOS may restrict access to some system processes.", String(self.numberOfProcesses)))
     }
 
     @objc private func changeUpdateInterval(_ sender: NSMenuItem) {

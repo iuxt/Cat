@@ -596,8 +596,8 @@
 "Do not show" = "表示しない";
 "%0 processes" = "%0 件";
 "Combine processes from the same app" = "同じアプリのプロセスをまとめる";
-"The popup lists the %0 processes using the most CPU." = "ポップアップに CPU 使用率の高い上位 %0 件のプロセスを表示します。";
-"The popup lists the %0 processes using the most memory." = "ポップアップにメモリ使用量の多い上位 %0 件のプロセスを表示します。";
+"The popup shows up to %0 processes with the highest CPU use. macOS may restrict access to some system processes." = "ポップアップには CPU 使用率の高いプロセスを最大 %0 件表示します。macOS により一部のシステムプロセスへのアクセスが制限される場合があります。";
+"The popup shows up to %0 processes with the highest memory use. macOS may restrict access to some system processes." = "ポップアップにはメモリ使用量の多いプロセスを最大 %0 件表示します。macOS により一部のシステムプロセスへのアクセスが制限される場合があります。";
 "The process list is hidden in the popup." = "ポップアップのプロセス一覧は非表示です。";
 "Disk monitoring" = "ディスクの監視";
 "Disk to monitor" = "監視するディスク";

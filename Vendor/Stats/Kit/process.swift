@@ -11,6 +11,50 @@
 
 import Cocoa
 
+/// Native process metadata shared by the CPU, RAM, disk and network readers.
+/// Enumeration and counter reads run on each reader's serial worker.
+public enum ProcessMetrics {
+    public static func processIDs() -> ArraySlice<pid_t> {
+        let estimate = Int(proc_listallpids(nil, 0))
+        guard estimate > 0 else { return [] }
+
+        // proc_listallpids takes a byte size but returns a PID count. Retry if
+        // new processes filled the buffer between the two calls.
+        var capacity = estimate + 64
+        while let bytes = Int32(exactly: capacity * MemoryLayout<pid_t>.stride) {
+            var pids = [pid_t](repeating: 0, count: capacity)
+            let count = pids.withUnsafeMutableBytes { Int(proc_listallpids($0.baseAddress, bytes)) }
+            guard count > 0 else { return [] }
+            if count < capacity { return pids.prefix(count) }
+            capacity *= 2
+        }
+        return []
+    }
+
+    public static func usage(of pid: pid_t, at sampleStart: UInt64) -> rusage_info_v2? {
+        var usage = rusage_info_v2()
+        let status = withUnsafeMutablePointer(to: &usage) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V2, $0)
+            }
+        }
+        guard status == 0, usage.ri_proc_exit_abstime == 0,
+              usage.ri_proc_start_abstime > 0, usage.ri_proc_start_abstime <= sampleStart else { return nil }
+        return usage
+    }
+
+    public static func name(_ pid: pid_t) -> String {
+        let app = NSRunningApplication(processIdentifier: pid)?.localizedName
+        if let app, !app.contains("Docker") { return app }
+        var buffer = [UInt8](repeating: 0, count: 256)
+        let size = buffer.withUnsafeMutableBytes { proc_name(pid, $0.baseAddress, UInt32($0.count)) }
+        guard size > 0 else { return app ?? "PID \(pid)" }
+        let command = String(decoding: buffer.prefix(Int(size)), as: UTF8.self)
+        if app != nil && command.contains("com.apple.Virtua") { return "Docker" }
+        return app ?? command
+    }
+}
+
 public protocol Process_p {
     var pid: Int { get }
     var startTime: UInt64? { get set }
@@ -22,7 +66,7 @@ public extension Process_p {
     var icon: NSImage { ProcessIconCache.shared.icon(for: pid, startTime: startTime) }
 
     // Resolve only the displayed rows, on the reader's queue. A process born
-    // during a slow ps/top/nettop sample might already be reusing its PID.
+    // during a slow sample might already be reusing its PID.
     func identified(at sampleStart: UInt64) -> Self {
         var result = self
         if let pid = pid_t(exactly: pid), pid > 0,

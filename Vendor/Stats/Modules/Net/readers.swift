@@ -102,7 +102,7 @@ extension CWChannel {
 struct NetworkBandwidthSample {
     struct ProcessID: Hashable {
         let pid: Int32
-        let name: String
+        let unique: UInt64
     }
 
     enum Counters {
@@ -112,23 +112,6 @@ struct NetworkBandwidthSample {
 
     let counters: Counters
     let uptime: TimeInterval
-
-    static func processCounters(_ output: String) -> [ProcessID: Bandwidth]? {
-        var values: [ProcessID: Bandwidth] = [:]
-        output.enumerateLines { line, _ in
-            // nettop -P emits name.pid,bytes_in,bytes_out, with a header.
-            // Parse from the right because process names may contain dots or commas.
-            let row = line.last == "," ? line.dropLast() : line[...]
-            guard let last = row.lastIndex(of: ","), let upload = Int64(row[row.index(after: last)...]), upload >= 0,
-                  let second = row[..<last].lastIndex(of: ","),
-                  let download = Int64(row[row.index(after: second)..<last]), download >= 0,
-                  let dot = row[..<second].lastIndex(of: "."),
-                  let pid = Int32(row[row.index(after: dot)..<second]), pid >= 0 else { return }
-            let process = ProcessID(pid: pid, name: String(row[..<dot]))
-            values[process] = Bandwidth(upload: upload, download: download)
-        }
-        return values.isEmpty ? nil : values
-    }
 
     // Totals count transferred bytes. Only the displayed rates are normalized
     // by elapsed time and adjusted for VPN accounting.
@@ -237,6 +220,9 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     private var lastInterfaceID: String = ""
     private var lastReader: String?
     private var previousCounters: NetworkBandwidthSample?
+    private var traffic: ProcessTraffic?
+
+    public override func resetSamples() { traffic = nil }
 
     private func isVirtualInterface(_ name: String) -> Bool {
         return self.virtualInterfacePrefixes.contains(where: { name.hasPrefix($0) })
@@ -423,9 +409,12 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         let snapshot = self.readInterfaceStatus(interfaceID)
         let current: NetworkBandwidthSample.Counters?
         if reader == "interface" {
+            traffic = nil
             current = self.getBytesInfo(interfaceID).map { .interface($0) }
         } else {
-            current = nettop().flatMap(NetworkBandwidthSample.processCounters).map { .processes($0) }
+            if traffic == nil { traffic = ProcessTraffic() }
+            current = traffic?.snapshot().map { .processes($0) }
+            if current == nil { traffic = nil }
         }
 
         let sample = current.map { NetworkBandwidthSample(counters: $0, uptime: ProcessInfo.processInfo.systemUptime) }
@@ -865,100 +854,71 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     }
 }
 
-private func nettop() -> String? {
-    return processList(
-        path: "/usr/bin/nettop",
-        arguments: ["-P", "-L", "1", "-n", "-k", "time,interface,state,rx_dupe,rx_ooo,re-tx,rtt_avg,rcvsize,tx_win,tc_class,tc_mgt,cc_algo,P,C,R,W,arch"],
-        environment: [
-            "NSUnbufferedIO": "YES",
-            "LC_ALL": "en_US.UTF-8"
-        ],
-        timeout: 5
-    )
-}
-
 public class ProcessReader: Reader<[Network_Process]> {
-    private let title: String = "Network"
-    private let readLock = NSLock()
-    private var previous: (uptime: TimeInterval, processes: [Network_Process])?
+    private typealias ID = NetworkBandwidthSample.ProcessID
+    private var traffic: ProcessTraffic?
+    private var previous: (time: UInt64, uptime: TimeInterval, bytes: [ID: Bandwidth])?
+    private var lastActivity: [ID: Date] = [:]
 
-    private var numberOfProcesses: Int {
-        get {
-            return Store.shared.int(key: "\(self.title)_processes", defaultValue: 8)
-        }
+    public override func setup() {
+        popup = true
+        setInterval(1)
+    }
+
+    public override func resetSamples() {
+        traffic = nil
+        previous = nil
+        lastActivity = [:]
     }
 
     public override func read() {
-        guard self.readLock.try() else { return }
-        defer { self.readLock.unlock() }
-        guard self.numberOfProcesses != 0 else {
-            self.previous = nil
-            return
-        }
-
-        let sampleStart = mach_absolute_time()
-        guard let counters = nettop().flatMap(NetworkBandwidthSample.processCounters) else {
-            self.previous = nil
-            self.callback([])
+        let limit = Store.shared.int(key: "Network_processes", defaultValue: 8)
+        guard limit > 0 else { resetSamples(); return }
+        if traffic == nil { traffic = ProcessTraffic() }
+        let start = mach_absolute_time()
+        guard let counters = traffic?.snapshot() else {
+            resetSamples()
+            callback([])
             return
         }
 
         let uptime = ProcessInfo.processInfo.systemUptime
-        let date = Date()
-        var list = counters.map { key, bytes in
-            let name = NSRunningApplication(processIdentifier: key.pid)?.localizedName ?? key.name
-            return Network_Process(pid: Int(key.pid), name: name.isEmpty ? String(key.pid) : name, time: date,
-                                   download: Int(bytes.download), upload: Int(bytes.upload))
-        }
-
-        let interval = self.interval ?? Double(self.defaultInterval)
-        let elapsed = self.previous.map { uptime - $0.uptime } ?? 0
-        guard let previous = self.previous, elapsed > 0, elapsed <= interval * 3 else {
-            self.previous = (uptime, list)
-            self.callback([])
+        defer { previous = (start, uptime, counters) }
+        guard let previous, uptime > previous.uptime, uptime - previous.uptime <= 3 * (interval ?? 1) else {
+            lastActivity = [:]
+            callback([])
             return
         }
 
-        var processes: [Network_Process] = []
-        previous.processes.forEach { (pp: Network_Process) in
-            guard let i = list.firstIndex(where: { $0.pid == pp.pid }) else { return }
-            let p = list[i]
-
-            let download = max(0, p.download - pp.download)
-            let upload = max(0, p.upload - pp.upload)
-            let time = download == 0 && upload == 0 ? pp.time : date
-            list[i].time = time
-
-            processes.append(Network_Process(
-                pid: p.pid,
-                name: p.name,
-                time: time,
-                download: self.rate(download, elapsed: elapsed),
-                upload: self.rate(upload, elapsed: elapsed)
-            ))
+        let elapsed = uptime - previous.uptime
+        let date = Date()
+        var activity: [ID: Date] = [:]
+        var rows: [Network_Process] = []
+        for (id, bytes) in counters {
+            guard let old = previous.bytes[id] else { continue }
+            let up = max(0, bytes.upload - old.upload)
+            let down = max(0, bytes.download - old.download)
+            let time = up == 0 && down == 0 ? lastActivity[id] ?? date : date
+            activity[id] = time
+            rows.append(Network_Process(pid: Int(id.pid), time: time,
+                                        download: Self.rate(down, elapsed), upload: Self.rate(up, elapsed)))
         }
-        self.previous = (uptime, list)
-
-        processes.sort {
-            let firstMax = max($0.download, $0.upload)
-            let secondMax = max($1.download, $1.upload)
-            let firstMin = min($0.download, $0.upload)
-            let secondMin = min($1.download, $1.upload)
-
-            if firstMax == secondMax && firstMin == secondMin { // download and upload values are the same, sort by time
-                return $0.time < $1.time
-            } else if firstMax == secondMax && firstMin != secondMin { // max values are the same, min not. Sort by min values
-                return firstMin < secondMin
-            }
-            return firstMax < secondMax // max values are not the same, sort by max value
+        lastActivity = activity
+        rows.sort {
+            let lhs = (max($0.download, $0.upload), min($0.download, $0.upload), $0.time)
+            let rhs = (max($1.download, $1.upload), min($1.download, $1.upload), $1.time)
+            return lhs == rhs ? $0.pid < $1.pid : lhs > rhs
         }
-
-        self.callback(processes.suffix(self.numberOfProcesses).reversed().map { $0.identified(at: sampleStart) })
+        callback(rows.prefix(limit).map { sample in
+            var row = sample.identified(at: previous.time)
+            row.name = ProcessMetrics.name(pid_t(row.pid))
+            return row
+        })
     }
 
-    private func rate(_ bytes: Int, elapsed: TimeInterval) -> Int {
-        let rate = Double(bytes) / elapsed
-        return rate >= Double(Int.max) ? Int.max : Int(rate)
+    private static func rate(_ bytes: Int64, _ elapsed: TimeInterval) -> Int {
+        let value = Double(bytes) / elapsed
+        return value >= Double(Int.max) ? Int.max : Int(value)
     }
 }
 

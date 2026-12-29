@@ -596,8 +596,8 @@
 "Do not show" = "No mostrar";
 "%0 processes" = "%0 procesos";
 "Combine processes from the same app" = "Agrupar los procesos de la misma app";
-"The popup lists the %0 processes using the most CPU." = "La ventana emergente muestra los %0 procesos con mayor uso de CPU.";
-"The popup lists the %0 processes using the most memory." = "La ventana emergente muestra los %0 procesos que más memoria usan.";
+"The popup shows up to %0 processes with the highest CPU use. macOS may restrict access to some system processes." = "La ventana emergente muestra hasta %0 procesos con mayor uso de CPU. macOS puede restringir el acceso a algunos procesos del sistema.";
+"The popup shows up to %0 processes with the highest memory use. macOS may restrict access to some system processes." = "La ventana emergente muestra hasta %0 procesos con mayor uso de memoria. macOS puede restringir el acceso a algunos procesos del sistema.";
 "The process list is hidden in the popup." = "La lista de procesos está oculta en la ventana emergente.";
 "Disk monitoring" = "Monitorización del disco";
 "Disk to monitor" = "Disco que se va a monitorizar";

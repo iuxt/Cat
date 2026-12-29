@@ -111,6 +111,20 @@ internal class LoadReader: Reader<CPU_Load> {
     }
 }
 
+struct CPUProcessSample {
+    let start: UInt64
+    let user: UInt64
+    let system: UInt64
+
+    // Both rusage CPU times and mach_absolute_time use Mach ticks. A process
+    // using multiple cores can legitimately exceed 100 percent.
+    func percent(since old: Self, ticks: UInt64) -> Double? {
+        guard start == old.start, ticks > 0, user >= old.user, system >= old.system else { return nil }
+        let busy = Double(user - old.user) + Double(system - old.system)
+        return (busy * 1000 / Double(ticks)).rounded() / 10
+    }
+}
+
 public class ProcessReader: Reader<[TopProcess]> {
     private let title: String = "CPU"
 
@@ -123,44 +137,39 @@ public class ProcessReader: Reader<[TopProcess]> {
         self.setInterval(Store.shared.int(key: "\(self.title)_updateTopInterval", defaultValue: 1))
     }
 
+    private var previous: (time: UInt64, uptime: TimeInterval, samples: [pid_t: CPUProcessSample])?
+
+    public override func resetSamples() { previous = nil }
+
     public override func read() {
-        if self.numberOfProcesses == 0 {
+        let limit = numberOfProcesses
+        guard limit > 0 else { resetSamples(); return }
+        let now = mach_absolute_time()
+        let uptime = ProcessInfo.processInfo.systemUptime
+        let old = previous
+        var samples: [pid_t: CPUProcessSample] = [:]
+        for pid in ProcessMetrics.processIDs() where pid > 0 {
+            guard let usage = ProcessMetrics.usage(of: pid, at: now) else { continue }
+            samples[pid] = CPUProcessSample(start: usage.ri_proc_start_abstime,
+                                            user: usage.ri_user_time, system: usage.ri_system_time)
+        }
+        previous = (now, uptime, samples)
+        guard let old, now > old.time, uptime - old.uptime <= 3 * (interval ?? 1) else {
+            callback([])
             return
         }
-
-        let sampleStart = mach_absolute_time()
-        guard let output = processList(path: "/bin/ps", arguments: ["-Aceo pid,pcpu,comm", "-r"]) else {
-            self.callback([])
-            return
+        var ranked: [(pid: pid_t, usage: Double)] = []
+        for (pid, sample) in samples {
+            guard let prior = old.samples[pid],
+                  let percent = sample.percent(since: prior, ticks: now - old.time) else { continue }
+            ranked.append((pid, percent))
         }
-
-        var index = 0
-        var processes: [TopProcess] = []
-        output.enumerateLines { (line, stop) in
-            if index != 0 {
-                let str = line.trimmingCharacters(in: .whitespaces)
-                let pidFind = str.findAndCrop(pattern: "^\\d+")
-                let usageFind = pidFind.remain.findAndCrop(pattern: "^[0-9,.]+ ")
-                let command = usageFind.remain.trimmingCharacters(in: .whitespaces)
-                let pid = Int(pidFind.cropped) ?? 0
-                let usage = Double(usageFind.cropped.replacingOccurrences(of: ",", with: ".")) ?? 0
-
-                var name: String = command
-                if let app = NSRunningApplication(processIdentifier: pid_t(pid)), let n = app.localizedName {
-                    name = n
-                }
-                if command.contains("com.apple.Virtua") && name.contains("Docker") {
-                    name = "Docker"
-                }
-
-                processes.append(TopProcess(pid: pid, name: name, usage: usage))
-            }
-
-            if index == self.numberOfProcesses { stop = true }
-            index += 1
-        }
-
-        self.callback(processes.map { $0.identified(at: sampleStart) })
+        ranked.sort { $0.usage == $1.usage ? $0.pid < $1.pid : $0.usage > $1.usage }
+        callback(ranked.prefix(limit).map { pid, percent in
+            var row = TopProcess(pid: Int(pid), name: ProcessMetrics.name(pid), usage: percent)
+            row.startTime = samples[pid]?.start
+            return row
+        })
     }
 }
 

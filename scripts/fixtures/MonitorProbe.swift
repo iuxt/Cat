@@ -471,6 +471,18 @@ struct MonitorProbe {
         app.mainMenu = NSMenu(title: "Main Menu")
         app.mainMenu?.addItem(withTitle: "Cat", action: nil, keyEquivalent: "")
         app.finishLaunching()
+        #if MONITOR_BENCHMARK
+        if let index = CommandLine.arguments.firstIndex(of: "--benchmark") {
+            let benchmark = MonitorBenchmark()
+            Task {
+                await benchmark.run(CommandLine.arguments[index + 1], seconds: Double(CommandLine.arguments[index + 2])!)
+            }
+            while !benchmark.finished {
+                autoreleasepool { wait(0.1) }
+            }
+            return
+        }
+        #endif
         checkNetworkPreferences()
         var modules: [ResourceMonitorKind: Kit.Module] = [:]
         let service = ResourceMonitorService { kind in

@@ -596,8 +596,8 @@
 "Do not show" = "Ne pas afficher";
 "%0 processes" = "%0 processus";
 "Combine processes from the same app" = "Regrouper les processus d’une même app";
-"The popup lists the %0 processes using the most CPU." = "La fenêtre affiche les %0 processus qui utilisent le plus le CPU.";
-"The popup lists the %0 processes using the most memory." = "La fenêtre affiche les %0 processus qui utilisent le plus de mémoire.";
+"The popup shows up to %0 processes with the highest CPU use. macOS may restrict access to some system processes." = "La fenêtre affiche jusqu’à %0 processus qui utilisent le plus de CPU. macOS peut limiter l’accès à certains processus système.";
+"The popup shows up to %0 processes with the highest memory use. macOS may restrict access to some system processes." = "La fenêtre affiche jusqu’à %0 processus qui utilisent le plus de mémoire. macOS peut limiter l’accès à certains processus système.";
 "The process list is hidden in the popup." = "La liste des processus est masquée dans la fenêtre.";
 "Disk monitoring" = "Surveillance du disque";
 "Disk to monitor" = "Disque à surveiller";

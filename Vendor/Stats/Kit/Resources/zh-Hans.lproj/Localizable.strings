@@ -596,8 +596,8 @@
 "Do not show" = "不显示";
 "%0 processes" = "%0 个";
 "Combine processes from the same app" = "合并同一应用的进程";
-"The popup lists the %0 processes using the most CPU." = "弹出窗口会列出 CPU 占用率最高的 %0 个进程。";
-"The popup lists the %0 processes using the most memory." = "弹出窗口会列出内存用量最高的 %0 个进程。";
+"The popup shows up to %0 processes with the highest CPU use. macOS may restrict access to some system processes." = "弹出窗口最多显示 %0 个 CPU 占用率最高的进程。macOS 可能会限制读取部分系统进程的 CPU 用量。";
+"The popup shows up to %0 processes with the highest memory use. macOS may restrict access to some system processes." = "弹出窗口最多显示 %0 个内存占用最高的进程。macOS 可能会限制读取部分系统进程的内存用量。";
 "The process list is hidden in the popup." = "弹出窗口中已隐藏进程列表。";
 "Disk monitoring" = "磁盘监视";
 "Disk to monitor" = "监视磁盘";

@@ -48,6 +48,8 @@ Cat 主进程直接加载 [Stats 的六个模块](../Vendor/Stats/README.md)。�
 | 弹窗和配置 | [分类设置页](../Cat/Settings/ResourceMonitorSettingsView.swift) 嵌入每个模块的完整预览和三个原生设置页。默认的[简略预览](../Cat/Settings/ResourceMonitorPreview.swift) 复用现有采样，仅在弹窗或详细信息可见时读取进程等数据。 |
 | 数据 | 图表历史留在内存。预览支持实时及 1、6、12、24 小时的分钟均值，重启后重新积累。各模块的详细配置与累计流量保存在 Cat 独立的偏好域。Cat 的设置备份包含六项开关。网络授权与详细配置留在本机，重置设置会移除自定义探测地址，累计流量可在网络弹窗单独清零。 |
 | 采样 | CPU、内存、磁盘活动、磁盘容量及流量默认每秒更新，SMART 默认每 30 秒更新。CPU 频率预采样一次，随后与进程、CPU 温度、平均负载一起在弹窗或详细信息可见时按需读取。关闭模块后停止该模块的采样。SMC 和 SMART 仅读取。 |
+| 进程列表 | CPU、内存和磁盘共用 [原生进程采样](../Vendor/Stats/Kit/process.swift)，通过 `proc_listallpids` 和 `proc_pid_rusage` 读取运行时间、物理内存和读写字节。跳过已退出或无权读取的进程。内存合并模式先按应用汇总。四项进程列表在详情可见时默认每秒更新，设为隐藏时停止读取。CPU、磁盘和网络启动时先记录基线，从第二次采样开始显示速率。 |
+| 网络进程 | [NetworkStatistics 采样](../Vendor/Stats/Modules/Net/ProcessTraffic.swift)按进程汇总 TCP 和 UDP 字节，使用 PID 及进程唯一标识区分重用的 PID。仅保留流标识和计数，不保存连接地址。此 macOS 私有框架不可用时，进程列表为空，按进程汇总的可选流量模式也不可用。默认按网卡统计的流量仍可独立更新。 |
 | 网络 | 本地网络状态使用 `NWPathMonitor`。公网 IP 查询访问 `ip.mac-stats.com`。连通性探测默认使用 `captive.apple.com`，可在网络模块设置中修改方式、目标和间隔。两个外部请求开关相互独立。 |
 
 ## 验证
@@ -56,3 +58,4 @@ Cat 主进程直接加载 [Stats 的六个模块](../Vendor/Stats/README.md)。�
 - [服务测试](../CatTests/ResourceMonitorServiceTests.swift) 覆盖启动、停用、重启、设置跳转、联网选项和嵌入资源。设置管理和导航测试另覆盖备份恢复及切换详情页。
 - [进程](../CatTests/MonitorProcessTests.swift)、[磁盘](../CatTests/MonitorDiskRegressionTests.swift)、[网络](../CatTests/MonitorNetworkRegressionTests.swift)和[传感器](../CatTests/MonitorSensorRegressionTests.swift)回归测试覆盖身份变化、采样缺失、异步回调、单位切换与弹窗释放。测试不会结束进程、推出磁盘或向外部服务发送请求。
 - [原生交互测试](../scripts/test-resource-monitor.py) 使用独立的测试应用和 Cat 中实际嵌入的框架。在已登录的 Mac 上编译 Cat 后，运行 `python3 scripts/test-resource-monitor.py <构建产品目录>`。目录内应包含 `Cat.app` 和七个框架。测试短暂显示状态项和弹窗，覆盖图表尺寸、再次点击收起、切换与固定、历史悬停、进程行锁定、详情展开、预览与历史范围切换、快捷键录制和清除、设置跳转及模块启停。
+- [性能压测](../docs/resource-monitor-performance.md) 对比原生进程采样前后的 CPU、内存、回调间隔和并发文件校验吞吐量，并记录全关、默认、全开和快速启停等场景。

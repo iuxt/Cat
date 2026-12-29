@@ -183,12 +183,6 @@ public struct Disk_process: Process_p, Codable {
         self.name = name
         self.read = read
         self.write = write
-
-        if let app = NSRunningApplication(processIdentifier: pid_t(pid)) {
-            if let name = app.localizedName {
-                self.name = name
-            }
-        }
     }
 }
 

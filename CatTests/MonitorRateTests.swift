@@ -17,6 +17,16 @@ struct MonitorRateTests {
         #expect(LoadReader.load(after, since: []) == nil)
     }
 
+    @Test func cpuProcessRatesUseMachTicksAndPreserveMulticoreUsage() {
+        let old = CPUProcessSample(start: 50, user: 100, system: 20)
+        let next = CPUProcessSample(start: 50, user: 220, system: 50)
+        #expect(next.percent(since: old, ticks: 100) == 150)
+        #expect(next.percent(since: old, ticks: 400) == 37.5)
+        #expect(next.percent(since: old, ticks: 0) == nil)
+        #expect(old.percent(since: next, ticks: 100) == nil)
+        #expect(next.percent(since: CPUProcessSample(start: 51, user: 100, system: 20), ticks: 100) == nil)
+    }
+
     @Test func diskProcessSpeedRequiresTwoSamplesOfTheSameProcess() throws {
         let initial = DiskProcessSample(startTime: 10, read: 500, write: 100)
         let next = DiskProcessSample(startTime: 10, read: 1_000, write: 400)
@@ -72,23 +82,48 @@ struct MonitorRateTests {
         #expect(reset.bytes.upload == 0 && reset.bytes.download == 0)
     }
 
-    @Test func networkProcessChurnCannotCancelTrafficFromSurvivingPIDs() throws {
-        let initial = try #require(NetworkBandwidthSample.processCounters("""
-            ,bytes_in,bytes_out,
-            com.app,helper.10,300,100,
-            other.11,3000,4000,
-            reset.12,8000,9000,
-            gone.13,200,300,
-            """))
-        let next = try #require(NetworkBandwidthSample.processCounters("""
-            ,bytes_in,bytes_out,
-            com.app,helper.10,500,900,
-            reset.12,0,10,
-            new.14,20000,30000,
-            reused.13,30000,10000,
-            malformed.15,,30,
-            """))
-        #expect(next.count == 4)
+    @Test func networkFlowClosureDoesNotDropOtherTrafficOrRetainDeadProcesses() throws {
+        let table = ProcessTrafficTable()
+        let id = NetworkBandwidthSample.ProcessID(pid: 10, unique: 100)
+        table.update(1, owner: id, bytes: Bandwidth(upload: 100, download: 1000))
+        table.update(2, owner: id, bytes: Bandwidth(upload: 50, download: 20))
+        let first = try #require(table.snapshot()[id])
+        #expect(first.download == 1020 && first.upload == 150)
+        table.remove(1)
+        table.update(2, owner: id, bytes: Bandwidth(upload: 60, download: 30))
+        let next = try #require(table.snapshot()[id])
+        #expect(next.download == 1030 && next.upload == 160)
+        table.remove(2)
+        #expect(table.snapshot()[id]?.upload == 160)
+        #expect(table.snapshot().isEmpty)
+    }
+
+    @Test func networkReconnectAfterLastFlowClosedPreservesThePreviousBaseline() {
+        let table = ProcessTrafficTable()
+        let id = NetworkBandwidthSample.ProcessID(pid: 42, unique: 101)
+        table.update(1, owner: id, bytes: Bandwidth(upload: 250, download: 1000))
+        table.remove(1)
+        let before = NetworkBandwidthSample(counters: .processes(table.snapshot()), uptime: 1)
+        table.update(2, owner: id, bytes: Bandwidth(upload: 10, download: 20))
+        let after = NetworkBandwidthSample(counters: .processes(table.snapshot()), uptime: 2)
+        let change = after.changes(since: before, interval: 1, adjustForVPN: false)
+        #expect(change.bytes.upload == 10 && change.bytes.download == 20)
+    }
+
+    @Test func networkProcessChurnCannotCancelTrafficFromSurvivingPIDs() {
+        typealias ID = NetworkBandwidthSample.ProcessID
+        let initial = [
+            ID(pid: 10, unique: 100): Bandwidth(upload: 100, download: 300),
+            ID(pid: 11, unique: 110): Bandwidth(upload: 4000, download: 3000),
+            ID(pid: 12, unique: 120): Bandwidth(upload: 9000, download: 8000),
+            ID(pid: 13, unique: 130): Bandwidth(upload: 300, download: 200)
+        ]
+        let next = [
+            ID(pid: 10, unique: 100): Bandwidth(upload: 900, download: 500),
+            ID(pid: 12, unique: 120): Bandwidth(upload: 10, download: 0),
+            ID(pid: 14, unique: 140): Bandwidth(upload: 30000, download: 20000),
+            ID(pid: 13, unique: 131): Bandwidth(upload: 10000, download: 30000)
+        ]
         let before = NetworkBandwidthSample(counters: .processes(initial), uptime: 10)
         let after = NetworkBandwidthSample(counters: .processes(next), uptime: 12)
         let change = after.changes(since: before, interval: 1, adjustForVPN: false)

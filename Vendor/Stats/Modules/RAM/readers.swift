@@ -118,7 +118,7 @@ public class ProcessReader: Reader<[TopProcess]> {
         get { Store.shared.int(key: "\(self.title)_processes", defaultValue: 8) }
     }
 
-    private var combinedProcesses: Bool{
+    private var combinedProcesses: Bool {
         get { Store.shared.bool(key: "\(self.title)_combinedProcesses", defaultValue: false) }
     }
 
@@ -130,47 +130,35 @@ public class ProcessReader: Reader<[TopProcess]> {
     }
 
     public override func read() {
-        if self.numberOfProcesses == 0 {
-            return
-        }
-
-        let combined = self.combinedProcesses
-        let arguments: [String]
-        if combined {
-            arguments = ["-l", "1", "-o", "mem", "-stats", "pid,command,mem"]
-        } else {
-            arguments = ["-l", "1", "-o", "mem", "-n", "\(self.numberOfProcesses)", "-stats", "pid,command,mem"]
-        }
+        let limit = self.numberOfProcesses
+        guard limit > 0 else { return }
 
         let sampleStart = mach_absolute_time()
-        guard let output = processList(path: "/usr/bin/top", arguments: arguments) else {
-            self.callback([])
-            return
-        }
-
-        var processes: [TopProcess] = []
-        output.enumerateLines { (line, _) in
-            if line.matches("^\\d+\\** +.* +\\d+[A-Z]*\\+?\\-? *$") {
-                processes.append(ProcessReader.parseProcess(line))
-            }
-        }
-
-        if combined {
-            processes = Self.grouped(processes, responsiblePID: Self.getResponsiblePid) {
-                NSRunningApplication(processIdentifier: pid_t($0))?.localizedName
-            }
-        }
-        self.callback(processes.prefix(self.numberOfProcesses).map { $0.identified(at: sampleStart) })
+        let combined = self.combinedProcesses
+        let rows = Self.ranked(ProcessMetrics.processIDs(), limit: limit, footprint: {
+            ProcessMetrics.usage(of: $0, at: sampleStart)?.ri_phys_footprint
+        }, responsiblePID: { combined ? Self.getResponsiblePid($0) : $0 }, name: ProcessMetrics.name)
+        // Recheck the displayed identities, including owners of grouped helpers.
+        self.callback(rows.map { $0.identified(at: sampleStart) })
     }
 
-    // Resolve each owner once. A helper may exit before we build the row.
-    static func grouped(_ processes: [TopProcess], responsiblePID: (Int) -> Int,
-                        applicationName: (Int) -> String?) -> [TopProcess] {
-        let groups = Dictionary(grouping: processes) { responsiblePID($0.pid) }
-        return groups.map { pid, members in
-            let name = applicationName(pid) ?? members.first { $0.pid == pid }?.name ?? "PID \(pid)"
-            return TopProcess(pid: pid, name: name, usage: members.reduce(0) { $0 + $1.usage })
-        }.sorted { $0.usage > $1.usage }
+    static func ranked(_ pids: ArraySlice<pid_t>, limit: Int, footprint: (pid_t) -> UInt64?,
+                       responsiblePID: (pid_t) -> pid_t, name: (pid_t) -> String) -> [TopProcess] {
+        guard limit > 0 else { return [] }
+        var totals: [pid_t: UInt64] = [:]
+        totals.reserveCapacity(pids.count)
+        for pid in pids where pid > 0 {
+            guard let bytes = footprint(pid) else { continue }
+            let owner = responsiblePID(pid)
+            totals[owner > 0 ? owner : pid, default: 0] += bytes
+        }
+
+        // Resolve names only for displayed rows, after summing all helpers.
+        return totals.sorted {
+            $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+        }.prefix(limit).map { pid, bytes in
+            TopProcess(pid: Int(pid), name: name(pid), usage: Double(bytes))
+        }
     }
 
     private static let dynGetResponsiblePidFunc: UnsafeMutableRawPointer? = {
@@ -181,63 +169,8 @@ public class ProcessReader: Reader<[TopProcess]> {
         return result
     }()
 
-    static func getResponsiblePid(_ childPid: Int) -> Int {
-        guard ProcessReader.dynGetResponsiblePidFunc != nil else {
-            return childPid
-        }
-        let responsiblePid = unsafeBitCast(ProcessReader.dynGetResponsiblePidFunc, to: dynGetResponsiblePidFuncType.self)(CInt(childPid))
-        guard responsiblePid != -1 else {
-            return childPid
-        }
-        return Int(responsiblePid)
-    }
-
-    static public func parseProcess(_ raw: String) -> TopProcess {
-        var str = raw.trimmingCharacters(in: .whitespaces)
-        let pidString = str.find(pattern: "^\\d+")
-
-        if let range = str.range(of: pidString) {
-            str = str.replacingCharacters(in: range, with: "")
-        }
-
-        var arr = str.split(separator: " ")
-        if arr.first == "*" {
-            arr.removeFirst()
-        }
-
-        var usageString = str.suffix(6)
-        if let lastElement = arr.last {
-            usageString = lastElement
-            arr.removeLast()
-        }
-
-        var command = arr.joined(separator: " ")
-            .replacingOccurrences(of: pidString, with: "")
-            .trimmingCharacters(in: .whitespaces)
-
-        if let regex = try? NSRegularExpression(pattern: " (\\+|\\-)*$", options: .caseInsensitive) {
-            command = regex.stringByReplacingMatches(in: command, options: [], range: NSRange(location: 0, length: command.count), withTemplate: "")
-        }
-
-        let pid = Int(pidString.filter("01234567890.".contains)) ?? 0
-        var usage = Double(usageString.filter("01234567890.".contains)) ?? 0
-        switch usageString.last(where: { $0.isLetter }) {
-        case "K": usage *= 1024
-        case "M": usage *= 1024 * 1024
-        case "G": usage *= 1024 * 1024 * 1024
-        case "T": usage *= 1024 * 1024 * 1024 * 1024
-        default: break
-        }
-
-        var name: String = command
-        if let app = NSRunningApplication(processIdentifier: pid_t(pid)), let n = app.localizedName {
-            name = n
-        }
-
-        if command.contains("com.apple.Virtua") && name.contains("Docker") {
-            name = "Docker"
-        }
-
-        return TopProcess(pid: pid, name: name, usage: usage)
+    private static func getResponsiblePid(_ childPid: pid_t) -> pid_t {
+        guard let symbol = dynGetResponsiblePidFunc else { return childPid }
+        return unsafeBitCast(symbol, to: dynGetResponsiblePidFuncType.self)(childPid)
     }
 }

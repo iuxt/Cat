@@ -91,16 +91,46 @@ struct MonitorProcessTests {
     }
 
     @Test func memoryGroupsKeepTheOwnerUsedForTheirMeasurements() {
-        let helper = TopProcess(pid: 102, name: "Helper", usage: 3)
-        let owner = TopProcess(pid: 101, name: "App", usage: 2)
-        var lookups: [Int] = []
-        let groups = ProcessReader.grouped([helper, owner], responsiblePID: { pid in
+        var lookups: [pid_t] = []
+        let groups = ProcessReader.ranked([102, 101, 103], limit: 1, footprint: {
+            [101: 2, 102: 3, 103: 4][$0]
+        }, responsiblePID: { pid in
             lookups.append(pid)
-            return 101
-        }, applicationName: { _ in nil })
-        #expect(lookups == [102, 101])
+            return pid == 102 ? 101 : pid
+        }, name: { $0 == 101 ? "App" : "Other" })
+        #expect(lookups == [102, 101, 103])
         #expect(groups.count == 1 && groups.first?.usage == 5)
         #expect(groups.first?.pid == 101 && groups.first?.name == "App")
+    }
+
+    @Test func memoryRankingSkipsUnavailableProcessesAndNamesOnlyVisibleRows() {
+        var names: [pid_t] = []
+        let rows = ProcessReader.ranked([0, -1, 12, 11, 10, 13], limit: 2, footprint: {
+            [10: 999, 11: 12345, 12: 12345][$0]
+        }, responsiblePID: { _ in -1 }, name: { pid in
+            names.append(pid)
+            return "Test"
+        })
+        #expect(rows.map(\.pid) == [11, 12])
+        #expect(rows.map(\.usage) == [12345, 12345])
+        #expect(names == [11, 12])
+    }
+
+    @Test func hiddenMemoryListSkipsSampling() {
+        let rows = ProcessReader.ranked([101], limit: 0, footprint: { _ in
+            Issue.record("Unexpected footprint query")
+            return 100
+        }, responsiblePID: { $0 }, name: { _ in "Test" })
+        #expect(rows.isEmpty)
+    }
+
+    @Test func nativeMemorySampleIncludesCurrentProcessAndRejectsStaleIdentity() throws {
+        let pid = getpid()
+        #expect(ProcessMetrics.processIDs().contains(pid))
+        let bytes = try #require(ProcessMetrics.usage(of: pid, at: mach_absolute_time())?.ri_phys_footprint)
+        #expect(bytes > 0)
+        #expect(ProcessMetrics.usage(of: pid, at: 0) == nil)
+        #expect(ProcessMetrics.usage(of: -1, at: mach_absolute_time()) == nil)
     }
 
     @Test func captureRejectsProcessesBornAfterTheSampleStarted() {

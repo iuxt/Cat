@@ -495,13 +495,9 @@ struct DiskProcessSample {
 }
 
 public class ProcessReader: Reader<[Disk_process]> {
-    private let sampleLock = NSLock()
-    private var previous: (uptime: TimeInterval, samples: [Int32: DiskProcessSample])?
+    private var previous: (uptime: TimeInterval, samples: [pid_t: DiskProcessSample])?
 
-    public override func stop() {
-        super.stop()
-        self.sampleLock.withLock { self.previous = nil }
-    }
+    public override func resetSamples() { previous = nil }
 
     private var numberOfProcesses: Int {
         Store.shared.int(key: "\(ModuleType.disk.stringValue)_processes", defaultValue: 5)
@@ -513,56 +509,37 @@ public class ProcessReader: Reader<[Disk_process]> {
     }
 
     public override func read() {
-        let count = self.numberOfProcesses
-        guard count > 0, let output = processList(path: "/bin/ps", arguments: ["-Aceo pid,comm", "-r"]) else {
-            self.sampleLock.withLock { self.previous = nil }
-            self.callback([])
+        let limit = numberOfProcesses
+        guard limit > 0 else {
+            resetSamples()
+            callback([])
             return
         }
 
+        let start = mach_absolute_time()
         let uptime = ProcessInfo.processInfo.systemUptime
-        let previous = self.sampleLock.withLock { self.previous }
-        var snapshot: [Int32: DiskProcessSample] = [:]
-        var processes: [Disk_process] = []
-        output.enumerateLines { (line, _) in
-            let str = line.trimmingCharacters(in: .whitespaces)
-            let pidFind = str.findAndCrop(pattern: "^\\d+")
-            guard let pid = Int32(pidFind.cropped) else { return }
-            let name = pidFind.remain
-
-            var usage = rusage_info_current()
-            let result = withUnsafeMutablePointer(to: &usage) {
-                $0.withMemoryRebound(to: (rusage_info_t?.self), capacity: 1) {
-                    proc_pid_rusage(pid, RUSAGE_INFO_CURRENT, $0)
-                }
-            }
-            guard result != -1 else { return }
-
+        var snapshot: [pid_t: DiskProcessSample] = [:]
+        var processes: [(pid: pid_t, read: Int, write: Int, start: UInt64)] = []
+        for pid in ProcessMetrics.processIDs() where pid > 0 {
+            guard let usage = ProcessMetrics.usage(of: pid, at: start) else { continue }
             let sample = DiskProcessSample(startTime: usage.ri_proc_start_abstime,
                                            read: usage.ri_diskio_bytesread, write: usage.ri_diskio_byteswritten)
             snapshot[pid] = sample
             guard let previous, let old = previous.samples[pid],
                   let rates = sample.rates(since: old, elapsed: uptime - previous.uptime),
-                  rates.read != 0 || rates.write != 0 else { return }
-            processes.append(Disk_process(pid: Int(pid), name: name, read: rates.read, write: rates.write, startTime: sample.startTime))
+                  rates.read != 0 || rates.write != 0 else { continue }
+            processes.append((pid, rates.read, rates.write, sample.startTime))
         }
-        self.sampleLock.withLock {
-            if self.active { self.previous = (uptime, snapshot) }
-        }
-
+        previous = (uptime, snapshot)
         processes.sort {
-            let firstMax = max($0.read, $0.write)
-            let secondMax = max($1.read, $1.write)
-            let firstMin = min($0.read, $0.write)
-            let secondMin = min($1.read, $1.write)
-
-            if firstMax == secondMax && firstMin != secondMin { // max values are the same, min not. Sort by min values
-                return firstMin < secondMin
-            }
-            return firstMax < secondMax // max values are not the same, sort by max value
+            let lhs = (max($0.read, $0.write), min($0.read, $0.write))
+            let rhs = (max($1.read, $1.write), min($1.read, $1.write))
+            return lhs == rhs ? $0.pid < $1.pid : lhs > rhs
         }
-
-        self.callback(processes.suffix(count).reversed())
+        callback(processes.prefix(limit).map { item in
+            Disk_process(pid: Int(item.pid), name: ProcessMetrics.name(item.pid),
+                         read: item.read, write: item.write, startTime: item.start)
+        })
     }
 }
 

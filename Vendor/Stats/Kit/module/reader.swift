@@ -81,6 +81,10 @@ open class Reader<T: Codable>: NSObject, Reader_p {
     open func setup() {}
     open func terminate() {}
 
+    // Serialize baseline cleanup with in-flight reads and the next start.
+    // The main thread never waits for a slow sample to finish.
+    open func resetSamples() {}
+
     // Periodic reads and manual refreshes share one serial queue per reader.
     public func refresh() {
         guard let run = self.lock.withLock({ self.run }) else { return }
@@ -110,8 +114,10 @@ open class Reader<T: Codable>: NSObject, Reader_p {
 
     private func cancel() {
         self.lock.withLock {
+            guard self.run != nil else { return }
             self.run = nil
             self.repeatTask = nil
+            self.worker.async { [weak self] in self?.resetSamples() }
         }
     }
 

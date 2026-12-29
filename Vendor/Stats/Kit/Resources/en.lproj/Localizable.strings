@@ -596,8 +596,8 @@
 "Do not show" = "Do not show";
 "%0 processes" = "%0 processes";
 "Combine processes from the same app" = "Combine processes from the same app";
-"The popup lists the %0 processes using the most CPU." = "The popup lists the %0 processes using the most CPU.";
-"The popup lists the %0 processes using the most memory." = "The popup lists the %0 processes using the most memory.";
+"The popup shows up to %0 processes with the highest CPU use. macOS may restrict access to some system processes." = "The popup shows up to %0 processes with the highest CPU use. macOS may restrict access to some system processes.";
+"The popup shows up to %0 processes with the highest memory use. macOS may restrict access to some system processes." = "The popup shows up to %0 processes with the highest memory use. macOS may restrict access to some system processes.";
 "The process list is hidden in the popup." = "The process list is hidden in the popup.";
 "Disk monitoring" = "Disk monitoring";
 "Disk to monitor" = "Disk to monitor";
