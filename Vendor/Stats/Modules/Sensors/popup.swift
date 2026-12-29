@@ -16,7 +16,7 @@ final class Popup: PopupWrapper {
     private var list: [String: NSView] = [:]
     private var history: [String: LineChartData] = [:]
     private var sensors: [Sensor] = []
-    private var settingsView: NSStackView?
+    private weak var settingsView: NSStackView?
     private var fanValue = FanValue(rawValue: Store.shared.string(key: "Sensors_popup_fanValue", defaultValue: "percentage")) ?? .percentage
 
     init() {

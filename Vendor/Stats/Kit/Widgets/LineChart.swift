@@ -56,8 +56,8 @@ public class LineChart: BitmapWidget {
         }
     }
 
-    private var boxSettingsView: NSSwitch? = nil
-    private var frameSettingsView: NSSwitch? = nil
+    private weak var boxSettingsView: NSSwitch?
+    private weak var frameSettingsView: NSSwitch?
 
     public var NSLabelCharts: [NSAttributedString] = []
 

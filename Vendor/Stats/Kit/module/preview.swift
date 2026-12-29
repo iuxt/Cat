@@ -210,26 +210,58 @@ public final class PreviewMinutes {
             count += 1
         }
     }
-    private var samples: [Int: [String: Mean]] = [:]
+    // The set of fields usually stays the same for hours. Share the column
+    // lookup between minutes, storing only the sums and counts in each row.
+    fileprivate struct Row {
+        var columns: [String: Int]
+        var means: [Mean]
+
+        init(fields: [String: Double], previous: Row?) {
+            if let previous, previous.columns.count == fields.count,
+               fields.keys.allSatisfy({ previous.columns[$0] != nil }) {
+                columns = previous.columns
+            } else {
+                columns = Dictionary(uniqueKeysWithValues: zip(fields.keys, 0..<fields.count))
+            }
+            means = Array(repeating: Mean(), count: columns.count)
+        }
+
+        mutating func append(_ fields: [String: Double]) {
+            for (field, value) in fields where value.isFinite {
+                if let index = columns[field] {
+                    means[index].add(value)
+                } else {
+                    // A device can appear mid-minute. Swift copies the lookup
+                    // only for this row, leaving previous snapshots intact.
+                    columns[field] = means.count
+                    means.append(Mean(sum: value, count: 1))
+                }
+            }
+        }
+    }
+    private var samples: [Int: Row] = [:]
     private var latest: Int?
     public init() {}
 
     public func append(_ fields: [String: Double], at date: Date) {
         let minute = Int(date.timeIntervalSince1970 / 60)
-        if let last = latest, last != minute {
-            if last + 1 == minute {
-                samples.removeValue(forKey: minute - 1440)
-            } else {
-                samples = samples.filter { $0.key > minute - 1440 && $0.key <= minute }
+        if latest != minute {
+            if let last = latest {
+                if last + 1 == minute {
+                    samples.removeValue(forKey: minute - 1440)
+                } else {
+                    samples = samples.filter { $0.key > minute - 1440 && $0.key <= minute }
+                }
             }
+            if samples[minute] == nil {
+                samples[minute] = Row(fields: fields, previous: latest.flatMap { samples[$0] })
+            }
+            latest = minute
         }
-        latest = minute
-        for (name, value) in fields where value.isFinite {
-            samples[minute, default: [:]][name, default: Mean()].add(value)
-        }
+        samples[minute]?.append(fields)
     }
 
-    fileprivate func snapshot(hours: Int, minute: Int) -> PreviewHistory {
+    func snapshot(hours: Int, minute: Int) -> PreviewHistory {
         PreviewHistory(first: minute - hours * 60 + 1, count: hours * 60, samples: samples)
     }
 }
@@ -237,12 +269,14 @@ public final class PreviewMinutes {
 public struct PreviewHistory {
     fileprivate let first: Int
     fileprivate let count: Int
-    fileprivate let samples: [Int: [String: PreviewMinutes.Mean]]
+    fileprivate let samples: [Int: PreviewMinutes.Row]
     var start: Date { Date(timeIntervalSince1970: Double(first * 60)) }
 
     public func points(_ field: String) -> [DoubleValue?] {
         (first..<(first + count)).map { minute in
-            guard let mean = samples[minute]?[field] else { return nil }
+            guard let row = samples[minute], let column = row.columns[field] else { return nil }
+            let mean = row.means[column]
+            guard mean.count > 0 else { return nil }
             return DoubleValue(mean.sum / Double(mean.count), at: Date(timeIntervalSince1970: Double(minute * 60)))
         }
     }

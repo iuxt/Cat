@@ -184,6 +184,13 @@ final class ResourceMonitorService: ObservableObject {
         isEnabled(kind) ? modules[kind] : nil
     }
 
+    // Disabled modules can still be holding a settings page from this session.
+    func releaseSettingsControls() {
+        for case let module as Kit.Module in modules.values {
+            module.releaseSettingsWindow()
+        }
+    }
+
     func reloadConfiguration() {
         for kind in ResourceMonitorKind.allCases.reversed() {
             setEnabled(kind.isEnabled(in: defaults), for: kind)

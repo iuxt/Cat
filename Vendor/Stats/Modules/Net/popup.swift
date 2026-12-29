@@ -72,7 +72,7 @@ internal class Popup: PopupWrapper {
     private var chartScale: Scale = .none
     private var chartFixedScale: Int = 12
     private var chartFixedScaleSize: SizeUnit = .MB
-    private var chartPrefSection: PreferencesSection? = nil
+    private weak var chartPrefSection: PreferencesSection?
     private var connectivityChart: GridChartView? = nil
 
     private let processesCache = PopupCache<[Network_Process]>()
@@ -759,7 +759,7 @@ internal class Popup: PopupWrapper {
         let view = SettingsContainerView()
         view.addArrangedSubview(self.keyboardShortcutSettings())
 
-        self.chartPrefSection = PreferencesSection(group: "Chart history settings", [
+        let chartSection = PreferencesSection(group: "Chart history settings", [
             PreferencesRow(localizedString("Chart history"), component: self.selectView(
                 action: #selector(self.togglechartHistory),
                 items: LineChartHistory,
@@ -780,7 +780,8 @@ internal class Popup: PopupWrapper {
                 state: self.reverseOrderState
             ))
         ])
-        view.addArrangedSubview(self.chartPrefSection!)
+        view.addArrangedSubview(chartSection)
+        self.chartPrefSection = chartSection
         self.chartPrefSection?.setRowVisibility(2, newState: self.chartScale == .fixed)
 
         view.addArrangedSubview(PreferencesSection(group: "Colors", [

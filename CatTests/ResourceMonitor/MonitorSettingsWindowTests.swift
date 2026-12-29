@@ -1,4 +1,5 @@
 import AppKit
+import CPU
 import Sensors
 import Testing
 @testable import Kit
@@ -63,5 +64,33 @@ struct MonitorSettingsWindowTests {
         #expect(window.content(for: 2) == nil)
         #expect(popup.loads == 1)
         #expect(module.loads.isEmpty && module.widgetLoads.isEmpty)
+    }
+
+    @Test func releasingSettingsEmptiesTheModuleAndRebuildsNativeControlsOnDemand() throws {
+        let module = CPU()
+        let first = try #require(module.ensureSettingsWindow())
+        let controls = try #require(first.content(for: 0) as? NSStackView)
+        let sections = controls.arrangedSubviews
+        let widgets = try #require(first.content(for: 1))
+        let popup = try #require(first.content(for: 2))
+        #expect(!sections.isEmpty)
+
+        module.releaseSettingsWindow()
+        module.releaseSettingsWindow()
+        #expect(module.window == nil)
+        #expect(controls.subviews.isEmpty)
+        #expect(controls.arrangedSubviews.isEmpty)
+
+        let reopened = try #require(module.ensureSettingsWindow())
+        #expect(reopened !== first)
+        #expect(controls.arrangedSubviews.isEmpty)
+        #expect(reopened.content(for: 0) === controls)
+        #expect(controls.arrangedSubviews.count == sections.count)
+        #expect(controls.arrangedSubviews.allSatisfy { !sections.contains($0) })
+        let newWidgets = try #require(reopened.content(for: 1))
+        let newPopup = try #require(reopened.content(for: 2))
+        #expect(newWidgets !== widgets && !newWidgets.subviews.isEmpty)
+        #expect(newPopup !== popup && !newPopup.subviews.isEmpty)
+        #expect(!module.enabled && module.menuBar.activeWidgets.isEmpty)
     }
 }

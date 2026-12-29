@@ -11,14 +11,15 @@ import class Net.ProcessReader
 final class MonitorBenchmark {
     private typealias Kind = ResourceMonitorKind
     private let service = ResourceMonitorService()
-    private(set) var finished = false
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
     private struct Snapshot {
         let time = ProcessInfo.processInfo.systemUptime
         let cpu = cpuSeconds(RUSAGE_SELF)
         let children = cpuSeconds(RUSAGE_CHILDREN)
-        let footprint = footprintMiB()
+        private let usage = processUsage()
+        var footprint: Double { Double(usage.ri_phys_footprint) / 1_048_576 }
+        var interruptWakeups: UInt64 { usage.ri_interrupt_wkups }
 
         private static func cpuSeconds(_ who: Int32) -> Double {
             var usage = rusage()
@@ -27,7 +28,7 @@ final class MonitorBenchmark {
             return seconds(usage.ru_utime) + seconds(usage.ru_stime)
         }
 
-        private static func footprintMiB() -> Double {
+        private static func processUsage() -> rusage_info_current {
             var info = rusage_info_current()
             let result = withUnsafeMutablePointer(to: &info) {
                 $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
@@ -35,7 +36,7 @@ final class MonitorBenchmark {
                 }
             }
             precondition(result == 0)
-            return Double(info.ri_phys_footprint) / 1_048_576
+            return info
         }
     }
 
@@ -51,8 +52,8 @@ final class MonitorBenchmark {
             let enabled: Bool
             switch mode {
             case "off": enabled = false
-            case "default": enabled = service.isEnabled(kind)
-            case "default-sensors", "popup-CPU": enabled = service.isEnabled(kind) || kind == .sensors
+            case "default", "idle": enabled = service.isEnabled(kind)
+            case "default-sensors", "idle-sensors", "popup-CPU": enabled = service.isEnabled(kind) || kind == .sensors
             case "detail-RAM-5s", "detail-RAM-hidden", "detail-RAM-combined": enabled = kind == .memory
             case "all", "details", "toggle": enabled = true
             default: enabled = mode == kind.rawValue || mode == "detail-" + kind.rawValue
@@ -211,10 +212,7 @@ final class MonitorBenchmark {
     }
 
     func run(_ name: String, seconds: Double) async {
-        defer {
-            service.stop()
-            finished = true
-        }
+        defer { service.stop() }
         if name == "history" {
             emit(history())
             return
@@ -260,7 +258,11 @@ final class MonitorBenchmark {
             gaps.append(max(0, (tick - previous) * 1000 - 20))
             previous = tick
         }
-        timer.schedule(deadline: .now() + .milliseconds(20), repeating: .milliseconds(20))
+        // The latency probe would introduce 50 extra wakeups per second.
+        let idle = mode == "idle" || mode == "idle-sensors"
+        if !idle {
+            timer.schedule(deadline: .now() + .milliseconds(20), repeating: .milliseconds(20))
+        }
         timer.resume()
         defer { timer.cancel() }
         let since = Date()
@@ -291,16 +293,22 @@ final class MonitorBenchmark {
         let end = Snapshot()
         if let cpuPopup { precondition(cpuPopup.isVisible, "CPU popup closed during measurement") }
         let elapsed = end.time - start.time
-        precondition(!gaps.isEmpty, "No main queue ticks during measurement")
-        gaps.sort()
         var result: [String: Any] = [
             "case": name, "seconds": elapsed, "setupMS": startup,
             "cpuPercent": (end.cpu - start.cpu) * 100 / elapsed,
             "childPercent": (end.children - start.children) * 100 / elapsed,
             "startMiB": start.footprint, "endMiB": end.footprint,
-            "p99ExcessMS": gaps[Int(ceil(Double(gaps.count) * 0.99)) - 1],
-            "maxExcessMS": gaps.last!, "samples": sampleCounts(since: since, in: active),
+            "samples": sampleCounts(since: since, in: active),
         ]
+        if idle {
+            precondition(gaps.isEmpty)
+            result["interruptWakeupsPerSecond"] = Double(end.interruptWakeups - start.interruptWakeups) / elapsed
+        } else {
+            precondition(!gaps.isEmpty, "No main queue ticks during measurement")
+            gaps.sort()
+            result["p99ExcessMS"] = gaps[Int(ceil(Double(gaps.count) * 0.99)) - 1]
+            result["maxExcessMS"] = gaps.last!
+        }
         if load {
             result["batches"] = batches
             result["logicalMiBps"] = Double(batches * 6 * 32) / elapsed

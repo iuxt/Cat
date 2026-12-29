@@ -35,7 +35,7 @@ internal class Popup: PopupWrapper {
     private var wiredColorView: NSView? = nil
     private var compressedColorView: NSView? = nil
     private var freeColorView: NSView? = nil
-    private var sliderView: NSView? = nil
+    private weak var sliderView: NSView?
 
     private var chart: LineChartView? = nil
     private var bar: BarChartView? = nil
@@ -57,7 +57,7 @@ internal class Popup: PopupWrapper {
     private var lineChartHistory: Int = 180
     private var lineChartScale: Scale = .none
     private var lineChartFixedScale: Double = 1
-    private var chartPrefSection: PreferencesSection? = nil
+    private weak var chartPrefSection: PreferencesSection?
 
     private var appColorState: SColor = .secondBlue
     private var appColor: NSColor { self.appColorState.additional as? NSColor ?? NSColor.systemRed }
@@ -313,12 +313,12 @@ internal class Popup: PopupWrapper {
         let view = SettingsContainerView()
         view.addArrangedSubview(self.keyboardShortcutSettings())
 
-        self.sliderView = self.sliderView(
+        let slider = self.sliderView(
             action: #selector(self.toggleLineChartFixedScale),
             value: Int((self.lineChartFixedScale * 100).rounded()),
             initialValue: "\(Int((self.lineChartFixedScale * 100).rounded())) %"
         )
-        self.chartPrefSection = PreferencesSection(group: "Chart history settings", [
+        let chartSection = PreferencesSection(group: "Chart history settings", [
             PreferencesRow(localizedString("Chart history"), component: self.selectView(
                 action: #selector(self.toggleLineChartHistory),
                 items: LineChartHistory,
@@ -334,10 +334,12 @@ internal class Popup: PopupWrapper {
                 items: Scale.allCases,
                 selected: self.lineChartScale.key
             )),
-            PreferencesRow(localizedString("Scale value"), component: self.sliderView!)
+            PreferencesRow(localizedString("Scale value"), component: slider)
         ])
-        self.chartPrefSection?.setRowVisibility(3, newState: self.lineChartScale == .fixed)
-        view.addArrangedSubview(self.chartPrefSection!)
+        chartSection.setRowVisibility(3, newState: self.lineChartScale == .fixed)
+        view.addArrangedSubview(chartSection)
+        self.sliderView = slider
+        self.chartPrefSection = chartSection
 
         view.addArrangedSubview(PreferencesSection(group: "Colors", [
             PreferencesRow(localizedString("App color"), component: self.colorSelectView(

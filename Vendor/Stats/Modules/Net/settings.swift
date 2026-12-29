@@ -84,7 +84,7 @@ internal class Settings: NSStackView, Settings_v {
     public var publicIPRefreshIntervalCallback: (() -> Void) = {}
 
     private let title: String
-    private var section: PreferencesSection? = nil
+    private weak var section: PreferencesSection?
     private var list: [Network_interface] = []
 
     private var vpnConnection: Bool {
@@ -94,7 +94,7 @@ internal class Settings: NSStackView, Settings_v {
         return false
     }
 
-    private var connectivityHostField: ConnectivityHostField?
+    private weak var connectivityHostField: ConnectivityHostField?
 
     public init(_ module: ModuleType) {
         self.title = module.stringValue

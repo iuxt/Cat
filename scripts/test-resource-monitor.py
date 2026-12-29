@@ -6,6 +6,7 @@ its own six status items and panels. It uses the frameworks embedded in Cat.app,
 a disposable bundle identifier and fresh preferences, with external probes off.
 
 Use --benchmark after the products path for isolated, optimized performance runs.
+Use idle or idle-sensors to measure wakeups without the main queue latency timer.
 """
 import argparse
 import os
@@ -26,7 +27,7 @@ def main():
     parser.add_argument("app", nargs="?", type=Path)
     modules = ["CPU", "RAM", "Network", "Disk", "GPU", "Sensors"]
     cases = [
-        "off", "default", "default-sensors", "popup-CPU", "all", "details", "toggle", "history",
+        "off", "default", "default-sensors", "idle", "idle-sensors", "popup-CPU", "all", "details", "toggle", "history",
         *modules, *["detail-" + m for m in modules],
         "detail-RAM-5s", "detail-RAM-hidden", "detail-RAM-combined", "load-detail-RAM",
         "ram-list", "ram-list-combined", "cpu-list", "disk-list", "network-list",

@@ -190,6 +190,70 @@ struct NetworkInterfaceSnapshot {
     }
 }
 
+// The default route can stay unchanged across a DHCP renewal. The first
+// address sample belongs to the initial path notification, not a second lookup.
+struct LocalAddressChanges {
+    private var last: (String, String?, String?)?
+
+    mutating func changed(interface: String, addresses: Network_addr) -> Bool {
+        guard !interface.isEmpty, addresses.v4 != nil || addresses.v6 != nil else { return false }
+        let current = (interface, addresses.v4, addresses.v6)
+        defer { last = current }
+        guard let last else { return false }
+        return last != current
+    }
+}
+
+// Avoid a blocking run loop on a background thread. Drain the pipe while
+// curl runs, and deliver only once both EOF and the exit status are available.
+final class PublicIPLookup {
+    private let task: Process
+    private var output: Data? = Data()
+
+    init(_ task: Process) {
+        self.task = task
+    }
+
+    func start(on queue: DispatchQueue, completion: @escaping (PublicIPLookup, Data?) -> Void) throws {
+        let pipe = Pipe()
+        self.task.standardOutput = pipe
+        self.task.standardError = FileHandle.nullDevice
+        let exit = DispatchGroup()
+        exit.enter()
+        self.task.terminationHandler = { _ in exit.leave() }
+        do { try self.task.run() } catch {
+            exit.leave()
+            throw error
+        }
+        try? pipe.fileHandleForWriting.close()
+
+        let reader = pipe.fileHandleForReading
+        let stream = DispatchIO(type: .stream, fileDescriptor: reader.fileDescriptor, queue: queue) { _ in
+            try? reader.close()
+        }
+        // A valid response is a short JSON object. Keep draining excess data
+        // without retaining it or leaving the child blocked on a full pipe.
+        let limit = 64 * 1024
+        stream.setLimit(highWater: limit)
+        stream.read(offset: 0, length: .max, queue: queue) { [weak self] done, data, error in
+            if let self, let data, let size = self.output?.count {
+                if size + data.count <= limit { self.output?.append(Data(data)) }
+                else { self.output = nil }
+            }
+            guard done else { return }
+            stream.close()
+            exit.notify(queue: queue) { [weak self] in
+                guard let self else { return }
+                completion(self, error == 0 && self.task.terminationStatus == 0 ? self.output : nil)
+            }
+        }
+    }
+
+    func cancel() {
+        if self.task.isRunning { self.task.terminate() }
+    }
+}
+
 internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationManagerDelegate {
     private let reachability = Reachability()
     private let variablesQueue = DispatchQueue(label: "eu.exelban.NetworkUsageReader")
@@ -280,7 +344,9 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     }
 
     private var _publicIPEnabled = false
-    private var publicIPTasks: [String: Process] = [:]
+    private var localAddresses = LocalAddressChanges()
+    private var pendingPublicIP: DispatchWorkItem?
+    private var publicIPTasks: [String: PublicIPLookup] = [:]
     var publicIPEnabled: Bool { self.variablesQueue.sync { self._publicIPEnabled } }
 
     private let totalsKey = "Network_usageTotals"
@@ -307,7 +373,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
 
     private var locationManager: CLLocationManager?
 
-    private var lastDetailsReadTS: Date = .distantPast
+    private var nextDetailsRead = DispatchTime.now()
 
     private let detailsQueue = DispatchQueue(label: "eu.exelban.NetworkDetailsReader")
 
@@ -341,9 +407,10 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
             self.reachability.start(on: self.variablesQueue) { [weak self] reachable in
                 guard let self, self.active else { return }
                 self._usage.status = reachable
+                self.localAddresses = LocalAddressChanges()
                 if reachable {
                     // The first path update also handles a fresh start.
-                    self.getPublicIP()
+                    self.schedulePublicIPRefresh()
                     self.requestDetails(self.lastInterfaceID, force: true)
                 } else {
                     self.previousCounters = nil
@@ -393,6 +460,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         let interfaceID = self.interfaceID
         let reader = self.reader
         let interfaceChanged = self.variablesQueue.sync {
+            self.requestDetails(interfaceID, force: self.lastInterfaceID != interfaceID)
             guard self.lastInterfaceID != interfaceID else { return false }
             self.lastInterfaceID = interfaceID
             self._usage.interface = nil
@@ -404,7 +472,6 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         }
         let sourceChanged = interfaceChanged || reader != self.lastReader
         self.lastReader = reader
-        self.requestDetails(interfaceID, force: interfaceChanged)
 
         let snapshot = self.readInterfaceStatus(interfaceID)
         let current: NetworkBandwidthSample.Counters?
@@ -421,6 +488,10 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         let interval = self.interval ?? 1
         let adjustForVPN = self.VPNMode && self.vpnConnection
         let usage = self.variablesQueue.sync {
+            if self._publicIPEnabled, self._usage.status,
+               self.localAddresses.changed(interface: interfaceID, addresses: snapshot.addresses) {
+                self.schedulePublicIPRefresh()
+            }
             self._usage.laddr = snapshot.addresses
             self._usage.interface?.status = snapshot.isUp
             self._usage.interface?.transmitRate = snapshot.transmitRate
@@ -480,15 +551,15 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
         return nil
     }
 
-    // Serialize periodic reads, Wi-Fi notifications and path changes on the
-    // details queue. Slow SystemConfiguration calls stay off the sampling queue.
+    // Check the deadline on variablesQueue so ordinary bandwidth samples
+    // don't wake the details queue. SystemConfiguration can be slow.
     private func requestDetails(_ interfaceID: String, force: Bool = false) {
+        let now = DispatchTime.now()
+        guard !interfaceID.isEmpty, force || now >= self.nextDetailsRead else { return }
+        self.nextDetailsRead = now + .seconds(15)
         self.detailsQueue.async { [weak self] in
             guard let self, self.active else { return }
-            if !force, Date().timeIntervalSince(self.lastDetailsReadTS) < 15 { return }
-            guard !interfaceID.isEmpty else { return }
             self.getDetails(interfaceID, force: force)
-            self.lastDetailsReadTS = Date()
         }
     }
 
@@ -668,16 +739,29 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     func setPublicIPEnabled(_ enabled: Bool) {
         self.variablesQueue.sync {
             self._publicIPEnabled = enabled
+            self.localAddresses = LocalAddressChanges()
             if !enabled { self.cancelPublicIPTasks() }
         }
         self.setIPUpdater()
-        if enabled, self.active { self.getPublicIP() }
+        if enabled, self.active { self.refreshPublicIP() }
+    }
+
+    // Path, Wi-Fi and DHCP notifications often arrive together. Abandon the
+    // old route immediately, then resolve both families once on the new route.
+    private func schedulePublicIPRefresh() {
+        guard self._publicIPEnabled, self.active, self._usage.status else { return }
+        self.cancelPublicIPTasks()
+        let work = DispatchWorkItem { [weak self] in self?.getPublicIP() }
+        self.pendingPublicIP = work
+        self.variablesQueue.asyncAfter(deadline: .now() + .milliseconds(350), execute: work)
     }
 
     // Mutate the task registry on variablesQueue. A cancelled lookup must never
     // overwrite a newer result when the user quickly toggles the feature.
     private func cancelPublicIPTasks() {
-        for task in self.publicIPTasks.values where task.isRunning { task.terminate() }
+        self.pendingPublicIP?.cancel()
+        self.pendingPublicIP = nil
+        for task in self.publicIPTasks.values { task.cancel() }
         self.publicIPTasks.removeAll()
         self._usage.raddr = Network_addr()
     }
@@ -689,34 +773,30 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     }
 
     private func getPublicIP() {
-        self.variablesQueue.async { [weak self] in
-            guard let self, self._publicIPEnabled, self.active else { return }
-            // Preserve Stats' separate IPv4 and IPv6 lookups without running a shell.
-            for family in ["-4", "-6"] where self.publicIPTasks[family] == nil {
-                let task = Process()
-                let pipe = Pipe()
-                task.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-                task.arguments = ["-q", "-fsS", family, "--max-time", "6", "https://ip.mac-stats.com"]
-                task.standardOutput = pipe
-                task.standardError = FileHandle.nullDevice
-                do { try task.run() } catch { continue }
-                self.publicIPTasks[family] = task
-                DispatchQueue.global(qos: .utility).async { [weak self] in
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    task.waitUntilExit()
-                    self?.variablesQueue.async { [weak self] in
-                        guard let self, self.publicIPTasks[family] === task else { return }
-                        self.publicIPTasks.removeValue(forKey: family)
-                        guard self._publicIPEnabled, self.active, task.terminationStatus == 0,
-                              let addr = try? JSONDecoder().decode(PublicIPResponse.self, from: data) else { return }
-                        if family == "-4", let ip = addr.ipv4, self.isIPv4(ip) {
-                            self._usage.raddr.v4 = ip
-                        } else if family == "-6", let ip = addr.ipv6, !self.isIPv4(ip) {
-                            self._usage.raddr.v6 = ip
-                        }
-                        if let country = addr.country { self._usage.raddr.countryCode = country }
+        self.pendingPublicIP = nil
+        guard self._publicIPEnabled, self.active else { return }
+        // Preserve Stats' separate IPv4 and IPv6 lookups without running a shell.
+        for family in ["-4", "-6"] where self.publicIPTasks[family] == nil {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            task.arguments = ["-q", "-fsS", family, "--max-time", "6", "https://ip.mac-stats.com"]
+            let lookup = PublicIPLookup(task)
+            self.publicIPTasks[family] = lookup
+            do {
+                try lookup.start(on: self.variablesQueue) { [weak self] lookup, data in
+                    guard let self, self.publicIPTasks[family] === lookup else { return }
+                    self.publicIPTasks.removeValue(forKey: family)
+                    guard self._publicIPEnabled, self.active, let data,
+                          let addr = try? JSONDecoder().decode(PublicIPResponse.self, from: data) else { return }
+                    if family == "-4", let ip = addr.ipv4, self.isIPv4(ip) {
+                        self._usage.raddr.v4 = ip
+                    } else if family == "-6", let ip = addr.ipv6, !self.isIPv4(ip) {
+                        self._usage.raddr.v6 = ip
                     }
+                    if let country = addr.country { self._usage.raddr.countryCode = country }
                 }
+            } catch {
+                self.publicIPTasks.removeValue(forKey: family)
             }
         }
     }
@@ -764,7 +844,11 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     }
 
     @objc func refreshPublicIP() {
-        self.getPublicIP()
+        self.variablesQueue.async { [weak self] in
+            // Manual and scheduled refreshes bypass route deduplication.
+            self?.pendingPublicIP?.cancel()
+            self?.getPublicIP()
+        }
     }
 
     private func nextUsageReset(after date: Date) -> Date? {
@@ -832,6 +916,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
     public func ssidDidChangeForWiFiInterface(withName interfaceName: String) {
         self.detailsQueue.async { [weak self] in
             guard let self, self.active, interfaceName == self.interfaceID else { return }
+            self.variablesQueue.async { [weak self] in self?.schedulePublicIPRefresh() }
             self.resetWiFiDetails()
             self.getWiFiDetails()
         }

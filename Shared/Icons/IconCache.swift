@@ -38,6 +38,7 @@ public class IconCache {
     public func loadIcon(for url: URL) async -> NSImage {
         if let cached = memoryCache[url.path] { return cached }
         let image = await Self.workspaceIcon(for: url)
+        guard !Task.isCancelled else { return image }
         if let cached = memoryCache[url.path] { return cached }
         image.size = iconSize
         memoryCache[url.path] = image

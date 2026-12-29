@@ -73,6 +73,14 @@ open class Module {
         return window
     }
 
+    /// The module and its readings outlive the host's settings window.
+    /// Rebuild only the visited controls when the user opens it again.
+    public func releaseSettingsWindow() {
+        guard window != nil else { return }
+        window = nil
+        settingsView.subviews.forEach { $0.removeFromSuperview() }
+    }
+
     public func terminate() {
         self.disable()
         self.willTerminate()

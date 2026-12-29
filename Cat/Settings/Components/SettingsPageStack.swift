@@ -37,6 +37,9 @@ struct SettingsPageScroll<Content: View>: View {
     @ViewBuilder var content: () -> Content
     @State private var position: ScrollPosition
     @Environment(\.isSettingsPageActive) private var isActive
+    @Environment(\.isSettingsWindowVisible) private var windowVisible
+
+    private var tracksPosition: Bool { isActive && windowVisible }
 
     init(state: SettingsPageState, @ViewBuilder content: @escaping () -> Content) {
         self.state = state
@@ -51,10 +54,10 @@ struct SettingsPageScroll<Content: View>: View {
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)
             } action: { _, offset in
                 // Hidden monitor pages detach their controls and shrink to zero.
-                if isActive { state.offset = offset }
+                if tracksPosition { state.offset = offset }
             }
-            .onChange(of: isActive) {
-                if isActive, state.offset > 0 { position.scrollTo(y: state.offset) }
+            .onChange(of: tracksPosition) {
+                if tracksPosition, state.offset > 0 { position.scrollTo(y: state.offset) }
             }
             .onChange(of: state.revealRequest) { position.scrollTo(edge: .top) }
     }

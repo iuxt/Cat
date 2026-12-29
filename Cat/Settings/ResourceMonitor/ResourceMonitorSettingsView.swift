@@ -123,6 +123,7 @@ struct ResourceMonitorSettingsView: View {
     @State private var showsDetails = false
     @EnvironmentObject private var monitors: ResourceMonitorService
     @Environment(\.isSettingsPageActive) private var isActive
+    @Environment(\.isSettingsWindowVisible) private var windowVisible
 
     private var isEnabled: Binding<Bool> {
         Binding(get: { monitors.isEnabled(kind) }, set: { monitors.setEnabled($0, for: kind) })
@@ -185,7 +186,7 @@ struct ResourceMonitorSettingsView: View {
         MonitorNativeControls(controls: module.previewView)
             .id(ObjectIdentifier(module))
             .padding(12)
-            .onAppear { module.setPreviewVisible(true) }
+            .onChange(of: windowVisible, initial: true) { module.setPreviewVisible(windowVisible) }
             .onDisappear {
                 module.setPreviewVisible(false)
                 showsDetails = false
@@ -200,12 +201,6 @@ struct ResourceMonitorSettingsView: View {
                 guard event.object as? NSWindow === module.previewView.window else { return }
                 module.setPreviewVisible(false)
                 showsDetails = false
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { event in
-                if event.object as? NSWindow === module.previewView.window { module.setPreviewVisible(false) }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { event in
-                if event.object as? NSWindow === module.previewView.window { module.setPreviewVisible(true) }
             }
     }
 
@@ -223,7 +218,7 @@ struct ResourceMonitorSettingsView: View {
 
     @ViewBuilder private var menuBarPreview: some View {
         Group {
-            if monitors.module(for: kind) != nil {
+            if windowVisible, monitors.module(for: kind) != nil {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     if let image = monitors.chartPreview(for: kind) {
                         Image(nsImage: image)

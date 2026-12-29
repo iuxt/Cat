@@ -62,8 +62,8 @@ internal class Popup: PopupWrapper {
     private var pCoresColorView: NSView? = nil
     private var sCoresColorView: NSView? = nil
 
-    private var chartPrefSection: PreferencesSection? = nil
-    private var sliderView: NSView? = nil
+    private weak var chartPrefSection: PreferencesSection?
+    private weak var sliderView: NSView?
 
     private var lineChart: LineChartView? = nil
     private var columnChart: ColumnChartView? = nil
@@ -554,12 +554,12 @@ internal class Popup: PopupWrapper {
         let view = SettingsContainerView()
         view.addArrangedSubview(self.keyboardShortcutSettings())
 
-        self.sliderView = self.sliderView(
+        let slider = self.sliderView(
             action: #selector(self.toggleLineChartFixedScale),
             value: Int((self.lineChartFixedScale * 100).rounded()),
             initialValue: "\(Int((self.lineChartFixedScale * 100).rounded())) %"
         )
-        self.chartPrefSection = PreferencesSection(group: "Chart history settings", [
+        let chartSection = PreferencesSection(group: "Chart history settings", [
             PreferencesRow(localizedString("Chart history"), component: self.selectView(
                 action: #selector(self.toggleLineChartHistory),
                 items: LineChartHistory,
@@ -575,9 +575,11 @@ internal class Popup: PopupWrapper {
                 items: Scale.allCases,
                 selected: self.lineChartScale.key
             )),
-            PreferencesRow(localizedString("Scale value"), component: self.sliderView!)
+            PreferencesRow(localizedString("Scale value"), component: slider)
         ])
-        view.addArrangedSubview(self.chartPrefSection!)
+        view.addArrangedSubview(chartSection)
+        self.sliderView = slider
+        self.chartPrefSection = chartSection
         self.chartPrefSection?.setRowVisibility(3, newState: self.lineChartScale == .fixed)
 
         view.addArrangedSubview(PreferencesSection(group: "Colors", [

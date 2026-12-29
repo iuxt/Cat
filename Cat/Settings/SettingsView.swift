@@ -41,6 +41,8 @@ struct SettingsView: View {
     @State private var monitorPane = MonitorSettingsPane.module
     @State private var pages = SettingsPageStore()
     @State private var finderExtensionStatus: FinderExtensionStatus = .unknown
+    @Environment(\.isSettingsWindowVisible) private var windowVisible
+    @Environment(\.controlActiveState) private var windowActivity
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var monitors: ResourceMonitorService
     @EnvironmentObject private var updateManager: UpdateManager
@@ -187,16 +189,16 @@ struct SettingsView: View {
             monitorPane = .module
             selectedTab = kind.settingsTab
         }
-        // The switch can change while this window is visible behind System Settings.
-        .task {
+        .task(id: finderCheckActivity) {
+            guard let activity = finderCheckActivity else { return }
             while !Task.isCancelled {
                 finderExtensionStatus = .current
-                do { try await Task.sleep(for: .seconds(2)) }
+                // Only poll while the status is visible behind System Settings.
+                // Regaining focus always triggers a fresh check.
+                guard activity != .key else { return }
+                do { try await Task.sleep(for: .seconds(2), tolerance: .milliseconds(400)) }
                 catch { return }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            finderExtensionStatus = .current
         }
         .alert(
             Text(appLocalized: "Settings could not be saved"),
@@ -209,6 +211,11 @@ struct SettingsView: View {
         } message: {
             Text(appState.lastSaveError ?? "")
         }
+    }
+
+    private var finderCheckActivity: ControlActiveState? {
+        guard windowVisible, selectedTab.showsFinderNotice || selectedTab == .general else { return nil }
+        return windowActivity
     }
 
     private var finderExtensionNotice: some View {

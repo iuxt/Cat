@@ -112,11 +112,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         migrateLegacyLaunchAtLoginSetting()
 
         runtime.connection.start()
-        Task { @MainActor in
-            for url in runtime.state.apps.map(\.url) {
-                _ = await IconCache.shared.loadIcon(for: url)
-            }
-        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

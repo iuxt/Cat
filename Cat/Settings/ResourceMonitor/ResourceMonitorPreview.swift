@@ -7,6 +7,7 @@ struct ResourceMonitorPreview: View {
     let kind: ResourceMonitorKind
     let module: any ResourceMonitorModule
     @State private var hours = 0
+    @Environment(\.isSettingsWindowVisible) private var windowVisible
 
     private var rangeKey: String { "\(kind.rawValue)_previewRange" }
 
@@ -37,20 +38,22 @@ struct ResourceMonitorPreview: View {
     var body: some View {
         if let source = module.previewView as? Kit.PreviewWrapper {
             GeometryReader { geometry in
-                let width = geometry.size.width
-                TimelineView(.periodic(from: .now, by: 1)) { tick in
-                    if let summary = source.summary(hours: hours, at: tick.date) {
-                        HStack(spacing: min(22, width * 0.03)) {
-                            reading(summary, diameter: min(108, width * 0.16))
-                                .frame(width: max(218, width * 0.36))
-                            Divider()
-                            history(summary, date: tick.date)
+                if windowVisible {
+                    let width = geometry.size.width
+                    TimelineView(.periodic(from: .now, by: 1)) { tick in
+                        if let summary = source.summary(hours: hours, at: tick.date) {
+                            HStack(spacing: min(22, width * 0.03)) {
+                                reading(summary, diameter: min(108, width * 0.16))
+                                    .frame(width: max(218, width * 0.36))
+                                Divider()
+                                history(summary, date: tick.date)
+                            }
+                            .frame(maxHeight: .infinity)
+                            .font(.callout)
+                            .monospacedDigit()
+                        } else {
+                            unavailable
                         }
-                        .frame(maxHeight: .infinity)
-                        .font(.callout)
-                        .monospacedDigit()
-                    } else {
-                        unavailable
                     }
                 }
             }

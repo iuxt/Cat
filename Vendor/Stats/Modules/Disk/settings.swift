@@ -29,7 +29,7 @@ internal class Settings: NSStackView, Settings_v {
     public var callbackWhenUpdateNumberOfProcesses: (() -> Void) = {}
 
     private var selectedDiskID: String?
-    private var button: NSPopUpButton?
+    private weak var button: NSPopUpButton?
     private weak var healthSection: PreferencesSection?
 
     private var list: [(id: String, name: String)] = []

@@ -5,13 +5,14 @@
 //  Created by 李旭 on 2024/9/25.
 //
 
+import AppKit
 import SwiftUI
 
 @available(macOS 27, *)
 struct SettingsWindow: Scene {
     static let windowID = "cat-settings"
 
-    @ObservedObject var appState: AppState
+    let appState: AppState
     let inputMethods: InputMethodService
     let decryption: PGPDecryptionWindowPresenter
     let monitors: ResourceMonitorService
@@ -22,12 +23,19 @@ struct SettingsWindow: Scene {
     
     var body: some Scene {
         Window("Cat", id: SettingsWindow.windowID) {
-            SettingsView(decryption: decryption)
-                .environmentObject(appState)
-                .environmentObject(inputMethods)
-                .environmentObject(monitors)
-                .environmentObject(updateManager)
-                .frame(minWidth: 900, minHeight: 640)
+            SettingsWindowContent {
+                SettingsView(initialTab: monitors.requestedSettings?.settingsTab ?? .actions, decryption: decryption)
+                    .environmentObject(appState)
+                    .environmentObject(inputMethods)
+                    .environmentObject(monitors)
+                    .environmentObject(updateManager)
+                    .onDisappear {
+                        monitors.releaseSettingsControls()
+                        IconCache.shared.clearCache()
+                        FileTypeIconProvider.shared.clearCache()
+                    }
+            }
+            .frame(minWidth: 900, minHeight: 640)
         }
         .commandsRemoved()
         .windowResizability(.contentSize)
@@ -48,4 +56,81 @@ struct SettingsWindow: Scene {
         }
     }
     
+}
+
+/// SwiftUI may keep a single Window's host around for the next open request.
+/// Release the pages on close, but keep drafts mounted while merely covered.
+struct SettingsWindowContent<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    @State private var phase = SettingsWindowPhase.covered
+
+    var body: some View {
+        ZStack {
+            if phase != .closed {
+                content().environment(\.isSettingsWindowVisible, phase == .visible)
+            } else {
+                Color.clear
+            }
+        }
+        .background(SettingsWindowObserver(phase: $phase))
+        .onAppear {
+            // Reopening a covered window need not change its occlusion state.
+            // Mount its pages now, leaving previews paused until it is exposed.
+            if phase == .closed { phase = .covered }
+        }
+    }
+}
+
+private enum SettingsWindowPhase {
+    case visible, covered, closed
+}
+
+/// A menu bar app can remain inactive even when its window is on screen.
+/// Observe only the containing window, independently of other Cat panels.
+private struct SettingsWindowObserver: NSViewRepresentable {
+    @Binding var phase: SettingsWindowPhase
+
+    func makeNSView(context: Context) -> Observer {
+        let observer = Observer()
+        observer.phase = $phase
+        return observer
+    }
+
+    func updateNSView(_ observer: Observer, context: Context) {}
+
+    final class Observer: NSView {
+        var phase: Binding<SettingsWindowPhase>?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            for name in [NSWindow.willCloseNotification, NSWindow.didChangeOcclusionStateNotification,
+                         NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
+                         NSWindow.didBecomeKeyNotification] {
+                center.removeObserver(self, name: name, object: nil)
+                if let window {
+                    center.addObserver(self, selector: #selector(changed), name: name, object: window)
+                }
+            }
+            // The view may attach during a SwiftUI update, after the first notification.
+            Task { @MainActor [weak self] in self?.refresh() }
+        }
+
+        @objc private func changed(_ event: Notification) {
+            if event.name == NSWindow.willCloseNotification {
+                phase?.wrappedValue = .closed
+            } else {
+                refresh()
+            }
+        }
+
+        private func refresh() {
+            guard let window, let phase else { return }
+            if window.isVisible, !window.isMiniaturized, window.occlusionState.contains(.visible) {
+                phase.wrappedValue = .visible
+            } else if phase.wrappedValue != .closed {
+                phase.wrappedValue = .covered
+            }
+        }
+    }
 }

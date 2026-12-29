@@ -478,10 +478,10 @@ struct MonitorProbe {
             let benchmark = MonitorBenchmark()
             Task {
                 await benchmark.run(CommandLine.arguments[index + 1], seconds: Double(CommandLine.arguments[index + 2])!)
+                CFRunLoopStop(CFRunLoopGetMain())
             }
-            while !benchmark.finished {
-                autoreleasepool { wait(0.1) }
-            }
+            // Polling for completion would affect the idle wakeup count.
+            CFRunLoopRun()
             return
         }
         #endif

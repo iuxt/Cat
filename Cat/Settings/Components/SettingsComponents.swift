@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var isSettingsWindowVisible = true
+}
+
 struct SettingsSection<Actions: View, Content: View>: View {
     var title: String? = nil
     var footer: String? = nil

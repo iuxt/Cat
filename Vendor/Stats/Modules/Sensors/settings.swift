@@ -39,7 +39,7 @@ final class Settings: NSStackView, Settings_v {
     func setList(_ sensors: [Sensor]) {
         let changed = !list.elementsEqual(sensors, by: { $0.key == $1.key })
         list = sensors
-        if changed && !widgets.isEmpty { load(widgets: widgets) }
+        if changed && !arrangedSubviews.isEmpty { load(widgets: widgets) }
     }
 
     func load(widgets: [widget_t]) {

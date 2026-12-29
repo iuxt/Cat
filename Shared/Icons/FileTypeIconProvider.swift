@@ -80,6 +80,7 @@ final class FileTypeIconProvider: @unchecked Sendable {
         if !resolvedWorkspaceIcons.contains(ext) {
             let cleanExt = ext.hasPrefix(".") ? String(ext.dropFirst()) : ext
             let image = await Self.loadWorkspaceIcon(for: cleanExt)
+            guard !Task.isCancelled else { return nil }
             resolvedWorkspaceIcons.insert(ext)
             if cache[ext] == nil, let image {
                 cache[ext] = image.resized(to: NSSize(width: iconSize, height: iconSize))

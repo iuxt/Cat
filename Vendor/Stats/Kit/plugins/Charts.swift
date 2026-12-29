@@ -219,17 +219,19 @@ public class ChartView: NSView {
 
 public final class LineChartData {
     private let lock = NSLock()
-    private var points: [DoubleValue?]
+    private var points: [DoubleValue?] = []
+    private var limit: Int
     private var head: Int = 0
+    private var minimumInterval: TimeInterval = .infinity
 
     public init(capacity: Int) {
-        self.points = Array(repeating: nil, count: max(capacity, 2))
+        self.limit = max(capacity, 2)
     }
 
     public var capacity: Int {
         self.lock.lock()
         defer { self.lock.unlock() }
-        return self.points.count
+        return self.limit
     }
 
     public func snapshot() -> [DoubleValue?] {
@@ -241,30 +243,41 @@ public final class LineChartData {
     public func append(_ value: DoubleValue?) {
         self.lock.lock()
         defer { self.lock.unlock() }
-        let n = self.points.count
-        guard n > 0 else { return }
+        guard limit > 0 else { return }
 
-        // The usual one-second tick can never create a gap. Avoid scanning
-        // and sorting the entire history unless a gap is possible.
-        if let value, let last = self.points[self.head == 0 ? n - 1 : self.head - 1] {
+        // The smallest observed interval bounds the median from below.
+        // A normal three-second sensor tick need not sort hundreds of deltas.
+        if let value, !points.isEmpty, let last = points[head == 0 ? points.count - 1 : head - 1] {
             let gap = value.ts.timeIntervalSince(last.ts)
-            if gap >= 2.0, let typical = self.typicalIntervalLocked(), gap > typical * 1.5 {
-                let missing = min(Int((gap / typical).rounded()) - 1, n - 1)
-                for _ in 0..<max(0, missing) {
-                    self.points[self.head] = nil
-                    self.head = (self.head + 1) % n
-                }
+            if gap >= 2.0, gap > minimumInterval * 1.5,
+               let typical = typicalIntervalLocked(), gap > typical * 1.5 {
+                let missing = min(Int((gap / typical).rounded()) - 1, limit - 1)
+                for _ in 0..<missing { writeLocked(nil) }
+            } else if gap > 0 {
+                minimumInterval = min(minimumInterval, gap)
             }
         }
 
-        self.points[self.head] = value?.value.isFinite == true ? value : nil
-        self.head = (self.head + 1) % n
+        writeLocked(value?.value.isFinite == true ? value : nil)
+    }
+
+    // Do not allocate 600 empty slots up front for every sensor and disk.
+    // Stop geometric array growth before it would overshoot the ring size.
+    private func writeLocked(_ value: DoubleValue?) {
+        if points.count < limit {
+            if points.count == limit / 2 { points.reserveCapacity(limit) }
+            points.append(value)
+        } else {
+            points[head] = value
+            head = (head + 1) % limit
+        }
     }
 
     public func clear() {
         self.lock.lock()
         defer { self.lock.unlock() }
-        self.points = Array(repeating: nil, count: self.points.count)
+        self.points = []
+        self.minimumInterval = .infinity
         self.head = 0
     }
 
@@ -272,13 +285,9 @@ public final class LineChartData {
         let capacity = max(capacity, 2)
         self.lock.lock()
         defer { self.lock.unlock() }
-        guard self.points.count != capacity else { return }
-        let ordered = self.orderedPointsLocked()
-        if capacity < ordered.count {
-            self.points = Array(ordered.suffix(capacity))
-        } else {
-            self.points = Array(repeating: nil, count: capacity - ordered.count) + ordered
-        }
+        guard self.limit != capacity else { return }
+        self.points = Array(orderedPointsLocked().suffix(min(capacity, points.count)))
+        self.limit = capacity
         self.head = 0
     }
 
@@ -286,12 +295,14 @@ public final class LineChartData {
         self.lock.lock()
         defer { self.lock.unlock() }
         self.points = points
+        self.limit = points.count
+        self.minimumInterval = 0
         self.head = 0
     }
 
     private func orderedPointsLocked() -> [DoubleValue?] {
         let n = self.points.count
-        guard n > 0 else { return [] }
+        if n < limit { return Array(repeating: nil, count: limit - n) + points }
         var result: [DoubleValue?] = []
         result.reserveCapacity(n)
         for i in 0..<n {
@@ -316,8 +327,9 @@ public final class LineChartData {
                 prev = nil
             }
         }
-        guard deltas.count >= 2 else { return nil }
         deltas.sort()
+        minimumInterval = deltas.first ?? .infinity
+        guard deltas.count >= 2 else { return nil }
         return deltas[deltas.count / 2]
     }
 
