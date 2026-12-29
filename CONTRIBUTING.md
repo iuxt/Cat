@@ -57,25 +57,42 @@ xcodebuild -project Cat.xcodeproj -scheme Cat -destination 'platform=macOS'
 
 ```
 Cat/
-├── Cat/                    # Main application target
-│   ├── CatApp.swift        # App entry point
-│   ├── AppState.swift         # Menu settings and persistence entry point
-│   ├── App/                   # Runtime dependencies and host IPC
-│   ├── Core/                  # Configuration and file system services
-│   ├── Features/              # Archive, Checksum, FinderMenu, InputMethod, PGP
-│   ├── Model/                 # SwiftData models
-│   ├── Settings/              # Settings UI (SwiftUI)
-│   ├── Shared/                # Utilities & services
-│   └── Assets.xcassets/       # Images, icons, templates
-├── FinderSyncExt/             # Finder extension target
-│   ├── FinderSyncExt.swift    # Extension entry point
-│   ├── FinderConnection.swift # Host connection and click acknowledgements
-│   ├── FinderMenuBuilder.swift # Menu rendering
-│   ├── FinderMenuIcons.swift  # Icon cache
-│   └── FinderActionDispatcher.swift # Click handlers
-├── Shared/                    # Transport, menu models and shared policies
-└── specs/                     # Feature specifications & contracts
+├── Cat/                       # Host application
+│   ├── App/                   # CatApp, RCRuntime, AppState, HostConnection and menu bar
+│   ├── Core/
+│   │   ├── Configuration/     # In-memory models, defaults and settings backup
+│   │   ├── FileSystem/        # File operations and protection policies
+│   │   ├── Logging/           # AppLog
+│   │   └── Persistence/       # SwiftData container, Entities/ and Migrations/
+│   ├── Features/              # Archive, Checksum, FinderMenu, InputMethod, PGP,
+│   │                          # ResourceMonitor and Updater
+│   ├── Settings/              # Window, navigation and pages grouped by feature
+│   ├── UI/Components/         # Views used across features
+│   ├── Assets.xcassets/       # Images and icons
+│   └── Resources/             # Document templates, localized strings and licenses
+├── FinderSyncExt/             # Finder menu rendering, interaction and host connection
+├── Shared/                    # Compiled into both the host and Finder extension
+│   ├── IPC/                   # Messages, transport and app group
+│   ├── Menu/                  # Menu item payloads, action IDs and selection rules
+│   ├── Icons/                 # Icon providers and caches
+│   └── Localization/          # Per-target string lookup
+├── CatTests/                  # Tests grouped by feature or subsystem
+├── Vendor/                    # Bundled tools and resource monitor frameworks
+├── scripts/                   # Build, release and integration checks
+├── docs/                      # Current implementation and operations
+├── specs/                     # Design proposals and contracts
+└── Cat.xcodeproj
 ```
+
+Xcode synchronizes source folders with their targets. Keep host-only services under `Cat/`.
+When moving a Swift file used by a standalone probe, update the source lists in
+[scripts/test-local-ipc.py](scripts/test-local-ipc.py) or
+[scripts/test-resource-monitor.py](scripts/test-resource-monitor.py).
+
+The [archive engine](Cat/Features/Archive/Engine/) supplies readers, writers and verification
+to both [the browser](Cat/Features/Archive/Browser/) and
+[the compression and extraction windows](Cat/Features/Archive/UI/).
+Keep the engine independent of both interfaces.
 
 ## Development Workflow
 
@@ -171,9 +188,9 @@ These are **hard constraints** from the project constitution:
 
 **Dual-Process Communication:**
 - The main app and Finder Sync extension use an [authenticated Unix domain socket](docs/ipc-security.md).
-- See `Shared/LocalIPCTransport.swift` for the transport and `Shared/Messager.swift` for message handling.
+- See [LocalIPCTransport](Shared/IPC/LocalIPCTransport.swift) for transport, [Messages](Shared/IPC/Messages.swift) for payloads and [Messager](Shared/IPC/Messager.swift) for dispatch.
 - Use `FinderConnection.isHostAppRunning` to disable host actions offline. Keep local copy-path actions available with a cached menu.
-- Add menu commands in [ActionRegistry](Cat/Features/FinderMenu/ActionRegistry.swift) and update [RCAction](Shared/RCBase.swift). The registry tests check both current actions and legacy shortcuts.
+- Add menu commands in [ActionRegistry](Cat/Features/FinderMenu/ActionRegistry.swift) and update [the action defaults](Cat/Core/Configuration/ActionDefaults.swift). Keep IDs used by both processes in [RCAction](Shared/Menu/RCAction.swift). The registry tests check both current actions and legacy shortcuts.
 
 ## Testing
 
@@ -186,7 +203,7 @@ xcodebuild -project Cat.xcodeproj -scheme Cat -destination 'platform=macOS'
 # Build the extension
 xcodebuild -project Cat.xcodeproj -scheme FinderSyncExt -destination 'platform=macOS'
 
-# Run tests (if applicable)
+# Run the full CatTests target
 xcodebuild test -project Cat.xcodeproj -scheme Cat -destination 'platform=macOS'
 ```
 

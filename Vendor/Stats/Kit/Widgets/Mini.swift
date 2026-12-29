@@ -11,7 +11,7 @@
 
 import Cocoa
 
-public class Mini: WidgetWrapper {
+public class Mini: BitmapWidget {
     private var labelState: Bool = true
     private var colorState: SColor = .monochrome
     private var alignmentState: String = "left"
@@ -19,7 +19,7 @@ public class Mini: WidgetWrapper {
     private var colors: [SColor] = SColor.allCases.filter { $0 != .cluster }
 
     private var _value: Double?
-    private var _text: String?
+    private var _text = "—"
     private var _label: String?
     private var _pressureLevel: RAMPressure = .normal
 
@@ -56,9 +56,7 @@ public class Mini: WidgetWrapper {
         fatalError("init(coder:) has not been implemented")
     }
 
-    public override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-
+    override func drawWidget() {
         let (value, text, label, pressureLevel) = self.queue.sync {
             (self._value, self._text, self._label, self._pressureLevel)
         }
@@ -98,10 +96,7 @@ public class Mini: WidgetWrapper {
             NSAttributedString.Key.foregroundColor: color,
             NSAttributedString.Key.paragraphStyle: style
         ]
-        // Round after scaling so a utilization of 0.29 is displayed as 29%.
-        // Sensors may supply preformatted text with fractional readings and units.
-        let display = text ?? value.flatMap { Int(exactly: ($0 * 100).rounded()) }.map { "\($0)%" } ?? "—"
-        let str = NSAttributedString(string: display, attributes: stringAttributes)
+        let str = NSAttributedString(string: text, attributes: stringAttributes)
         let width = max(self.width, ceil(str.size().width) + (Constants.Widget.margin.x * 2))
         let rect = CGRect(x: origin.x, y: origin.y, width: width - (Constants.Widget.margin.x*2), height: valueSize+1)
         str.draw(with: rect)
@@ -111,12 +106,15 @@ public class Mini: WidgetWrapper {
 
     public func setValue(_ newValue: Double?, text: String? = nil) {
         let value = newValue?.isFinite == true ? newValue : nil
-        // A sensor can provide text (e.g. RPM) without a known utilization.
+        // Compare what the status item actually shows. Two samples can round
+        // to the same percentage while crossing a utilization color boundary.
+        let display = text ?? value.flatMap { Int(exactly: ($0 * 100).rounded()) }.map { "\($0)%" } ?? "—"
         let updated = self.queue.sync { () -> Bool in
-            guard self._value != value || self._text != text else { return false }
+            let changed = self._text != display ||
+                (self.colorState == .utilization && self._value?.usageColor() != value?.usageColor())
             self._value = value
-            self._text = text
-            return true
+            self._text = display
+            return changed
         }
         if updated { self.redraw() }
     }
@@ -136,10 +134,7 @@ public class Mini: WidgetWrapper {
             self._pressureLevel = newPressureLevel
             return true
         }
-        guard updated else { return }
-        DispatchQueue.main.async(execute: {
-            self.needsDisplay = true
-        })
+        if updated && self.colorState == .pressure { self.redraw() }
     }
 
     // MARK: - Settings
@@ -176,14 +171,14 @@ public class Mini: WidgetWrapper {
         guard let key = sender.representedObject as? String else { return }
         self.colorState = SColor.fromString(key, defaultValue: self.colorState)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_color", value: self.colorState.key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleLabel(_ sender: NSControl) {
         self.labelState = controlState(sender)
         self.displaySection?.setRowVisibility(2, newState: self.labelState)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_label", value: self.labelState)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleAlignment(_ sender: NSMenuItem) {
@@ -192,6 +187,6 @@ public class Mini: WidgetWrapper {
             self.alignmentState = newAlignment.key
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_alignment", value: key)
-        self.display()
+        self.invalidateImage()
     }
 }

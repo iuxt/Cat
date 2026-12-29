@@ -419,7 +419,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate, CLLocationMa
 
         let sample = current.map { NetworkBandwidthSample(counters: $0, uptime: ProcessInfo.processInfo.systemUptime) }
         let interval = self.interval ?? 1
-        let adjustForVPN = self.vpnConnection && self.VPNMode
+        let adjustForVPN = self.VPNMode && self.vpnConnection
         let usage = self.variablesQueue.sync {
             self._usage.laddr = snapshot.addresses
             self._usage.interface?.status = snapshot.isUp

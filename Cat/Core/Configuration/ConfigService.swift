@@ -41,7 +41,7 @@ final class ConfigService {
 
     init(modelContext: ModelContext? = nil, reader: (any ConfigFetching)? = nil, templateDirectory: URL? = nil) {
         self.templateDirectory = templateDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(Constants.templatesPath, isDirectory: true)
+            .appendingPathComponent(FileCreationPolicy.templatesPath, isDirectory: true)
         let context = modelContext ?? ModelContext(SharedDataManager.sharedModelContainer)
         self.modelContext = context
         self.reader = reader ?? context

@@ -24,7 +24,7 @@ Cat follows a dual-process architecture:
 - Manages global settings and state via `AppState.swift`
 - Provides settings interface (Settings window)
 - Handles file operations triggered from context menu
-- Entry point: [CatApp.swift](Cat/CatApp.swift)
+- Entry point: [CatApp.swift](Cat/App/CatApp.swift)
 
 ### 2. FinderSync Extension (`FinderSyncExt/`)
 - Runs as a separate process, injected into Finder
@@ -37,7 +37,7 @@ The main app and extension communicate over a UNIX-domain stream (`LocalIPCTrans
 - **Extension → App**: `Cat.ExtensionToMain` (click events, heartbeat, requestConfig)
 - **App → Extension**: `Cat.MainToExtension` (menu config, running, quit, actionAck)
 - Peers are authenticated by kernel audit token and installed code-signing requirement; versioned JSON frames reject stale/replayed messages. No communication key or Keychain access is used. See `docs/ipc-security.md`.
-- Implementation: [Messager.swift](Shared/Messager.swift)
+- Implementation: [Messager.swift](Shared/IPC/Messager.swift)
 
 ### 4. State Management
 - **AppState**: `@MainActor ObservableObject` holding runtime state (in-memory config arrays, fold toggles)
@@ -46,13 +46,12 @@ The main app and extension communicate over a UNIX-domain stream (`LocalIPCTrans
 - **File access**: the main app and archive tools are non-sandboxed. `PermissionService` uses direct file access; filesystem/TCC errors are reported by the operation. Only Finder Sync retains the system-required sandbox. Legacy `BookmarkEntity` records remain for database compatibility.
 - Data categories: Apps (external apps), Actions (context menu actions), NewFiles (file templates), CommonDirs (quick access folders), BookmarkEntity (authorized folder credentials)
 - Persistence: the host owns the SwiftData store in the App Group and sends menu snapshots to Finder.
-- Location: [AppState.swift](Cat/AppState.swift) / [Cat/Core/Configuration/](Cat/Core/Configuration/)
+- Location: [AppState.swift](Cat/App/AppState.swift) / [Cat/Core/Configuration/](Cat/Core/Configuration/)
 
 ### 5. Data Models
-SwiftData `@Model` entities are in [Cat/Model/](Cat/Model/), one file per entity:
-- `AppEntity.swift`, `ActionEntity.swift`, `NewFileTypeEntity.swift`, `CommonDirEntity.swift`, `BookmarkEntity.swift`, `DataVersion.swift`
-- In-memory models & IPC DTOs are in [Shared/RCBase.swift](Shared/RCBase.swift) (`OpenWithApp`, `RCAction`, `NewFile`, `CommonDir`, `AppMenuItem`, `ActionMenuItem`, …)
-- `ModelContainer.swift`: Shared App Group SwiftData container configuration
+- The host owns the [SwiftData container](Cat/Core/Persistence/ModelContainer.swift), [entities](Cat/Core/Persistence/Entities/) and [migrations](Cat/Core/Persistence/Migrations/).
+- [Configuration](Cat/Core/Configuration/) contains `OpenWithApp`, `NewFile`, `CommonDir`, action defaults, preference keys and backup services. `RCRuntime` refreshes input methods and resource monitors after a successful settings import or reset.
+- [RCAction](Shared/Menu/RCAction.swift) defines the action identifiers and categories used by both processes. [MenuItems](Shared/Menu/MenuItems.swift) contains the serialized menu records. The [host mapping](Cat/Features/FinderMenu/MenuItemMapping.swift) converts application and action settings to those records.
 
 ## Build and Development Commands
 
@@ -73,7 +72,7 @@ xcodebuild -project Cat.xcodeproj -scheme Cat -configuration Release
 
 ### Testing
 ```bash
-# Run tests (if test targets exist)
+# Run the full CatTests target
 xcodebuild test -project Cat.xcodeproj -scheme Cat -destination 'platform=macOS'
 ```
 
@@ -87,21 +86,21 @@ swiftlint
 
 ### Adding New Context Menu Actions
 
-1. Define action model in [Shared/RCBase.swift](Shared/RCBase.swift)
-2. Add to `RCAction.all` static property
+1. Define the action and add it to `RCAction.all` in [ActionDefaults.swift](Cat/Core/Configuration/ActionDefaults.swift).
+2. Put any identifiers or categories Finder needs in [RCAction.swift](Shared/Menu/RCAction.swift).
 3. Register the command in [ActionRegistry.swift](Cat/Features/FinderMenu/ActionRegistry.swift). Keep existing action IDs stable for saved configurations and IPC.
 4. Extension receives action via menu callback and sends `.click` message to main app (via `Messager`)
 
 ### Adding New File Templates
 
-1. Add to `NewFile` model in [Shared/RCBase.swift](Shared/RCBase.swift)
+1. Add a `NewFile.BuiltIn` case and its file definition in [NewFile.swift](Cat/Core/Configuration/NewFile.swift). Its declaration order determines the initial and reset order. Keep IDs stable.
 2. Add a valid blank document as `Cat/Resources/template.<extension>` (ordinary bundle resource, not an asset-catalog data set)
 3. Resolve built-in templates in `FileCreationPolicy`; `FileActionWorker.create` copies the custom template when present, otherwise the built-in blank document
 
 ### Inter-Process Communication
 
 When adding new message types:
-1. Define the message enum case + payload in [Messager.swift](Shared/Messager.swift)
+1. Define the message enum case and payload in [Messages.swift](Shared/IPC/Messages.swift).
 2. Register handlers in [HostConnection](Cat/App/HostConnection.swift) or [FinderConnection](FinderSyncExt/FinderConnection.swift) before calling `Messager.start()`.
 3. If the extension needs to detect whether the main app received a message, add a matching ack message
 
@@ -139,29 +138,7 @@ When adding new message types:
 
 ## Directory Structure
 
-```
-Cat/
-├── Cat/                        # Main application target
-│   ├── CatApp.swift           # App entry point & AppDelegate
-│   ├── AppState.swift            # Runtime state
-│   ├── App/                      # Dependency container and host IPC
-│   ├── Core/                     # Configuration and file system services
-│   ├── Features/                 # Archive, Checksum, FinderMenu, InputMethod, PGP
-│   ├── Model/                    # SwiftData entities
-│   ├── Settings/                 # Settings views (UI)
-│   ├── Shared/                   # Utilities (LegacySandboxMigration, LaunchAtLogin, Updater, …)
-│   ├── Assets.xcassets/          # Images, templates, icons
-│   └── Resources/                # Localization files
-├── FinderSyncExt/                # Finder extension target (thin: render + forward)
-│   ├── FinderSyncExt.swift       # Extension entry point and volume observation
-│   ├── FinderConnection.swift    # IPC, heartbeat and click acknowledgements
-│   ├── FinderMenuBuilder.swift   # Menu rendering
-│   ├── FinderMenuIcons.swift     # Icon cache and background preloading
-│   └── FinderActionDispatcher.swift # Finder selection and click handling
-├── Shared/                       # Code shared by app & extension (Messager, RCBase, AppLocalization, …)
-├── specs/                        # Feature specifications & contracts
-└── Cat.xcodeproj             # Xcode project
-```
+See the [project tree and target boundaries](CONTRIBUTING.md#project-structure). The top-level `Shared/` sources compile into both processes. Keep host-only models in `Cat/Core/Configuration/` and common host views in `Cat/UI/Components/`. The archive engine is independent of the browser and compression UI.
 
 ## Common Issues
 

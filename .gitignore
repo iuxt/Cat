@@ -59,6 +59,8 @@ playground.xcworkspace
 output/*
 Build/
 DerivedData/
+.derived-data-log-*
+*.profraw
 
 # macOS
 .DS_Store

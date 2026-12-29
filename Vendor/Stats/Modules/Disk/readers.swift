@@ -45,30 +45,39 @@ let kIOATASMARTInterfaceID = CFUUIDGetConstantUUIDWithBytes(nil,
                                                             0x93, 0x5A, 0x76, 0xB2
 )
 
+private func isMonitoredVolume(_ url: URL) -> Bool {
+    let components = url.pathComponents
+    return components.count == 1 || (components.count > 1 && components[1] == "Volumes")
+}
+
 internal class CapacityReader: Reader<Disks> {
+    private var session: DASession?
     private let readLock = NSLock()
     private let list = Disks()
 
     private var purgableSpace: [URL: (Date, Int64)] = [:]
 
+    override func resetSamples() {
+        self.readLock.withLock { self.session = nil }
+    }
+
     public override func read() {
         self.readLock.lock()
         defer { self.readLock.unlock() }
 
-        let keys: [URLResourceKey] = [.volumeNameKey]
         let removableState = Store.shared.bool(key: "Disk_removable", defaultValue: false)
-        guard let paths = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) else {
+        guard let paths = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [], options: [.skipHiddenVolumes]) else {
             return
         }
 
-        guard let session = DASessionCreate(kCFAllocatorDefault) else {
+        guard let session = self.session ?? DASessionCreate(kCFAllocatorDefault) else {
             error("cannot create main DASessionCreate()", log: self.log)
             return
         }
 
         var active: [String] = []
         for url in paths {
-            if url.pathComponents.count == 1 || (url.pathComponents.count > 1 && url.pathComponents[1] == "Volumes") {
+            if isMonitoredVolume(url) {
                 if let disk = DADiskCreateFromVolumePath(kCFAllocatorDefault, session, url as CFURL) {
                     if let diskName = DADiskGetBSDName(disk) {
                         let BSDName: String = String(cString: diskName)
@@ -117,6 +126,9 @@ internal class CapacityReader: Reader<Disks> {
             }
         }
 
+        // Reuse the connection, never the DADisk or its description. Reconnect
+        // on the next tick if Disk Arbitration stopped resolving the root disk.
+        self.session = self.list.first(where: { $0.root }) == nil ? nil : session
         self.callback(Disks(self.list.array))
 
     }
@@ -172,6 +184,7 @@ internal class CapacityReader: Reader<Disks> {
 
 internal class ActivityReader: Reader<Disks> {
     struct Baseline {
+        var session: DASession?
         var list = Disks()
         var samples: [UInt64: (read: UInt64?, write: UInt64?, time: UInt64)] = [:]
     }
@@ -223,10 +236,10 @@ internal class ActivityReader: Reader<Disks> {
     }
 
     private static func readVolumes(_ baseline: inout Baseline) -> Disks {
-        let keys: [URLResourceKey] = [.volumeNameKey]
         let removableState = Store.shared.bool(key: "Disk_removable", defaultValue: false)
-        guard let paths = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys),
-              let session = DASessionCreate(kCFAllocatorDefault) else {
+        guard let paths = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: []),
+              let session = baseline.session ?? DASessionCreate(kCFAllocatorDefault) else {
+            baseline.session = nil
             baseline.samples.removeAll()
 
             let list = Disks()
@@ -240,9 +253,10 @@ internal class ActivityReader: Reader<Disks> {
         }
 
         let list = Disks()
+        baseline.session = nil
         var values: [UInt64: stats] = [:]
         for url in paths {
-            if url.pathComponents.count == 1 || (url.pathComponents.count > 1 && url.pathComponents[1] == "Volumes") {
+            if isMonitoredVolume(url) {
                 guard let disk = DADiskCreateFromVolumePath(kCFAllocatorDefault, session, url as CFURL) else {
                     if var d = baseline.list.first(where: { $0.path == url }), !d.removable || removableState {
                         d.activity = stats()
@@ -251,6 +265,7 @@ internal class ActivityReader: Reader<Disks> {
                     continue
                 }
                 guard var d = driveDetails(disk, removableState: removableState) else { continue }
+                if d.root { baseline.session = session }
                 defer { list.append(d) }
 
                 let media = DADiskCopyIOMedia(disk)
@@ -359,9 +374,9 @@ private func getDeviceIODrivers(_ media: io_registry_entry_t) -> [UInt64: io_reg
     return drivers
 }
 
-private func driveIdentifier(_ disk: DADisk, description: [String: AnyObject], bsdName: String) -> String {
+private func driveIdentifier(_ disk: DADisk, description: NSDictionary, bsdName: String) -> String {
     for key in [kDADiskDescriptionMediaUUIDKey, kDADiskDescriptionVolumeUUIDKey] {
-        guard let value = description[key as String], CFGetTypeID(value) == CFUUIDGetTypeID() else { continue }
+        guard let value = description[key], CFGetTypeID(value as AnyObject) == CFUUIDGetTypeID() else { continue }
         let uuid = CFUUIDCreateString(kCFAllocatorDefault, (value as! CFUUID)) as String
         if uuid != "00000000-0000-0000-0000-000000000000" { return uuid }
     }
@@ -375,8 +390,8 @@ private func driveIdentifier(_ disk: DADisk, description: [String: AnyObject], b
 }
 
 private func driveIdentityChanged(_ d: drive, _ url: URL, _ disk: DADisk) -> Bool {
-    guard d.path?.path == url.path, let description = DADiskCopyDescription(disk) as? [String: AnyObject] else { return true }
-    if let kind = description[kDADiskDescriptionVolumeKindKey as String] as? String, kind != d.fileSystem { return true }
+    guard d.path?.path == url.path, let description = DADiskCopyDescription(disk) as NSDictionary? else { return true }
+    if let kind = description[kDADiskDescriptionVolumeKindKey] as? String, kind != d.fileSystem { return true }
     return d.uuid != driveIdentifier(disk, description: description, bsdName: d.BSDName)
 }
 
@@ -412,69 +427,31 @@ private func driveDetails(_ disk: DADisk, removableState: Bool) -> drive? {
         d.BSDName = String(cString: bsdName)
     }
 
-    if let diskDescription = DADiskCopyDescription(disk) {
-        if let dict = diskDescription as? [String: AnyObject] {
-            if let removable = dict[kDADiskDescriptionMediaRemovableKey as String] as? Bool {
-                if removable {
-                    if !removableState {
-                        return nil
-                    }
-                    d.removable = true
-                }
-            }
+    guard let dict = DADiskCopyDescription(disk) as NSDictionary?,
+          let url = dict[kDADiskDescriptionVolumePathKey] as? URL else { return nil }
+    d.removable = dict[kDADiskDescriptionMediaRemovableKey] as? Bool ?? false
+    if d.removable && !removableState { return nil }
 
-            d.uuid = driveIdentifier(disk, description: dict, bsdName: d.BSDName)
-            if let mediaName = dict[kDADiskDescriptionVolumeNameKey as String] as? String {
-                d.mediaName = mediaName
-                if d.mediaName == "Recovery" {
-                    return nil
-                }
-            }
-            if d.mediaName.isEmpty {
-                if let mediaName = dict[kDADiskDescriptionMediaNameKey as String] as? String {
-                    d.mediaName = mediaName
-                    if d.mediaName == "Recovery" {
-                        return nil
-                    }
-                }
-            }
-            if let deviceModel = dict[kDADiskDescriptionDeviceModelKey as String] as? String {
-                d.model = deviceModel.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-            if let deviceProtocol = dict[kDADiskDescriptionDeviceProtocolKey as String] as? String {
-                d.connectionType = deviceProtocol
-            }
-            if let volumePath = dict[kDADiskDescriptionVolumePathKey as String] {
-                if let url = volumePath as? NSURL {
-                    d.path = url as URL
-
-                    if let components = url.pathComponents {
-                        d.root = components.count == 1
-
-                        if components.count > 1 && components[1] == "Volumes" {
-                            if let name: String = url.lastPathComponent, !name.isEmpty {
-                                d.mediaName = name
-                            }
-                        }
-                    }
-                }
-            }
-            if let volumeKind = dict[kDADiskDescriptionVolumeKindKey as String] as? String {
-                d.fileSystem = volumeKind
-            }
-            if let writable = dict[kDADiskDescriptionMediaWritableKey as String] as? Bool {
-                d.writable = writable
-            }
-            if let encrypted = dict[kDADiskDescriptionMediaEncryptedKey as String] as? Bool {
-                d.encrypted = encrypted
-            }
-        }
+    d.uuid = driveIdentifier(disk, description: dict, bsdName: d.BSDName)
+    d.mediaName = dict[kDADiskDescriptionVolumeNameKey] as? String ?? ""
+    if d.mediaName.isEmpty {
+        d.mediaName = dict[kDADiskDescriptionMediaNameKey] as? String ?? ""
+    }
+    guard d.mediaName != "Recovery" else { return nil }
+    d.path = url
+    let components = url.pathComponents
+    d.root = components.count == 1
+    if components.count > 1 && components[1] == "Volumes" && !url.lastPathComponent.isEmpty {
+        d.mediaName = url.lastPathComponent
     }
 
-    if d.path == nil {
-        return nil
+    if let deviceModel = dict[kDADiskDescriptionDeviceModelKey] as? String {
+        d.model = deviceModel.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-
+    d.connectionType = dict[kDADiskDescriptionDeviceProtocolKey] as? String ?? ""
+    d.fileSystem = dict[kDADiskDescriptionVolumeKindKey] as? String ?? ""
+    d.writable = dict[kDADiskDescriptionMediaWritableKey] as? Bool ?? true
+    d.encrypted = dict[kDADiskDescriptionMediaEncryptedKey] as? Bool ?? false
     return d
 }
 
@@ -564,9 +541,8 @@ internal class SMARTReader: Reader<Disks> {
 
         guard self.SMART else { return }
 
-        let keys: [URLResourceKey] = [.volumeNameKey]
         let removableState = Store.shared.bool(key: "Disk_removable", defaultValue: false)
-        guard let paths = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: keys, options: [.skipHiddenVolumes]) else {
+        guard let paths = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [], options: [.skipHiddenVolumes]) else {
             return
         }
 
@@ -577,7 +553,7 @@ internal class SMARTReader: Reader<Disks> {
 
         var active: [String] = []
         for url in paths {
-            if url.pathComponents.count == 1 || (url.pathComponents.count > 1 && url.pathComponents[1] == "Volumes") {
+            if isMonitoredVolume(url) {
                 if let disk = DADiskCreateFromVolumePath(kCFAllocatorDefault, session, url as CFURL) {
                     if let diskName = DADiskGetBSDName(disk) {
                         let BSDName: String = String(cString: diskName)

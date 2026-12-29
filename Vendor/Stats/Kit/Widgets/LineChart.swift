@@ -11,7 +11,7 @@
 
 import Cocoa
 
-public class LineChart: WidgetWrapper {
+public class LineChart: BitmapWidget {
     private var labelState: Bool = false
     private var boxState: Bool = true
     private var frameState: Bool = false
@@ -123,9 +123,7 @@ public class LineChart: WidgetWrapper {
         fatalError("init(coder:) has not been implemented")
     }
 
-    public override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-
+    override func drawWidget() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
         let (reading, pressureLevel) = self.queue.sync { (self._value, self._pressureLevel) }
@@ -241,9 +239,7 @@ public class LineChart: WidgetWrapper {
             // A different GPU can become active between successive samples.
             self.history.clear()
         }
-        DispatchQueue.main.async(execute: {
-            self.needsDisplay = true
-        })
+        self.redraw()
     }
 
     public func setPressure(_ newPressureLevel: RAMPressure) {
@@ -252,10 +248,7 @@ public class LineChart: WidgetWrapper {
             self._pressureLevel = newPressureLevel
             return true
         }
-        guard updated else { return }
-        DispatchQueue.main.async(execute: {
-            self.needsDisplay = true
-        })
+        if updated && self.colorState == .pressure { self.redraw() }
     }
 
     // MARK: - Settings
@@ -332,7 +325,7 @@ public class LineChart: WidgetWrapper {
         self.shadowSize.width = width
         self.setFrameSize(self.shadowSize)
         self.widthHandler?()
-        self.needsDisplay = true
+        self.invalidateImage()
     }
 
     @objc private func toggleBox(_ sender: NSControl) {
@@ -345,7 +338,7 @@ public class LineChart: WidgetWrapper {
             Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_frame", value: self.frameState)
         }
 
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleFrame(_ sender: NSControl) {
@@ -358,34 +351,34 @@ public class LineChart: WidgetWrapper {
             Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_box", value: self.boxState)
         }
 
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleValue(_ sender: NSControl) {
         self.valueState = controlState(sender)
         self.displaySection?.setRowVisibility(6, newState: self.valueState)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_value", value: self.valueState)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleColor(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         self.colorState = SColor.fromString(key, defaultValue: self.colorState)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_color", value: self.colorState.key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleValueColor(_ sender: NSControl) {
         self.valueColorState = controlState(sender)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_valueColor", value: self.valueColorState)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleGradientFill(_ sender: NSControl) {
         self.gradientFillState = controlState(sender)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_gradientFill", value: self.gradientFillState)
         self.chart.setGradientFill(self.gradientFillState)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleHistoryCount(_ sender: NSMenuItem) {
@@ -393,7 +386,7 @@ public class LineChart: WidgetWrapper {
         self.historyCount = value
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_historyCount", value: value)
         self.chart.reinit(value)
-        self.display()
+        self.updateWidgetSize()
     }
 
     @objc private func toggleScale(_ sender: NSMenuItem) {
@@ -402,6 +395,6 @@ public class LineChart: WidgetWrapper {
         self.scaleState = value
         self.chart.setScale(value)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_scale", value: key)
-        self.display()
+        self.invalidateImage()
     }
 }

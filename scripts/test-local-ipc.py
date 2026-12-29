@@ -37,7 +37,7 @@ def main():
             temporary = pathlib.Path(temporary)
             binary = temporary / "probe"
             run("xcrun", "swiftc", "-swift-version", "6", "-D", "RC_LOCAL_BUILD",
-                "Shared/HintClickLaunch.swift", "Shared/LocalIPCTransport.swift",
+                "Shared/IPC/SharedAppGroup.swift", "Shared/IPC/LocalIPCTransport.swift",
                 "scripts/fixtures/LocalIPCProbe.swift", "-o", str(binary))
             bundles = {}
             for role, source in [("extension", "FinderSyncExt"), ("host", "Cat")]:

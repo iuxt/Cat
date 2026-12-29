@@ -87,7 +87,7 @@ nonisolated struct FileDeletionSnapshot: Sendable {
         self.pathBytes = pathBytes
     }
 
-    func removeUnchanged(protectedPaths: Set<[String]> = Utils.protectedPaths()) throws {
+    func removeUnchanged(protectedPaths: Set<[String]> = ProtectedDirectories.protectedPaths()) throws {
         for source in sources {
             let path = source.standardizedFileURL.resolvingSymlinksInPath().pathComponents
             if let protected = protectedPaths.first(where: { $0.starts(with: path) }) {

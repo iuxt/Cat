@@ -11,7 +11,7 @@
 
 import Cocoa
 
-public class NetworkChart: WidgetWrapper {
+public class NetworkChart: BitmapWidget {
     private var boxState: Bool = false
     private var frameState: Bool = false
     private var labelState: Bool = false
@@ -103,9 +103,7 @@ public class NetworkChart: WidgetWrapper {
         fatalError("init(coder:) has not been implemented")
     }
 
-    public override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-
+    override func drawWidget() {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
         var points: [(Double?, Double?)] = []
@@ -243,15 +241,15 @@ public class NetworkChart: WidgetWrapper {
     }
 
     public func setValue(upload: Double?, download: Double?) {
-        self.queue.sync {
+        let changed = self.queue.sync { () -> Bool in
+            // A repeated sample only stops moving the graph once the entire
+            // visible history matches, including gaps in either direction.
+            guard self.points.contains(where: { $0.0 != upload || $0.1 != download }) else { return false }
             self.points.remove(at: 0)
             self.points.append((upload, download))
+            return true
         }
-        DispatchQueue.main.async(execute: {
-            if self.window?.isVisible ?? false {
-                self.display()
-            }
-        })
+        if changed { self.redraw() }
     }
 
     // MARK: - Settings
@@ -324,7 +322,7 @@ public class NetworkChart: WidgetWrapper {
         self.shadowSize.width = width
         self.setFrameSize(self.shadowSize)
         self.widthHandler?()
-        self.needsDisplay = true
+        self.invalidateImage()
     }
 
     @objc private func toggleBox(_ sender: NSControl) {
@@ -342,7 +340,7 @@ public class NetworkChart: WidgetWrapper {
             Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_frame", value: self.frameState)
         }
 
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleFrame(_ sender: NSControl) {
@@ -360,7 +358,7 @@ public class NetworkChart: WidgetWrapper {
             Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_box", value: self.boxState)
         }
 
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleHistoryCount(_ sender: NSMenuItem) {
@@ -376,7 +374,7 @@ public class NetworkChart: WidgetWrapper {
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_historyCount", value: self.historyCount)
 
-        self.display()
+        self.updateWidgetSize()
     }
 
     @objc private func toggleDownloadColor(_ sender: NSMenuItem) {
@@ -385,7 +383,7 @@ public class NetworkChart: WidgetWrapper {
             self.downloadColor = SColor.fromString(key, defaultValue: self.downloadColor)
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_downloadColor", value: self.downloadColor.key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleUploadColor(_ sender: NSMenuItem) {
@@ -394,7 +392,7 @@ public class NetworkChart: WidgetWrapper {
             self.uploadColor = SColor.fromString(key, defaultValue: self.uploadColor)
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_uploadColor", value: self.uploadColor.key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleGradientFill(_ sender: NSControl) {
@@ -403,7 +401,7 @@ public class NetworkChart: WidgetWrapper {
             self.gradientFillState = state
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_gradientFill", value: self.gradientFillState)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleScale(_ sender: NSMenuItem) {
@@ -413,7 +411,7 @@ public class NetworkChart: WidgetWrapper {
             self.scaleState = value
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_scale", value: key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleReverseOrder(_ sender: NSControl) {
@@ -422,6 +420,6 @@ public class NetworkChart: WidgetWrapper {
             self.reverseOrderState = state
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_reverseOrder", value: self.reverseOrderState)
-        self.display()
+        self.invalidateImage()
     }
 }

@@ -39,7 +39,7 @@ nonisolated struct ArchiveBrowserIndex: Sendable {
 
     @concurrent
     static func build(_ listed: [ArchiveEntry]) async throws -> Self {
-        let entries = try ArchiveBrowserModel.directoryEntries(listed)
+        let entries = try ArchiveEntry.directoryEntries(listed)
         var named = entries.map { entry in
             let path = entry.normalizedPath
             let parts = path.components(separatedBy: "/")

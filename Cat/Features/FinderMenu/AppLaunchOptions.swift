@@ -7,12 +7,12 @@ struct AppLaunchOptions {
     let opensNewInstance: Bool
 
     init(app: OpenWithApp, defaults: UserDefaults = .group) {
-        let globalArguments = (defaults.string(forKey: Key.globalApplicationArgumentsString) ?? "")
+        let globalArguments = (defaults.string(forKey: PreferenceKeys.globalApplicationArgumentsString) ?? "")
             .components(separatedBy: ";").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         arguments = (app.inheritFromGlobalArguments ? globalArguments : []) + app.arguments
         var variables: [String: String] = [:]
         if app.inheritFromGlobalEnvironment {
-            let value = defaults.string(forKey: Key.globalApplicationEnvironmentString) ?? ""
+            let value = defaults.string(forKey: PreferenceKeys.globalApplicationEnvironmentString) ?? ""
             for line in value.components(separatedBy: .newlines) {
                 let pair = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 if pair.count == 2 {

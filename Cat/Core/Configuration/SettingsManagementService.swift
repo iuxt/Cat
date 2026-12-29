@@ -33,13 +33,19 @@ nonisolated enum SettingsBackupError: LocalizedError {
 /// An explicit preference list avoids exporting caches, migration markers or IPC state.
 @MainActor
 final class SettingsManagementService {
-    static let booleanKeys = ["foldAppsMenu", "foldActionsMenu", "foldArchivesMenu", "foldNewFileMenu",
-                              "foldCommonDirMenu", "showCommonDirs", Key.showMenuBarExtra, "archiveExcludeFiles",
-                              PGPOutputFormat.separateFilesKey] + ResourceMonitorService.backupKeys
-    static let integerKeys = ["appIconStyle", "archiveCompressionLevel", "archiveCompressionThreads"]
-    static let stringKeys = ["archiveCompressionFormat", "archiveExclusionList",
-                             Key.globalApplicationArgumentsString, Key.globalApplicationEnvironmentString,
-                             PGPOutputFormat.preferenceKey]
+    static let booleanKeys = [
+        PreferenceKeys.foldAppsMenu, PreferenceKeys.foldActionsMenu, PreferenceKeys.foldArchivesMenu,
+        PreferenceKeys.foldNewFileMenu, PreferenceKeys.foldCommonDirMenu, PreferenceKeys.showCommonDirs,
+        PreferenceKeys.showMenuBarExtra, PreferenceKeys.archiveExcludeFiles, PGPOutputFormat.separateFilesKey,
+    ] + ResourceMonitorService.backupKeys
+    static let integerKeys = [
+        PreferenceKeys.appIconStyle, PreferenceKeys.archiveCompressionLevel, PreferenceKeys.archiveCompressionThreads,
+    ]
+    static let stringKeys = [
+        PreferenceKeys.archiveCompressionFormat, PreferenceKeys.archiveExclusionList,
+        PreferenceKeys.globalApplicationArgumentsString, PreferenceKeys.globalApplicationEnvironmentString,
+        PGPOutputFormat.preferenceKey,
+    ]
     static let dataKeys = [InputMethodService.storageKey]
 
     private let config: ConfigService
@@ -91,11 +97,8 @@ final class SettingsManagementService {
         let actions = RCAction.all.enumerated().map { index, item in
             var item = item; item.idx = index; return item
         }
-        let files = NewFile.all.enumerated().map { index, item in
-            var item = item; item.idx = index; return item
-        }
         let snapshot = AppConfigData(apps: OpenWithApp.defaultApps, actions: actions,
-                                     newFiles: files, commonDirs: directories)
+                                     newFiles: NewFile.all, commonDirs: directories)
         do { try config.save(snapshot) }
         catch { config.modelContext.rollback(); throw error }
         clearPreferences()
@@ -119,13 +122,13 @@ final class SettingsManagementService {
         if let data = backup.data[InputMethodService.storageKey] {
             _ = try JSONDecoder().decode(InputMethodConfiguration.self, from: data)
         }
-        if let value = backup.integers["appIconStyle"], RCAppIconStyle(rawValue: value) == nil { throw SettingsBackupError.invalidBackup }
-        if let value = backup.integers["archiveCompressionLevel"],
+        if let value = backup.integers[PreferenceKeys.appIconStyle], RCAppIconStyle(rawValue: value) == nil { throw SettingsBackupError.invalidBackup }
+        if let value = backup.integers[PreferenceKeys.archiveCompressionLevel],
            !ArchiveCompressionLevel.defaultCases.contains(where: { $0.rawValue == value }) {
             throw SettingsBackupError.invalidBackup
         }
-        if let value = backup.integers["archiveCompressionThreads"], value < 0 { throw SettingsBackupError.invalidBackup }
-        if let value = backup.strings["archiveCompressionFormat"], ArchiveCompressionFormat(rawValue: value) == nil { throw SettingsBackupError.invalidBackup }
+        if let value = backup.integers[PreferenceKeys.archiveCompressionThreads], value < 0 { throw SettingsBackupError.invalidBackup }
+        if let value = backup.strings[PreferenceKeys.archiveCompressionFormat], ArchiveCompressionFormat(rawValue: value) == nil { throw SettingsBackupError.invalidBackup }
         if let value = backup.strings[PGPOutputFormat.preferenceKey], PGPOutputFormat(rawValue: value) == nil {
             throw SettingsBackupError.invalidBackup
         }

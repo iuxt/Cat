@@ -11,7 +11,7 @@
 
 import Cocoa
 
-public class SpeedWidget: WidgetWrapper {
+public class SpeedWidget: BitmapWidget {
     private var icon: String = "dots"
     private var valueState: Bool = true
     private var unitsState: Bool = true
@@ -29,14 +29,25 @@ public class SpeedWidget: WidgetWrapper {
     private var symbols: (input: String, output: String) = ("I", "O")
     private var words: (input: String, output: String) = ("Input", "Output")
 
-    private var _inputValue: Int64 = 0
-    private var _outputValue: Int64 = 0
-    private var inputValue: Int64 {
-        get { self.queue.sync { self._inputValue } }
+    // AppKit may draw the same reading several times for different menu bars.
+    // Format it once and keep the icon threshold independent of rounding.
+    struct Reading: Equatable {
+        let number: String
+        let unit: String
+        let active: Bool
+
+        init(_ value: Int64, base: DataSizeBase, unit: String) {
+            let bytes = Int64(clamping: value.magnitude)
+            (number, self.unit) = Units(bytes: bytes).getReadableTuple(base: base, unit: unit)
+            active = bytes >= 1024
+        }
+
+        func text(showUnits: Bool) -> String {
+            showUnits ? "\(number) \(unit)" : number
+        }
     }
-    private var outputValue: Int64 {
-        get { self.queue.sync { self._outputValue } }
-    }
+    private lazy var inputValue = Reading(0, base: base, unit: speedUnit)
+    private lazy var outputValue = Reading(0, base: base, unit: speedUnit)
 
     private weak var displaySection: PreferencesSection?
     private weak var valueSection: PreferencesSection?
@@ -47,7 +58,7 @@ public class SpeedWidget: WidgetWrapper {
     private var inputColor: (String) -> NSColor {{ state in
         if state == "none" { return .textColor }
         var color = self.monochromeState ? MonochromeColor.blue : (self.inputColorState.additional as? NSColor ?? NSColor.systemBlue)
-        if self.inputValue < 1024 {
+        if !self.inputValue.active {
             if state == "transparent" {
                 color = .clear
             } else if state == "default" {
@@ -59,7 +70,7 @@ public class SpeedWidget: WidgetWrapper {
     private var outputColor: (String) -> NSColor {{ state in
         if state == "none" { return .textColor }
         var color = self.monochromeState ? MonochromeColor.red : (self.outputColorState.additional as? NSColor ?? NSColor.red)
-        if self.outputValue < 1024 {
+        if !self.outputValue.active {
             if state == "transparent" {
                 color = .clear
             } else if state == "default" {
@@ -125,9 +136,7 @@ public class SpeedWidget: WidgetWrapper {
         fatalError("init(coder:) has not been implemented")
     }
 
-    public override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-
+    override func drawWidget() {
         var width: CGFloat = 0
         switch self.modeState {
         case "oneRow":
@@ -188,7 +197,7 @@ public class SpeedWidget: WidgetWrapper {
         return width + Constants.Widget.margin.x
     }
 
-    private func drawRowItem(initWidth: CGFloat, symbol: String, iconColor: NSColor, value: Int64, valueColor: NSColor) -> CGFloat {
+    private func drawRowItem(initWidth: CGFloat, symbol: String, iconColor: NSColor, value: Reading, valueColor: NSColor) -> CGFloat {
         var width = initWidth
 
         if self.iconAlignmentState == "left" {
@@ -226,7 +235,7 @@ public class SpeedWidget: WidgetWrapper {
         return width
     }
 
-    private func drawValue(_ value: Int64, offset: CGPoint, color: NSColor) -> CGFloat {
+    private func drawValue(_ value: Reading, offset: CGPoint, color: NSColor) -> CGFloat {
         var rowWidth: CGFloat = self.unitsState ? 58 : 32
         let height: CGFloat = self.frame.height
         let style = NSMutableParagraphStyle()
@@ -240,7 +249,7 @@ public class SpeedWidget: WidgetWrapper {
         ]
 
         let value = NSAttributedString.init(
-            string: Units(bytes: value).getReadableSpeed(base: self.base, unit: self.speedUnit, omitUnits: !self.unitsState),
+            string: value.text(showUnits: self.unitsState),
             attributes: inputStringAttributes
         )
         if self.speedUnit != NetworkSpeedUnitAuto {
@@ -354,11 +363,11 @@ public class SpeedWidget: WidgetWrapper {
             let outputY: CGFloat = self.displayValueState == "io" ? 1 : rowHeight + 1
 
             let input = NSAttributedString.init(
-                string: Units(bytes: self.inputValue).getReadableSpeed(base: self.base, unit: self.speedUnit, omitUnits: !self.unitsState),
+                string: self.inputValue.text(showUnits: self.unitsState),
                 attributes: inputStringAttributes
             )
             let output = NSAttributedString.init(
-                string: Units(bytes: self.outputValue).getReadableSpeed(base: self.base, unit: self.speedUnit, omitUnits: !self.unitsState),
+                string: self.outputValue.text(showUnits: self.unitsState),
                 attributes: outputStringAttributes
             )
             if self.speedUnit != NetworkSpeedUnitAuto {
@@ -579,14 +588,14 @@ public class SpeedWidget: WidgetWrapper {
         self.updateSettingsVisibility()
 
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_displayValue", value: key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func changeDisplayMode(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         self.modeState = key
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_mode", value: key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleValue(_ sender: NSControl) {
@@ -602,13 +611,13 @@ public class SpeedWidget: WidgetWrapper {
         }
         self.updateSettingsVisibility()
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_value", value: self.valueState)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleUnits(_ sender: NSControl) {
         self.unitsState = controlState(sender)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_units", value: self.unitsState)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleIcon(_ sender: NSMenuItem) {
@@ -621,13 +630,13 @@ public class SpeedWidget: WidgetWrapper {
         }
         self.updateSettingsVisibility()
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_icon", value: key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleMonochrome(_ sender: NSControl) {
         self.monochromeState = controlState(sender)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_monochrome", value: self.monochromeState)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleValueColor(_ sender: NSMenuItem) {
@@ -636,43 +645,31 @@ public class SpeedWidget: WidgetWrapper {
             self.valueColorState = newColor.key
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_valueColor", value: key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleOutputColor(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         self.outputColorState = SColor.fromString(key, defaultValue: self.outputColorState)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_uploadColor", value: self.outputColorState.key)
-        self.display()
+        self.invalidateImage()
     }
     @objc private func toggleInputColor(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         self.inputColorState = SColor.fromString(key, defaultValue: self.inputColorState)
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_downloadColor", value: self.inputColorState.key)
-        self.display()
+        self.invalidateImage()
     }
 
     public func setValue(input: Int64, output: Int64) {
-        let input = Int64(clamping: input.magnitude)
-        let output = Int64(clamping: output.magnitude)
-        let updated = self.queue.sync { () -> Bool in
-            var updated = false
-            if self._inputValue != input {
-                self._inputValue = input
-                updated = true
-            }
-            if self._outputValue != output {
-                self._outputValue = output
-                updated = true
-            }
-            return updated
-        }
-
-        if updated {
-            DispatchQueue.main.async(execute: {
-                self.needsDisplay = true
-            })
-        }
+        let base = self.base, unit = self.speedUnit
+        let input = Reading(input, base: base, unit: unit)
+        let output = Reading(output, base: base, unit: unit)
+        guard input != self.inputValue || output != self.outputValue else { return }
+        let activityChanged = input.active != self.inputValue.active || output.active != self.outputValue.active
+        self.inputValue = input
+        self.outputValue = output
+        if self.valueState || activityChanged { self.redraw() }
     }
 
     @objc private func toggleValueAlignment(_ sender: NSMenuItem) {
@@ -681,7 +678,7 @@ public class SpeedWidget: WidgetWrapper {
             self.valueAlignmentState = newAlignment.key
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_valueAlignment", value: key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleIconAlignment(_ sender: NSMenuItem) {
@@ -690,7 +687,7 @@ public class SpeedWidget: WidgetWrapper {
             self.iconAlignmentState = newAlignment.key
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_iconAlignment", value: key)
-        self.display()
+        self.invalidateImage()
     }
 
     @objc private func toggleIconColor(_ sender: NSMenuItem) {
@@ -699,6 +696,6 @@ public class SpeedWidget: WidgetWrapper {
             self.iconColorState = newColor.key
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_iconColor", value: key)
-        self.display()
+        self.invalidateImage()
     }
 }

@@ -1,6 +1,8 @@
 import Foundation
 
 nonisolated enum FileCreationPolicy {
+    static let templatesPath = "Cat/Templates"
+
     enum Failure: LocalizedError {
         case missingBuiltInTemplate
         var errorDescription: String? {

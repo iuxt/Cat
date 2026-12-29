@@ -11,7 +11,7 @@
 
 import Cocoa
 
-public struct Stack_t: KeyValue_p {
+public struct Stack_t: KeyValue_p, Equatable {
     public var key: String
     public var value: String
     public var label: String?
@@ -172,6 +172,7 @@ public class StackWidget: WidgetWrapper {
         // The reader delivers snapshots on the main thread, as do drag and drop
         // and all settings callbacks. Read each stored rank only once per sample.
         let sorted = values.map { ($0, $0.index) }.sorted { $0.1 < $1.1 }.map { $0.0 }
+        guard self.values != sorted else { return }
         let changed = !self.values.elementsEqual(sorted, by: { $0.key == $1.key && $0.label == $1.label })
         self.values = sorted
         if changed {

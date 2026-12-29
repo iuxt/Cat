@@ -68,9 +68,9 @@ def main():
             "xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-default-isolation", "MainActor",
             "-F", products, "-Xlinker", "-rpath", "-Xlinker", frameworks,
             "Cat/Features/ResourceMonitor/ResourceMonitorService.swift",
-            "Shared/AppLocalization.swift", "Cat/Shared/CatPanels.swift",
-            "Cat/Settings/SettingsComponents.swift", "Cat/Settings/ResourceMonitorPreview.swift",
-            "Cat/Settings/ResourceMonitorSettingsView.swift",
+            "Shared/Localization/AppLocalization.swift", "Cat/UI/Components/CatPanels.swift",
+            "Cat/Settings/Components/SettingsComponents.swift", "Cat/Settings/ResourceMonitor/ResourceMonitorPreview.swift",
+            "Cat/Settings/ResourceMonitor/ResourceMonitorSettingsView.swift",
             *benchmark_args, "scripts/fixtures/MonitorProbe.swift", "-o", binary,
         ], check=True, cwd=ROOT)
         command = [binary, "-AppleLanguages", "(zh-Hans)"]

@@ -129,7 +129,7 @@ final class ArchiveBrowserModel: ObservableObject {
             guard let self else { return }
             do {
                 let stamp = try? ArchiveEditor.Stamp(url)
-                let listed = try await ArchiveBrowserService.list(url, password: password, encoding: encoding)
+                let listed = try await ArchiveReader.list(url, password: password, encoding: encoding)
                 try Task.checkCancellation()
                 let inspection = await ArchiveEditor.inspect(url, listed: listed, stamp: stamp, encoding: encoding)
                 let built = try await ArchiveBrowserIndex.build(inspection.entries)
@@ -174,35 +174,6 @@ final class ArchiveBrowserModel: ObservableObject {
         }
     }
 
-    nonisolated static func directoryEntries(_ listed: [ArchiveEntry]) throws -> [ArchiveEntry] {
-        var nodes: [String: ArchiveEntry] = [:]
-        for entry in listed {
-            try Task.checkCancellation()
-            let path = entry.normalizedPath
-            guard !path.isEmpty else { continue }
-            if var duplicate = nodes[path] {
-                // A synthetic folder can be replaced with its real metadata.
-                if !duplicate.isDirectory || !entry.isDirectory { duplicate.isLink = true }
-                nodes[path] = duplicate
-            } else { nodes[path] = entry }
-        }
-        for entry in Array(nodes.values) {
-            try Task.checkCancellation()
-            let parts = entry.normalizedPath.components(separatedBy: "/")
-            guard parts.count <= 256 else { throw ArchiveBrowserError.listingTooLarge }
-            guard !parts.contains(".."), !parts.contains("") else { continue }
-            var path = ""
-            for part in parts.dropLast() {
-                path = path.isEmpty ? part : path + "/" + part
-                if nodes[path] == nil {
-                    guard nodes.count < 100_000 else { throw ArchiveBrowserError.listingTooLarge }
-                    nodes[path] = ArchiveEntry(path: path, size: 0, isDirectory: true)
-                }
-            }
-        }
-        return Array(nodes.values)
-    }
-
     func showPreview() {
         guard !closed, !loading, !editing, error == nil else { return }
         previewTask?.cancel()
@@ -213,7 +184,7 @@ final class ArchiveBrowserModel: ObservableObject {
         }
         guard entry.canPreview else {
             clearPreview(); previewing = false
-            previewError = ArchiveBrowserError.entryUnavailable.localizedDescription
+            previewError = ArchiveReadError.entryUnavailable.localizedDescription
             return
         }
         // Keep the current content mounted until its replacement is ready.
@@ -350,7 +321,7 @@ final class ArchiveBrowserModel: ObservableObject {
 
     func extractDraggedEntry(_ entry: ArchiveEntry, to destination: URL) async throws {
         guard !closed, !loading, !editing, !extracting, !verifying, entry.canExtract else {
-            throw ArchiveBrowserError.extractionUnavailable
+            throw ArchiveReadError.extractionUnavailable
         }
         // Finder asks for multiple promised files concurrently. Run them in order
         // to bound memory and the number of simultaneous archive readers.

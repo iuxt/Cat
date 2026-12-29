@@ -5,16 +5,25 @@ import Foundation
 final class RCRuntime {
     let state: AppState
     let inputMethods: InputMethodService
-    let monitors = ResourceMonitorService()
+    let monitors: ResourceMonitorService
     let decryption = PGPDecryptionWindowPresenter()
     let archiveBrowser: ArchiveBrowserPresenter
     let connection: HostConnection
     let actions: ActionService
 
     init(state: AppState = AppState(), inputMethods: InputMethodService = InputMethodService(),
-         messaging: any HostMessaging = Messager.shared) {
+         monitors: ResourceMonitorService = ResourceMonitorService(), messaging: any HostMessaging = Messager.shared,
+         resetMonitors: @escaping @MainActor (ResourceMonitorService) -> Void = { $0.resetConfiguration() }) {
         self.state = state
         self.inputMethods = inputMethods
+        self.monitors = monitors
+        state.onSettingsReplaced = { operation in
+            inputMethods.reloadConfiguration()
+            switch operation {
+            case .restore: monitors.reloadConfiguration()
+            case .reset: resetMonitors(monitors)
+            }
+        }
         actions = ActionService(state: state, permission: PermissionService(), confirmation: AlertDeleteConfirmation())
         archiveBrowser = ArchiveBrowserPresenter(extractArchive: actions.extractArchive)
         connection = HostConnection(state: state, messaging: messaging, handleClick: actions.handleClickEvent)

@@ -22,7 +22,7 @@ nonisolated enum FileActionWorker {
     @concurrent
     static func inspect(_ paths: [String], access: AccessDirectory = .parent,
                         checkProtection: Bool = false, readFileType: Bool = false) async -> [Target] {
-        let protected = checkProtection ? Utils.protectedPaths() : []
+        let protected = checkProtection ? ProtectedDirectories.protectedPaths() : []
         var directories: [URL: URL] = [:]
         return paths.map { path in
             let url = URL(fileURLWithPath: path)
@@ -106,7 +106,7 @@ nonisolated enum FileActionWorker {
     @concurrent
     static func setHidden(_ hidden: Bool, urls: [URL], contentsOfDirectories: Bool) async -> [Failure] {
         var failures: [Failure] = []
-        let protected = Utils.protectedPaths()
+        let protected = ProtectedDirectories.protectedPaths()
         for url in urls {
             do {
                 let targets = contentsOfDirectories

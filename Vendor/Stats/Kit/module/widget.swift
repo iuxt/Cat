@@ -106,9 +106,19 @@ open class WidgetWrapper: NSView, widget_p {
         return width
     }
 
+    // Readers finish on separate queues. Let AppKit commit their status
+    // items together without delaying the samples or popup callbacks.
+    private static let pendingRedraws = NSHashTable<WidgetWrapper>.weakObjects()
+
     public func redraw() {
-        DispatchQueue.main.async { [weak self] in
-            self?.needsDisplay = true
+        let pending = WidgetWrapper.pendingRedraws
+        let schedule = pending.count == 0
+        pending.add(self)
+        guard schedule else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) {
+            let widgets = pending.allObjects
+            pending.removeAllObjects()
+            for widget in widgets { widget.needsDisplay = true }
         }
     }
 
@@ -121,6 +131,86 @@ open class WidgetWrapper: NSView, widget_p {
         }
         super.mouseDown(with: event)
     }
+}
+
+/// AppKit can update the same status item several times per sample, including
+/// snapshots for menu bars with different appearances. Keep only this reading.
+public class BitmapWidget: WidgetWrapper {
+    private struct Frame: Hashable {
+        let appearance: NSAppearance.Name
+        let size: CGSize
+        let scale: CGFloat
+    }
+    private var images: [Frame: CGImage] = [:]
+
+    override public init(_ type: widget_t, title: String, frame: NSRect) {
+        super.init(type, title: title, frame: frame)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+        NotificationCenter.default.addObserver(self, selector: #selector(systemColorsChanged(_:)),
+                                               name: NSColor.systemColorsDidChangeNotification, object: nil)
+    }
+
+    required public init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    public override var wantsUpdateLayer: Bool { true }
+
+    public override func redraw() {
+        images.removeAll(keepingCapacity: true)
+        super.redraw()
+    }
+
+    @objc private func systemColorsChanged(_ notification: Notification) {
+        invalidateImage()
+    }
+
+    func invalidateImage() {
+        images.removeAll(keepingCapacity: true)
+        needsDisplay = true
+    }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        let resized = frame.size != newSize
+        super.setFrameSize(newSize)
+        if resized { invalidateImage() }
+    }
+
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        invalidateImage()
+    }
+
+    public override func updateLayer() {
+        guard let layer, !bounds.isEmpty else { return }
+        let scale = window?.backingScaleFactor ?? layer.contentsScale
+        let key = Frame(appearance: effectiveAppearance.name, size: bounds.size, scale: scale)
+        if let image = images[key] {
+            if (layer.contents as AnyObject?) !== image { layer.contents = image }
+            return
+        }
+        let colorSpace = window?.colorSpace?.cgColorSpace ?? CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(data: nil, width: Int(ceil(bounds.width * scale)),
+                                      height: Int(ceil(bounds.height * scale)), bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return }
+        context.scaleBy(x: scale, y: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        effectiveAppearance.performAsCurrentDrawingAppearance { drawWidget() }
+        NSGraphicsContext.restoreGraphicsState()
+        let image = context.makeImage()
+        images[key] = image
+        layer.contents = image
+    }
+
+    public override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawWidget()
+    }
+
+    func drawWidget() {}
 }
 
 

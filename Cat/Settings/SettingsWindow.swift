@@ -9,6 +9,8 @@ import SwiftUI
 
 @available(macOS 27, *)
 struct SettingsWindow: Scene {
+    static let windowID = "cat-settings"
+
     @ObservedObject var appState: AppState
     let inputMethods: InputMethodService
     let decryption: PGPDecryptionWindowPresenter
@@ -19,7 +21,7 @@ struct SettingsWindow: Scene {
     @EnvironmentObject var updateManager: UpdateManager
     
     var body: some Scene {
-        Window("Cat", id: Constants.settingsWindowID) {
+        Window("Cat", id: SettingsWindow.windowID) {
             SettingsView(decryption: decryption)
                 .environmentObject(appState)
                 .environmentObject(inputMethods)
