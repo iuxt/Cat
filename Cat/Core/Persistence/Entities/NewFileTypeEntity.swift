@@ -55,8 +55,4 @@ final class NewFileTypeEntity {
             openAppPath: newFile.openApp?.path
         )
     }
-
-    @MainActor static func createDefaultFileTypes() -> [NewFileTypeEntity] {
-        NewFile.all.map { NewFileTypeEntity(from: $0) }
-    }
 }

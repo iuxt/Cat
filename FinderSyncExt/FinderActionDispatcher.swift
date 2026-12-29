@@ -53,8 +53,8 @@ extension FinderSyncExt {
 
         // 获取选中的文件/目录
         let selectedItems = FIFinderSyncController.default().selectedItemURLs() ?? []
-        if (action.id == "hide" || action.id == "unhide") && !FinderActionTargets.canSetHidden(trigger: trigger) { return }
-        if action.id == Self.deleteDirectActionId,
+        if (action.id == RCAction.hideID || action.id == RCAction.unhideID) && !FinderActionTargets.canSetHidden(trigger: trigger) { return }
+        if action.id == RCAction.deleteDirectID,
            !FinderActionTargets.canDelete(trigger: trigger, hasSelection: !selectedItems.isEmpty) { return }
         let itemPaths = FinderActionTargets.resolve(
             trigger: trigger, selected: selectedItems,
@@ -63,7 +63,7 @@ extension FinderSyncExt {
         finderLogger.info("[Action] selectedItemURLs 返回 \(selectedItems.count) 个文件: \(itemPaths)")
 
         // 快链路：复制路径是纯剪贴板操作，扩展内直接完成（零 IPC）
-        if action.id == Self.copyPathActionId {
+        if action.id == RCAction.copyPathID {
             copyPathsLocally(itemPaths)
             return
         }
@@ -73,7 +73,7 @@ extension FinderSyncExt {
             itemType: .action,
             target: itemPaths,
             trigger: trigger,
-            optionKeyPressed: action.id == Self.deleteDirectActionId && optionPressed,
+            optionKeyPressed: action.id == RCAction.deleteDirectID && optionPressed,
             destinationID: action.destinationID
         )
         connection.sendClickEvent(event)

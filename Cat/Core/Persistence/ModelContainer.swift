@@ -47,7 +47,7 @@ enum SharedStoreError: LocalizedError {
 
 // 共享 ModelContainer 配置工具类
 @MainActor
-class SharedDataManager {
+enum SharedDataManager {
     static let appGroupIdentifier = SharedAppGroup.identifier
 
     private static let logger = Logger(
@@ -58,32 +58,38 @@ class SharedDataManager {
     /// `bootstrap()` 打开的那个容器。
     private static var openedContainer: ModelContainer?
 
-    /// 已打开的共享容器。
-    ///
-    /// 正常路径由启动代码先跑 `bootstrap()`。若仍有更早的访问者（SwiftUI 求值顺序不是
-    /// 我们能保证的），这里补一次并走同一个失败出口 —— 总之不再有 trap。
+    /// Early SwiftUI access and the app delegate must run the same migrations.
     static var sharedModelContainer: ModelContainer {
-        if let openedContainer { return openedContainer }
-
         do {
-            let container = try makeSharedModelContainer()
-            openedContainer = container
-            return container
+            return try bootstrap()
         } catch {
             StartupFailure.presentAndExit(error)
         }
     }
 
-    /// 打开共享容器，失败则抛出。
-    ///
-    /// 启动路径应当在任何东西碰 `sharedModelContainer` 之前调用它。原先是静态 lazy
-    /// 初始化 + `fatalError`，于是"读不到库"表现为毫无提示的 SIGTRAP —— 崩溃报告里
-    /// 只有 `_assertionFailure`，真正的原因（哪个文件、为什么打不开）随进程一起没了。
-    /// 改成显式抛出后，调用方能把原因说清楚再退。
-    static func bootstrap() throws {
-        guard openedContainer == nil else { return }
+    @discardableResult
+    static func bootstrap() throws -> ModelContainer {
+        if let openedContainer { return openedContainer }
         try LegacySandboxMigration.prepare()
-        openedContainer = try makeSharedModelContainer()
+        let container = try makeSharedModelContainer()
+        if ProcessInfo.processInfo.environment["CAT_TESTING"] != "1" {
+            MenuLayoutMigration.migrate(from: .standard, to: .group)
+        }
+        openedContainer = container
+        return container
+    }
+
+    /// Use the same schema for the live database, temporary files and in-memory tests.
+    static func makeContainer(configuration: ModelConfiguration) throws -> ModelContainer {
+        try ModelContainer(
+            for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self,
+                 CommonDirEntity.self, BookmarkEntity.self, DataVersion.self,
+            configurations: configuration
+        )
+    }
+
+    static func makeInMemoryContainer() throws -> ModelContainer {
+        try makeContainer(configuration: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
     }
 
     /// 定位容器目录并打开 ModelContainer。不做任何 trap，失败一律抛给调用方。
@@ -91,11 +97,7 @@ class SharedDataManager {
         // The test host launches the app too. Its startup must never restore or
         // mutate folder grants from the user's real database.
         if ProcessInfo.processInfo.environment["CAT_TESTING"] == "1" {
-            let container = try ModelContainer(
-                for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self,
-                     CommonDirEntity.self, BookmarkEntity.self, DataVersion.self,
-                configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-            )
+            let container = try makeInMemoryContainer()
             try initializeDefaultData(context: ModelContext(container))
             return container
         }
@@ -116,15 +118,7 @@ class SharedDataManager {
         do {
             try FileManager.default.createDirectory(at: containerURL, withIntermediateDirectories: true)
             let existed = FileManager.default.fileExists(atPath: storeURL.path)
-            let container = try ModelContainer(
-                for: AppEntity.self,
-                     ActionEntity.self,
-                     NewFileTypeEntity.self,
-                     CommonDirEntity.self,
-                     BookmarkEntity.self,
-                     DataVersion.self,
-                configurations: configuration
-            )
+            let container = try makeContainer(configuration: configuration)
             try initializeDefaultData(context: ModelContext(container), isExistingStore: existed)
             return container
         } catch {
@@ -148,12 +142,15 @@ class SharedDataManager {
         do {
             try context.transaction {
                 if !isExistingStore && !hasData {
-                    for action in ActionEntity.createDefaultActions() { context.insert(action) }
-                    for file in NewFileTypeEntity.createDefaultFileTypes() { context.insert(file) }
-                    for (index, app) in OpenWithApp.defaultApps.enumerated() {
+                    let defaults = AppConfigData.defaults
+                    for action in defaults.actions { context.insert(ActionEntity(from: action)) }
+                    for file in defaults.newFiles { context.insert(NewFileTypeEntity(from: file)) }
+                    for (index, app) in defaults.apps.enumerated() {
                         context.insert(AppEntity(from: app, sortOrder: index))
                     }
-                    for directory in CommonDirEntity.createDefaultCommonDirs() { context.insert(directory) }
+                    for (index, directory) in defaults.commonDirs.enumerated() {
+                        context.insert(CommonDirEntity(from: directory, sortOrder: index))
+                    }
                 }
                 context.insert(DataVersion(key: key, version: 1))
                 try context.save()

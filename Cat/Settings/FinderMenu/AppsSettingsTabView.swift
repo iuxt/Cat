@@ -41,8 +41,7 @@ struct AppsSettingsTabView: View {
         ), presenting: appToDelete) { app in
             Button(AppLocalization.localized("Cancel"), role: .cancel) {}
             Button(AppLocalization.localized("Delete"), role: .destructive) {
-                guard let index = appState.apps.firstIndex(where: { $0.id == app.id }) else { return }
-                appState.deleteApp(index: index)
+                appState.deleteApp(id: app.id)
             }
         } message: { app in
             Text(String(format: AppLocalization.localized("Remove %@ from Cat?"), app.name))

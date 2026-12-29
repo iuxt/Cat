@@ -11,13 +11,13 @@ struct ActionSettingsTabView: View {
             }
         }
 
-        ActionSettingsList(archives: false) {
+        ActionSettingsList(group: .common) {
             Button(AppLocalization.localized("Restore Defaults")) { confirmingRestore = true }
         }
         .alert(Text(appLocalized: "Restore Default Actions?"), isPresented: $confirmingRestore) {
             Button(AppLocalization.localized("Cancel"), role: .cancel) {}
             Button(AppLocalization.localized("Restore Defaults"), role: .destructive) {
-                appState.resetActionItems(archives: false)
+                appState.resetActionItems(in: .common)
             }
         } message: {
             Text(appLocalized: "This resets which actions are enabled and restores their original order.")
@@ -28,7 +28,7 @@ struct ActionSettingsTabView: View {
 struct ActionSettingsList<Actions: View>: View {
     @EnvironmentObject private var appState: AppState
     private func archiveGroup(_ item: RCAction) -> String? {
-        guard archives else { return nil }
+        guard group == .archives else { return nil }
         if RCAction.destructiveArchiveIDs.contains(item.id) { return "Delete Originals After Success" }
         if item.id == RCAction.compressZipSeparately.id || item.id == RCAction.compressSevenZipSeparately.id {
             return "Separate Archives"
@@ -37,14 +37,14 @@ struct ActionSettingsList<Actions: View>: View {
         return "Common Actions"
     }
 
-    let archives: Bool
+    let group: ActionSettingsGroup
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
         SettingsCollection(
             title: "Menu Items",
-            items: appState.actionItems(archives: archives),
-            move: { appState.moveActions(from: $0, to: $1, archives: archives) },
+            items: appState.actionItems(in: group),
+            move: { appState.moveActions(from: $0, to: $1, in: group) },
             actions: actions,
             groupTitle: { archiveGroup($0) }
         ) { item, reordering in

@@ -54,7 +54,7 @@ final class ActionService {
             await actionHandler(
                 rid: event.itemId,
                 target: event.target,
-                trigger: event.trigger.rawValue,
+                trigger: event.trigger,
                 optionKeyPressed: event.optionKeyPressed == true,
                 destinationID: event.destinationID
             )
@@ -130,18 +130,18 @@ final class ActionService {
     // MARK: - FileActions
 
     /// 动作分发入口
-    func actionHandler(rid: String, target: [String], trigger: String, optionKeyPressed: Bool = false,
+    func actionHandler(rid: String, target: [String], trigger: MenuTrigger, optionKeyPressed: Bool = false,
                        destinationID: String? = nil) async {
         guard let rcitem = state.getActionItem(rid: rid) else {
             logger.warning("when actionHandler, but not have action \(rid)")
             return
         }
 
-        guard let command = registry[rcitem.id], let source = MenuTrigger(rawValue: trigger) else {
-            logger.warning("Unknown action or menu trigger")
+        guard let command = registry[rcitem.id] else {
+            logger.warning("Unknown action: \(rcitem.id)")
             return
         }
-        await command(self, ActionContext(action: rcitem, target: target, trigger: source,
+        await command(self, ActionContext(action: rcitem, target: target, trigger: trigger,
                                           optionKeyPressed: optionKeyPressed, destinationID: destinationID))
     }
 
@@ -244,11 +244,11 @@ final class ActionService {
         pgp.show(files: targets.map(\.url))
     }
 
-    func showAirDrop(_ target: [String], _ trigger: String) async {
-        logger.info("---- showAirDrop trigger:\(trigger)")
+    func showAirDrop(_ target: [String], trigger: MenuTrigger) async {
+        logger.info("---- showAirDrop trigger:\(trigger.rawValue)")
         var fileURLs: [URL] = []
 
-        if trigger == "ctx-container" {
+        if trigger == .contextualContainer {
             let alert = NSAlert()
             alert.messageText = AppLocalization.localized("Warning")
             alert.informativeText = AppLocalization.localized("The current folder cannot be shared. Please select files or subfolders instead.")
@@ -303,17 +303,17 @@ final class ActionService {
         }
     }
 
-    func unhideFilesAndDirs(_ target: [String], _ trigger: String) async {
+    func unhideFilesAndDirs(_ target: [String], trigger: MenuTrigger) async {
         await setHidden(false, target: target, trigger: trigger)
     }
 
-    func hideFilesAndDirs(_ target: [String], _ trigger: String) async {
+    func hideFilesAndDirs(_ target: [String], trigger: MenuTrigger) async {
         await setHidden(true, target: target, trigger: trigger)
     }
 
-    private func setHidden(_ hidden: Bool, target: [String], trigger: String) async {
-        guard let source = MenuTrigger(rawValue: trigger), FinderActionTargets.canSetHidden(trigger: source) else { return }
-        let container = source == .contextualContainer
+    private func setHidden(_ hidden: Bool, target: [String], trigger: MenuTrigger) async {
+        guard FinderActionTargets.canSetHidden(trigger: trigger) else { return }
+        let container = trigger == .contextualContainer
         let targets = await FileActionWorker.inspect(container ? Array(target.prefix(1)) : target,
                                                      access: container ? .directory : .parent,
                                                      checkProtection: !container)
@@ -329,11 +329,10 @@ final class ActionService {
         showFileFailures(failures)
     }
 
-    func deleteFoldorFile(_ target: [String], _ trigger: String, optionKeyPressed: Bool = false) async {
-        logger.info("---- deleteFoldorFile trigger:\(trigger) option:\(optionKeyPressed)")
+    func deleteFilesAndDirs(_ target: [String], trigger: MenuTrigger, optionKeyPressed: Bool = false) async {
+        logger.info("---- deleteFilesAndDirs trigger:\(trigger.rawValue) option:\(optionKeyPressed)")
 
-        guard let source = MenuTrigger(rawValue: trigger),
-              FinderActionTargets.canDelete(trigger: source, hasSelection: !target.isEmpty) else { return }
+        guard FinderActionTargets.canDelete(trigger: trigger, hasSelection: !target.isEmpty) else { return }
 
         let targets = await FileActionWorker.inspect(target, checkProtection: true)
         var authorized: [URL] = []

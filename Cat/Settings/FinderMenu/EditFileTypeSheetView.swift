@@ -209,7 +209,6 @@ struct EditFileTypeSheetView: View {
                 return
             }
             var updated = existing ?? file
-            if existing == nil && isAdding { updated.idx = appState.newFiles.count }
             updated.name = name
             updated.ext = normalizedExtension
             updated.icon = icon

@@ -194,12 +194,12 @@ struct FinderMenuBuilder {
         let trigger = target.getTriggerForMenuKind()
         item.tag = target.connection.actionTag(action.id, trigger: trigger)
         // Replace the built-in copy icon for existing configurations too.
-        let symbolName = action.id == FinderSyncExt.copyPathActionId && action.icon == "doc.on.doc"
+        let symbolName = action.id == RCAction.copyPathID && action.icon == "doc.on.doc"
             ? "rectangle.portrait.on.rectangle.portrait"
             : action.icon
         item.image = MenuSymbolIcon.image(named: symbolName)
         // 主程序离线时只有复制路径是快链路，其余动作需要主程序的授权与执行，置灰
-        if !isHostAppRunning && action.id != FinderSyncExt.copyPathActionId {
+        if !isHostAppRunning && action.id != RCAction.copyPathID {
             item.isEnabled = false
         }
         if action.id == RCAction.copyToID || action.id == RCAction.moveToID {

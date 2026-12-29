@@ -28,10 +28,7 @@ struct MenuSynchronizationTests {
     }
 
     private func makeState() throws -> AppState {
-        let container = try ModelContainer(
-            for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self, CommonDirEntity.self,
-            BookmarkEntity.self, DataVersion.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try SharedDataManager.makeInMemoryContainer()
         let config = ConfigService(modelContext: ModelContext(container))
         let defaults = try #require(UserDefaults(suiteName: "cat-test-\(UUID())"))
         return AppState(configService: config, menuDefaults: defaults)

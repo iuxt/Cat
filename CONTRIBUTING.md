@@ -60,10 +60,10 @@ Cat/
 ├── Cat/                       # Host application
 │   ├── App/                   # CatApp, RCRuntime, AppState, HostConnection and menu bar
 │   ├── Core/
-│   │   ├── Configuration/     # In-memory models, defaults and settings backup
+│   │   ├── Configuration/     # AppConfigData, menu defaults and settings backup
 │   │   ├── FileSystem/        # File operations and protection policies
-│   │   ├── Logging/           # AppLog
-│   │   └── Persistence/       # SwiftData container, Entities/ and Migrations/
+│   │   ├── Logging/           # AppLog and log export
+│   │   └── Persistence/       # SwiftData container, ConfigService, Entities/ and Migrations/
 │   ├── Features/              # Archive, Checksum, FinderMenu, InputMethod, PGP,
 │   │                          # ResourceMonitor and Updater
 │   ├── Settings/              # Window, navigation and pages grouped by feature
@@ -93,6 +93,16 @@ The [archive engine](Cat/Features/Archive/Engine/) supplies readers, writers and
 to both [the browser](Cat/Features/Archive/Browser/) and
 [the compression and extraction windows](Cat/Features/Archive/UI/).
 Keep the engine independent of both interfaces.
+
+The host uses [AppConfigData](Cat/Core/Configuration/AppConfigData.swift) for both
+first-launch and reset defaults. [AppState](Cat/App/AppState.swift) publishes a
+complete snapshot for each menu edit. [ConfigService](Cat/Core/Persistence/ConfigService.swift)
+owns SwiftData transactions. Tests that exercise this store can use
+`SharedDataManager.makeInMemoryContainer()` to load the same schema in isolation.
+
+[SettingsNavigation](Cat/Settings/SettingsNavigation.swift) defines the sidebar
+order, page groups and search terms. [SettingsView](Cat/Settings/SettingsView.swift)
+maps the selected tab to its view.
 
 ## Development Workflow
 

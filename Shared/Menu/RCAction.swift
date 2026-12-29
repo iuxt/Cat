@@ -29,6 +29,12 @@ struct RCAction: @MainActor RCBase {
 
 /// Stable action identifiers used by both Finder menu filtering and the host.
 extension RCAction {
+    nonisolated static let copyPathID = "copy-path"
+    nonisolated static let deleteDirectID = "delete-direct"
+    nonisolated static let hideID = "hide"
+    nonisolated static let unhideID = "unhide"
+    nonisolated static let airDropID = "airdrop"
+    nonisolated static let checksumID = "checksum"
     nonisolated static let pgpEncryptID = "pgp-encrypt"
     nonisolated static let archiveExtractionIDs: Set<String> = ["extract", "auto-extract", "extract-and-delete"]
     nonisolated static let archiveIDs: Set<String> = archiveExtractionIDs.union([

@@ -65,30 +65,8 @@ final class CommonDirEntity {
         return true
     }
 
-    /// 从 CommonDir 转换
-    convenience init(from commonDir: CommonDir) {
-        self.init(
-            id: commonDir.id,
-            name: commonDir.name,
-            path: commonDir.url,
-            icon: commonDir.icon
-        )
-    }
-
-    // 预定义常用目录的工厂方法
-    static func createDefaultCommonDirs(homeDir: URL = SharedAppGroup.realHomeDirectory) -> [CommonDirEntity] {
-        var dirs: [CommonDirEntity] = []
-
-        let desktop = homeDir.appendingPathComponent("Desktop")
-        let documents = homeDir.appendingPathComponent("Documents")
-        let downloads = homeDir.appendingPathComponent("Downloads")
-
-        dirs.append(CommonDirEntity(id: "desktop", name: "Desktop", path: desktop, icon: iconForDirectory(url: desktop), sortOrder: 0))
-        dirs.append(CommonDirEntity(id: "documents", name: "Documents", path: documents, icon: iconForDirectory(url: documents), sortOrder: 1))
-        dirs.append(CommonDirEntity(id: "downloads", name: "Downloads", path: downloads, icon: iconForDirectory(url: downloads), sortOrder: 2))
-        dirs.append(CommonDirEntity(id: "applications", name: "Applications", path: URL(fileURLWithPath: "/Applications"), icon: iconForDirectory(url: URL(fileURLWithPath: "/Applications")), sortOrder: 3))
-        dirs.append(CommonDirEntity(id: "home", name: "Home", path: homeDir, icon: iconForDirectory(url: homeDir), sortOrder: 4))
-
-        return dirs
+    convenience init(from directory: CommonDir, sortOrder: Int) {
+        self.init(id: directory.id, name: directory.name, path: directory.url,
+                  icon: directory.icon, sortOrder: sortOrder)
     }
 }

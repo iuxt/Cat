@@ -8,11 +8,11 @@ nonisolated enum FinderActionTargets {
                 || selected.allSatisfy { !$0.hasDirectoryPath && ArchiveFormat.suffix(for: $0) != nil })
         }
         switch id {
-        case RCAction.moveToID, RCAction.copyToID, "checksum": return hasItems
+        case RCAction.moveToID, RCAction.copyToID, RCAction.checksumID: return hasItems
         case RCAction.pgpEncryptID: return hasItems && !selected.contains(where: \.hasDirectoryPath)
-        case "airdrop": return !selected.isEmpty && (trigger == .contextualItems || trigger == .toolbar) && !selected.contains(where: \.hasDirectoryPath)
-        case "delete-direct": return canDelete(trigger: trigger, hasSelection: !selected.isEmpty)
-        case "hide", "unhide": return canSetHidden(trigger: trigger)
+        case RCAction.airDropID: return !selected.isEmpty && (trigger == .contextualItems || trigger == .toolbar) && !selected.contains(where: \.hasDirectoryPath)
+        case RCAction.deleteDirectID: return canDelete(trigger: trigger, hasSelection: !selected.isEmpty)
+        case RCAction.hideID, RCAction.unhideID: return canSetHidden(trigger: trigger)
         default: return true
         }
     }
@@ -29,7 +29,7 @@ nonisolated enum FinderActionTargets {
     static func resolve(trigger: MenuTrigger, selected: [URL], container: URL?, actionID: String? = nil) -> [String] {
         // Finder can keep an unrelated window selection while targeting the sidebar.
         if trigger == .contextualContainer || trigger == .contextualSidebar
-            || (trigger == .toolbar && selected.isEmpty && actionID == "copy-path") {
+            || (trigger == .toolbar && selected.isEmpty && actionID == RCAction.copyPathID) {
             return container.map { [$0.path] } ?? []
         }
         return selected.map(\.path)

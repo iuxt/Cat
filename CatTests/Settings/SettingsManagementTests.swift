@@ -14,8 +14,8 @@ struct SettingsManagementTests {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: root)
         }
-        let container = try ModelContainer(for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self, CommonDirEntity.self,
-                                           BookmarkEntity.self, configurations: ModelConfiguration(url: root.appendingPathComponent("store.sqlite")))
+        let configuration = ModelConfiguration(url: root.appendingPathComponent("store.sqlite"), cloudKitDatabase: .none)
+        let container = try SharedDataManager.makeContainer(configuration: configuration)
         let config = ConfigService(modelContext: ModelContext(container), templateDirectory: root.appendingPathComponent("templates"))
         let service = SettingsManagementService(config: config, defaults: defaults)
         try await work(root, config, defaults, service)

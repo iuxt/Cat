@@ -11,10 +11,7 @@ struct RuntimeSettingsTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let backup = FileManager.default.temporaryDirectory.appendingPathComponent("\(suite).plist")
         defer { try? FileManager.default.removeItem(at: backup) }
-        let container = try ModelContainer(
-            for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self, CommonDirEntity.self,
-            BookmarkEntity.self, DataVersion.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try SharedDataManager.makeInMemoryContainer()
         let state = AppState(configService: ConfigService(modelContext: ModelContext(container)), menuDefaults: defaults)
         let inputMethods = InputMethodService(defaults: defaults)
         let monitors = ResourceMonitorService(defaults: defaults, center: NotificationCenter())

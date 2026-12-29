@@ -159,7 +159,7 @@ struct GeneralSettingsTabView: View {
         savePanel.begin { response in
             guard response == .OK, let url = savePanel.url else { return }
             performManagement {
-                try await SettingsBackupIO.exportLogs(to: url)
+                try await LogExporter.export(to: url)
                 return AppLocalization.localized("Logs exported.")
             }
         }

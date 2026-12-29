@@ -10,14 +10,6 @@ import Foundation
 import SwiftData
 import os.log
 
-/// 配置数据快照（AppState 持有的内存配置）
-struct AppConfigData: Codable {
-    var apps: [OpenWithApp] = []
-    var actions: [RCAction] = []
-    var newFiles: [NewFile] = []
-    var commonDirs: [CommonDir] = []
-}
-
 @MainActor
 protocol ConfigFetching {
     func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) throws -> [T]
@@ -62,43 +54,6 @@ final class ConfigService {
         }
     }
 
-    /// The first menu after importing a backup must match the next launch.
-    static func migratedActions(_ saved: [RCAction]) -> [RCAction] {
-        let retired: Set<String> = ["compress-zip-encrypted", "compress-7z-encrypted"]
-        var actions = saved.filter { !retired.contains($0.id) }
-        guard !actions.isEmpty else { return [] }
-        for index in actions.indices {
-            let action = actions[index]
-            if action.id == RCAction.moveToID && action.icon == "folder.badge.arrow.forward" {
-                actions[index].icon = RCAction.moveTo.icon
-            } else if RCAction.destructiveArchiveIDs.contains(action.id),
-                      ["archivebox", "shippingbox", "archivebox.badge.arrow.trianglehead.2.clockwise"].contains(action.icon) {
-                actions[index].icon = RCAction.extractAndDelete.icon
-            }
-        }
-
-        // Append newly introduced actions once, preserving saved ordering and
-        // disabled choices on subsequent loads.
-        let newActions: [RCAction] = [
-            .checksum, .compressZip, .compressSevenZip, .compressTarGzip, .extract, .compress,
-            .compressZipSeparately, .compressSevenZipSeparately,
-            .compressZipAndDelete, .compressSevenZipAndDelete,
-            .compressZipSeparatelyAndDelete, .compressSevenZipSeparatelyAndDelete,
-            .extractAndDelete, .autoExtract, .pgpEncrypt, .copyTo, .moveTo,
-        ]
-        for var action in newActions where !actions.contains(where: { $0.id == action.id }) {
-            let last = actions.map(\.idx).max() ?? -1
-            if last == Int.max {
-                for index in actions.indices { actions[index].idx = index }
-                action.idx = actions.count
-            } else {
-                action.idx = last + 1
-            }
-            actions.append(action)
-        }
-        return actions
-    }
-
     private func readConfiguration() throws -> AppConfigData {
         // Read every category before making any migration changes.
         let savedApps = try reader.fetch(FetchDescriptor<AppEntity>(sortBy: [SortDescriptor(\.sortOrder)]))
@@ -121,7 +76,7 @@ final class ConfigService {
             return app
         }
 
-        data.actions = Self.migratedActions(savedActions.map {
+        data.actions = RCAction.migrated(savedActions.map {
             RCAction(id: $0.id, name: $0.name, enabled: $0.isEnabled, idx: $0.sortOrder, icon: $0.icon)
         })
         var migrated = Dictionary(uniqueKeysWithValues: data.actions.map { ($0.id, $0) })
@@ -251,11 +206,7 @@ final class ConfigService {
                 }
                 try reconcile(data.commonDirs, previous: lastSaved?.commonDirs, id: \.id, entityID: \CommonDirEntity.id,
                               same: { $0.name == $1.name && $0.url == $1.url && $0.icon == $1.icon },
-                              create: { directory, index in
-                    let entity = CommonDirEntity(from: directory)
-                    entity.sortOrder = index
-                    return entity
-                }) { entity, directory, index in
+                              create: { CommonDirEntity(from: $0, sortOrder: $1) }) { entity, directory, index in
                     var changed = false
                     self.assign(entity, \.name, directory.name, changed: &changed)
                     self.assign(entity, \.pathString, directory.url.path, changed: &changed)

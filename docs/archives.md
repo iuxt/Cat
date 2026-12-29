@@ -1,11 +1,11 @@
 # Finder compression and extraction
 
-Select files or folders in Finder and choose **Compress…**. The window lets you
-choose ZIP, 7Z or TAR.GZ, a compression level (Fastest, Fast, Normal or Maximum),
-and optional password protection for ZIP and 7Z. Compression starts only when you
-click **Compress**. Higher levels generally trade processing time for smaller
-archives; the actual result depends on the input. Multiple selections are stored
-together in one archive. Direct Finder shortcuts can create either ZIP or 7Z.
+Select files or folders in Finder and choose **Compress…**. Use the title bar
+menu to choose ZIP, 7Z, TAR.GZ or a DMG disk image. The compression slider
+ranges from **Store Only** to **Maximum**. For DMG, the slider is available
+only with Zlib. Higher levels generally take longer and produce smaller files.
+Click **Create Archive** to start. Multiple selections go into one archive
+unless you enable **Compress Each Item Separately**.
 Choose **Compress to Separate ZIPs** or **Compress to Separate 7Zs** to create one
 archive per selected file or folder beside its source, using the source's full name
 (for example, `notes.txt.zip`). Existing names gain a numbered suffix. Each item
@@ -91,9 +91,10 @@ them.
 
 ## Password protection
 
-Choose **Compress…**, select ZIP or 7Z, enable **Password Protection**, enter a
-password twice and create the archive. Both use AES-256. ZIP encrypts file contents
-while leaving names visible; 7Z also encrypts file names. ZIP creation accepts
+Choose **Compress…**, select ZIP, 7Z or DMG and enter the same password in both
+fields. Leave both fields empty to create an unencrypted archive. ZIP uses
+AES-256 by default and leaves names visible. Clear **Use AES-256 Encryption**
+to use ZipCrypto. For 7Z, **Encrypt File Names** is on by default. ZIP creation accepts
 1–99 printable ASCII characters because of the upstream 7-Zip ZIP writer's
 restrictions. Use encrypted 7Z for Chinese or other Unicode passwords.
 
@@ -109,12 +110,13 @@ are not supported by this single-password workflow.
 
 ## Split volumes and solid compression
 
-In **Compress…**, enable **Split into Volumes** for ZIP or 7Z, including encrypted
-archives. Choose **CD (700 MiB)**, **DVD (4.7 GB)**, **FAT32 (4 GiB − 1 B)**,
-or **Custom Size** with a positive whole number in B, KiB, MiB or GiB. DVD uses
-4,700,000,000 bytes; FAT32 uses 4,294,967,295 bytes to stay below its 4 GiB limit.
-The size is the maximum per volume; the last volume can be smaller. Splitting is
-off by default and is unavailable for TAR.GZ.
+In **Compress…**, use **Split Volume Size** for ZIP or 7Z, including encrypted
+archives. Choose a preset (5 MB, 100 MB, 700 MiB, 4.7 GB or 4095 MiB) or enter
+a size such as `1.5 GiB`. Cat accepts B, KB, MB, GB, KiB, MiB and GiB. A number
+without a unit counts as bytes. The size must resolve to a positive whole
+number of bytes. It sets the maximum per volume, so the last part can be smaller.
+Leave the field empty or choose **Do Not Split** for a single archive.
+Splitting is unavailable for TAR.GZ, DMG and Windows self-extracting archives.
 
 Volumes are created beside the selected items as `name.zip.001`, `name.zip.002`,
 etc. (or `name.7z.001`, etc.). Keep the entire set together and choose

@@ -9,7 +9,7 @@ import Testing
 /// Both stores are throwaway suites. The real ones - and the real App Group - must
 /// never be touched by a test.
 @MainActor
-struct AppStateDefaultsMigrationTests {
+struct MenuLayoutMigrationTests {
     private struct ScratchStore {
         let name: String
         let defaults: UserDefaults
@@ -42,7 +42,7 @@ struct AppStateDefaultsMigrationTests {
             old.set(true, forKey: "showCommonDirs")
             old.set(false, forKey: "foldAppsMenu")
 
-            AppState.migrateLayoutToggles(from: old, to: new)
+            MenuLayoutMigration.migrate(from: old, to: new)
 
             #expect(new.bool(forKey: "showCommonDirs"))
             #expect(new.object(forKey: "foldAppsMenu") as? Bool == false)
@@ -53,7 +53,7 @@ struct AppStateDefaultsMigrationTests {
         try withStores { old, new in
             old.set(true, forKey: "showCommonDirs")
 
-            AppState.migrateLayoutToggles(from: old, to: new)
+            MenuLayoutMigration.migrate(from: old, to: new)
 
             #expect(old.object(forKey: "showCommonDirs") == nil)
         }
@@ -64,7 +64,7 @@ struct AppStateDefaultsMigrationTests {
             old.set(true, forKey: "showCommonDirs")
             new.set(false, forKey: "showCommonDirs")
 
-            AppState.migrateLayoutToggles(from: old, to: new)
+            MenuLayoutMigration.migrate(from: old, to: new)
 
             #expect(new.object(forKey: "showCommonDirs") as? Bool == false)
         }
@@ -76,9 +76,9 @@ struct AppStateDefaultsMigrationTests {
             // or every switch would be pinned to `false` instead of falling back to
             // its declared default - `foldNewFileMenu` and `foldCommonDirMenu`
             // default to true.
-            AppState.migrateLayoutToggles(from: old, to: new)
+            MenuLayoutMigration.migrate(from: old, to: new)
 
-            for key in AppState.layoutToggleKeys {
+            for key in MenuLayoutMigration.keys {
                 #expect(new.object(forKey: key) == nil, "\(key) should not have been written")
             }
         }
@@ -87,11 +87,11 @@ struct AppStateDefaultsMigrationTests {
     @Test func runningItAgainIsHarmless() throws {
         try withStores { old, new in
             old.set(true, forKey: "showCommonDirs")
-            AppState.migrateLayoutToggles(from: old, to: new)
+            MenuLayoutMigration.migrate(from: old, to: new)
 
             // Second launch: the old store is empty and the new one already has the
             // value, so nothing moves and nothing is lost.
-            AppState.migrateLayoutToggles(from: old, to: new)
+            MenuLayoutMigration.migrate(from: old, to: new)
 
             #expect(new.bool(forKey: "showCommonDirs"))
         }
@@ -100,8 +100,8 @@ struct AppStateDefaultsMigrationTests {
     @Test func everyDeclaredToggleKeyIsCovered() {
         // A new layout switch added without joining this list would silently keep
         // whatever the old store held.
-        #expect(AppState.layoutToggleKeys.contains("showCommonDirs"))
-        #expect(AppState.layoutToggleKeys.contains("foldCommonDirMenu"))
-        #expect(AppState.layoutToggleKeys.count == 5)
+        #expect(MenuLayoutMigration.keys.contains("showCommonDirs"))
+        #expect(MenuLayoutMigration.keys.contains("foldCommonDirMenu"))
+        #expect(MenuLayoutMigration.keys.count == 5)
     }
 }

@@ -22,10 +22,7 @@ struct MenuBarLayoutTests {
         let suite = "cat-menu-test-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let container = try ModelContainer(
-            for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self, CommonDirEntity.self,
-            BookmarkEntity.self, DataVersion.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try SharedDataManager.makeInMemoryContainer()
         let state = AppState(configService: ConfigService(modelContext: ModelContext(container)), menuDefaults: defaults)
         let runtime = RCRuntime(state: state, inputMethods: InputMethodService(defaults: defaults))
         func makeMenu() -> NSMenu {

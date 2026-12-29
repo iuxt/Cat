@@ -1,90 +1,5 @@
 import AppKit
-import Combine
 import SwiftUI
-
-/// Credentials remain in view state and are cleared whenever an attempt is submitted.
-struct ArchiveFormState {
-    var format = ArchiveCompressionFormat(rawValue: UserDefaults.group.string(forKey: PreferenceKeys.archiveCompressionFormat) ?? "") ?? .zip
-    var level = ArchiveCompressionLevel.loadDefault(from: .group)
-    var encrypted: Bool { !password.isEmpty || !confirmation.isEmpty }
-    var password = ""
-    var confirmation = ""
-    var splitVolumes = false
-    var volumePreset = ArchiveVolumePreset.cd
-    var customVolumeSize = "100"
-    var volumeUnit = ArchiveVolumeUnit.mebibytes
-    var solid = true
-    var verifyAfterCompression = false
-    var excludeMacResourceFiles = true
-    var deletesSourcesAfterSuccess = false
-    var separately = false
-    var zipUsesAES256 = true
-    var encryptFileNames = true
-    var windowsSelfExtracting = false
-    var diskImageFormat = ArchiveDiskImageFormat.lzfse
-    var volumeName = ""
-    var volumeSizeText = ""
-
-    var volumeSize: UInt64? {
-        guard format.supportsVolumes, !windowsSelfExtracting else { return nil }
-        if !volumeSizeText.trimmingCharacters(in: .whitespaces).isEmpty {
-            return Self.parseVolumeSize(volumeSizeText)
-        }
-        guard splitVolumes else { return nil }
-        return volumePreset.bytes ?? volumeUnit.bytes(for: customVolumeSize)
-    }
-
-    var volumeSizeError: String? {
-        (splitVolumes || !volumeSizeText.trimmingCharacters(in: .whitespaces).isEmpty)
-            && format.supportsVolumes && !windowsSelfExtracting && volumeSize == nil
-            ? ArchiveError.invalidVolumeSize.localizedDescription : nil
-    }
-
-    static func parseVolumeSize(_ text: String) -> UInt64? {
-        let value = text.trimmingCharacters(in: .whitespaces).uppercased()
-        let units: [(String, Double)] = [("GIB", 1_073_741_824), ("MIB", 1_048_576), ("KIB", 1_024),
-                                         ("GB", 1_000_000_000), ("MB", 1_000_000), ("KB", 1_000), ("B", 1)]
-        for (suffix, multiplier) in units where value.hasSuffix(suffix) {
-            let number = value.dropLast(suffix.count).trimmingCharacters(in: .whitespaces)
-            guard !number.isEmpty, number.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }),
-                  let amount = Double(number), amount.isFinite else { return nil }
-            let bytes = amount * multiplier
-            guard bytes >= 1, bytes < Double(Int64.max), bytes.rounded(.down) == bytes else { return nil }
-            return UInt64(bytes)
-        }
-        return ArchiveVolumeUnit.bytes.bytes(for: value)
-    }
-
-    var passwordError: String? {
-        guard encrypted else { return nil }
-        if password.isEmpty { return AppLocalization.localized("Enter the password first.") }
-        if password.utf8.count > 1_024 || password.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\0" }) {
-            return ArchiveError.invalidPassword.localizedDescription
-        }
-        if format == .zip && !ArchiveService.isValidZIPPassword(password) {
-            return ArchiveError.invalidZIPPassword.localizedDescription
-        }
-        if !confirmation.isEmpty && password != confirmation {
-            return AppLocalization.localized("Passwords do not match.")
-        }
-        return nil
-    }
-
-    var canCompress: Bool {
-        volumeSizeError == nil && (format != .dmg || ArchiveService.isValidVolumeName(volumeName))
-            && (!encrypted || (!password.isEmpty && password == confirmation && passwordError == nil && format.supportsPassword))
-    }
-
-    func canSubmitPassword(for operation: ArchiveOperation) -> Bool {
-        !password.isEmpty && (!operation.isEncryptedCompression || password == confirmation)
-            && (operation != .encryptedZip || ArchiveService.isValidZIPPassword(password))
-    }
-
-    mutating func clearPassword() {
-        password = ""
-        confirmation = ""
-    }
-}
 
 struct ArchiveView: View {
     @ObservedObject var model: ArchiveViewModel
@@ -186,7 +101,6 @@ struct ArchiveView: View {
                 form.clearPassword()
             }
             if !form.format.supportsVolumes {
-                form.splitVolumes = false
                 form.volumeSizeText = ""
             }
             if form.format != .sevenZip { form.windowsSelfExtracting = false }
@@ -445,7 +359,7 @@ private struct ArchiveCompressionForm: View {
                                 TextField(AppLocalization.localized("e.g. 5 MB"), text: $form.volumeSizeText)
                                 Menu {
                                     Button(AppLocalization.localized("Do Not Split")) { form.volumeSizeText = "" }
-                                    ForEach(["5 MB", "100 MB", "700 MiB", "4.7 GB", "4095 MiB"], id: \.self) { size in
+                                    ForEach(ArchiveFormState.volumeSizePresets, id: \.self) { size in
                                         Button(size) { form.volumeSizeText = size }
                                     }
                                 } label: {
@@ -578,7 +492,6 @@ private struct ArchiveCompressionForm: View {
         .onChange(of: form.windowsSelfExtracting) {
             if form.windowsSelfExtracting {
                 form.volumeSizeText = ""
-                form.splitVolumes = false
             }
         }
     }

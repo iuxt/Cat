@@ -104,49 +104,6 @@ nonisolated enum ArchiveCompressionLevel: Int, CaseIterable, Sendable {
     }
 }
 
-nonisolated enum ArchiveVolumeUnit: String, CaseIterable, Sendable {
-    case bytes = "B", kibibytes = "KiB", mebibytes = "MiB", gibibytes = "GiB"
-
-    var multiplier: UInt64 {
-        switch self {
-        case .bytes: 1
-        case .kibibytes: 1_024
-        case .mebibytes: 1_048_576
-        case .gibibytes: 1_073_741_824
-        }
-    }
-
-    func bytes(for text: String) -> UInt64? {
-        let text = text.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }),
-              let value = UInt64(text) else { return nil }
-        let (bytes, overflow) = value.multipliedReportingOverflow(by: multiplier)
-        return !overflow && bytes > 0 && bytes <= Int64.max ? bytes : nil
-    }
-}
-
-nonisolated enum ArchiveVolumePreset: CaseIterable, Sendable {
-    case cd, dvd, fat32, custom
-
-    var title: String {
-        switch self {
-        case .cd: "CD (700 MiB)"
-        case .dvd: "DVD (4.7 GB)"
-        case .fat32: "FAT32 (4 GiB − 1 B)"
-        case .custom: AppLocalization.localized("Custom Size")
-        }
-    }
-
-    var bytes: UInt64? {
-        switch self {
-        case .cd: 700 * 1_048_576
-        case .dvd: 4_700_000_000
-        case .fat32: 4_294_967_295
-        case .custom: nil
-        }
-    }
-}
-
 nonisolated struct ArchiveCompressionSettings: Sendable {
     static let defaultExclusionList = ".DS_Store\n__MACOSX"
     static var maximumThreadCount: Int { max(1, ProcessInfo.processInfo.activeProcessorCount) }

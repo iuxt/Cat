@@ -227,29 +227,49 @@ struct ArchiveViewModelTests {
         #expect(model.rows.first?.output == url)
     }
 
-    @Test func volumePresetsAndCustomSizeValidation() {
-        #expect(ArchiveVolumePreset.cd.bytes == 734_003_200)
-        #expect(ArchiveVolumePreset.dvd.bytes == 4_700_000_000)
-        #expect(ArchiveVolumePreset.fat32.bytes == 4_294_967_295)
+    @Test(arguments: [ArchiveCompressionFormat.zip, .sevenZip])
+    func volumePresetsAndCustomSizeValidation(format: ArchiveCompressionFormat) {
         var form = ArchiveFormState()
-        form.format = .sevenZip
-        #expect(!form.splitVolumes)
+        form.format = format
         #expect(form.solid)
         #expect(!form.verifyAfterCompression)
-        form.splitVolumes = true
-        #expect(form.volumeSize == ArchiveVolumePreset.cd.bytes)
-        form.volumePreset = .custom
-        form.volumeUnit = .mebibytes
-        form.customVolumeSize = " 25 "
+        #expect(form.volumeSize == nil)
+        #expect(form.canCompress)
+        let expected: [UInt64] = [5_000_000, 100_000_000, 734_003_200, 4_700_000_000, 4_293_918_720]
+        #expect(ArchiveFormState.volumeSizePresets.count == expected.count)
+        for (preset, bytes) in zip(ArchiveFormState.volumeSizePresets, expected) {
+            form.volumeSizeText = preset
+            #expect(form.volumeSize == bytes)
+            #expect(form.canCompress)
+        }
+        form.volumeSizeText = " 25 mib "
         #expect(form.volumeSize == 26_214_400)
         #expect(form.canCompress)
-        for invalid in ["", "0", "-1", "1.5", "NaN", "1m", "18446744073709551615", "999999999999999999999"] {
-            form.customVolumeSize = invalid
+        for bytes in [UInt64(1), 9_007_199_254_740_993, UInt64(Int64.max)] {
+            form.volumeSizeText = String(bytes)
+            #expect(form.volumeSize == bytes)
+        }
+        for invalid in ["0", "-1", "+1", "1.5", "NaN", "1m", "9223372036854775808", "999999999999999999999"] {
+            form.volumeSizeText = invalid
             #expect(form.volumeSize == nil)
             #expect(form.volumeSizeError != nil)
             #expect(!form.canCompress)
         }
-        form.splitVolumes = false
+        form.volumeSizeText = "  "
+        #expect(form.volumeSize == nil)
+        #expect(form.canCompress)
+    }
+
+    @Test(arguments: [ArchiveCompressionFormat.tarGzip, .dmg, .sevenZip])
+    func disabledVolumeInputIsIgnored(format: ArchiveCompressionFormat) {
+        var form = ArchiveFormState()
+        form.format = format
+        form.volumeName = "Test"
+        form.windowsSelfExtracting = format == .sevenZip
+        form.volumeSizeText = "5 MB"
+        #expect(form.volumeSize == nil)
+        form.volumeSizeText = "invalid"
+        #expect(form.volumeSizeError == nil)
         #expect(form.canCompress)
     }
 

@@ -30,14 +30,14 @@ struct ArchiveSettingsTabView: View {
                     SettingsSwitch("Collapse compression and extraction menu", isOn: $appState.foldArchivesMenu)
                 }
             }
-            ActionSettingsList(archives: true) {
+            ActionSettingsList(group: .archives) {
                 Button(AppLocalization.localized("Restore Defaults")) { confirmingReset = true }
             }
             .alert(Text(appLocalized: "Restore the default archive menu?"), isPresented: $confirmingReset) {
                 Button(AppLocalization.localized("Cancel"), role: .cancel) {}
                 Button(AppLocalization.localized("Restore Defaults"), role: .destructive) {
                     appState.foldArchivesMenu = true
-                    appState.resetActionItems(archives: true)
+                    appState.resetActionItems(in: .archives)
                 }
             } message: {
                 Text(appLocalized: "This restores the default order, collapses the menu and disables deletion shortcuts.")

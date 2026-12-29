@@ -8,159 +8,6 @@
 import AppKit
 import SwiftUI
 
-extension ResourceMonitorKind {
-    var settingsTab: Tabs {
-        switch self {
-        case .cpu: .monitorCPU
-        case .gpu: .monitorGPU
-        case .sensors: .monitorSensors
-        case .memory: .monitorMemory
-        case .disk: .monitorDisk
-        case .network: .monitorNetwork
-        }
-    }
-}
-
-enum Tabs: String, CaseIterable, Identifiable {
-    case general = "Startup & Finder"
-    case monitorCPU = "CPU"
-    case monitorGPU = "GPU"
-    case monitorSensors = "Sensors"
-    case monitorMemory = "Memory"
-    case monitorDisk = "Disk"
-    case monitorNetwork = "Network"
-    case management = "Settings Management"
-    case apps = "Open With"
-    case actions = "Common Actions"
-    case archives = "Compression"
-    case archiveMenu = "Archive Menu"
-    case archiveAssociations = "Archive Associations"
-    case pgpPreferences = "Signing & Encryption"
-    case pgpKeys = "Key Management"
-    case pgpAssociations = "PGP File Associations"
-    case inputMethods = "Switching Preferences"
-    case inputRules = "Application Rules"
-    case newFile = "New File"
-    case cdirs = "Common Dir"
-    case about = "About"
-
-    var id: String { rawValue }
-    var titleKey: String { rawValue }
-    var monitorKind: ResourceMonitorKind? {
-        ResourceMonitorKind.allCases.first { $0.settingsTab == self }
-    }
-
-    @MainActor func matches(_ search: String) -> Bool {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return true }
-        if self == .archiveAssociations || self == .pgpAssociations {
-            let formats = self == .archiveAssociations ? FileAssociationFormat.archives : FileAssociationFormat.pgp
-            if formats.contains(where: { $0.id.localizedStandardContains(query) }) { return true }
-        }
-        if monitorKind?.settingsPane(matching: query) != nil { return true }
-        let keywords: [String] = switch self {
-        case .general: ["Startup & Menu Bar", "Finder Extension", "Launch at login", "Show Cat tools icon in menu bar"]
-        case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors: ["Menu Bar"]
-        case .management: ["Backup", "Export Settings", "Import Settings", "Logs", "Reset All Settings…"]
-        case .actions: RCAction.all.filter { !$0.isArchive && $0.id != RCAction.pgpEncryptID }.map(\.name)
-        case .archiveMenu: RCAction.all.filter(\.isArchive).map(\.name)
-        case .archives: ["Compression Level", "Compression CPU Threads", "Exclude Files", "Archive Format"]
-        case .apps: ["Add App", "Toolbar", "Context Menu", "Icon Style"]
-        case .newFile: ["File Types", "Choose Template File", "Default Open App"]
-        case .cdirs: ["Add Folder", "Enable common folders"]
-        case .inputMethods: ["Default Input Method", "Remember input method for each application"]
-        case .inputRules: ["Add Application…"]
-        case .archiveAssociations, .pgpAssociations: ["File Associations"]
-        case .pgpKeys: ["Import Keys…", "New Key Pair…", "Export Public Key…"]
-        case .pgpPreferences: ["PGP Encryption", "PGP Decryption", "Signature Verification", "Keyring Directory"]
-        case .about: ["Check for Updates"]
-        }
-        return ([titleKey, module.titleKey] + keywords).contains { key in
-            key.localizedStandardContains(query) || AppLocalization.localized(key).localizedStandardContains(query)
-        }
-    }
-
-    var showsFinderNotice: Bool {
-        switch self {
-        case .actions, .apps, .newFile, .cdirs, .archiveMenu, .pgpPreferences: true
-        default: false
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .inputMethods: "character.bubble"
-        case .inputRules: "app.badge"
-        case .general: "power"
-        case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors: monitorKind?.symbol ?? "waveform.path.ecg"
-        case .management: "externaldrive"
-        case .apps: "app.badge"
-        case .actions: "bolt"
-        case .archives: "archivebox"
-        case .archiveMenu: "list.bullet"
-        case .archiveAssociations: "doc.zipper"
-        case .pgpPreferences: "lock.doc"
-        case .pgpKeys: "key"
-        case .pgpAssociations: "doc.badge.gearshape"
-        case .newFile: "doc.badge.plus"
-        case .cdirs: "folder"
-        case .about: "info.circle"
-        }
-    }
-
-    var module: SettingsModule {
-        switch self {
-        case .actions, .apps, .newFile, .cdirs: .rightClickTools
-        case .archives, .archiveMenu, .archiveAssociations: .archives
-        case .pgpPreferences, .pgpKeys, .pgpAssociations: .openPGP
-        case .inputMethods, .inputRules: .inputMethods
-        case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors: .resourceMonitor
-        case .general, .management, .about: .general
-        }
-    }
-}
-
-enum SettingsModule: String, CaseIterable, Identifiable {
-    case rightClickTools, archives, openPGP, inputMethods, resourceMonitor, general
-
-    var id: String { rawValue }
-
-    var titleKey: String {
-        switch self {
-        case .rightClickTools: "Right-click Tools"
-        case .archives: "Archive Tools"
-        case .openPGP: "OpenPGP"
-        case .inputMethods: "Input Method Switching"
-        case .resourceMonitor: "Resource Monitor"
-        case .general: "General"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .rightClickTools: .blue
-        case .archives: .orange
-        case .openPGP: .teal
-        case .inputMethods: .purple
-        case .resourceMonitor: .green
-        case .general: .gray
-        }
-    }
-
-    var tabs: [Tabs] {
-        switch self {
-        case .rightClickTools: [.actions, .apps, .newFile, .cdirs]
-        case .archives: [.archives, .archiveMenu, .archiveAssociations]
-        case .openPGP: [.pgpPreferences, .pgpKeys, .pgpAssociations]
-        case .inputMethods: [.inputMethods, .inputRules]
-        case .resourceMonitor: ResourceMonitorKind.sidebarOrder.map(\.settingsTab)
-        case .general: [.general, .management, .about]
-        }
-    }
-
-    var defaultTab: Tabs { tabs[0] }
-}
-
 struct SettingsRemoval: Identifiable {
     let id = UUID()
     let name: String
@@ -361,12 +208,12 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var matchingTabs: [Tabs] {
-        SettingsModule.allCases.flatMap(\.tabs).filter { $0.matches(search) }
+    private var sidebarSections: [SettingsSidebarSection] {
+        SettingsSidebarSection.matching(search)
     }
 
     private func submitSearch() {
-        guard !search.isEmpty, let first = matchingTabs.first else { return }
+        guard !search.isEmpty, let first = sidebarSections.first?.tabs.first else { return }
         select(first)
     }
 
@@ -378,24 +225,23 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        let matches = matchingTabs
-        let modules = Set(matches.map(\.module))
+        let sections = sidebarSections
         // Filtering can remove the current row. Keep its detail alive until a new selection.
         let selection = Binding<Tabs?>(
-            get: { matches.contains(selectedTab) ? selectedTab : nil },
+            get: { sections.contains(where: { $0.tabs.contains(selectedTab) }) ? selectedTab : nil },
             set: { if let tab = $0 { select(tab) } }
         )
         return List(selection: selection) {
-            ForEach(SettingsModule.allCases.filter { modules.contains($0) }) { module in
+            ForEach(sections) { section in
                 Section {
-                    ForEach(matches.filter { $0.module == module }) { tab in
+                    ForEach(section.tabs) { tab in
                         HStack {
                             Label {
                                 Text(appLocalized: tab.titleKey)
                                     .lineLimit(2)
                             } icon: {
                                 Image(systemName: tab.icon)
-                                    .foregroundStyle(module.color)
+                                    .foregroundStyle(section.module.color)
                             }
                             if let kind = tab.monitorKind, !monitors.isEnabled(kind) {
                                 Spacer(minLength: 4)
@@ -407,17 +253,17 @@ struct SettingsView: View {
                         .tag(tab)
                     }
                 } header: {
-                    Text(appLocalized: module.titleKey)
+                    Text(appLocalized: section.module.titleKey)
                 }
             }
         }
         // Replace the section hierarchy as a unit when a query adds or removes
         // groups. This keeps AppKit from changing selection during a row update.
-        .id(modules)
+        .id(sections.map(\.id))
         .listStyle(.sidebar)
         .accessibilityLabel(AppLocalization.localized("Settings"))
         .overlay {
-            if matches.isEmpty {
+            if sections.isEmpty {
                 Text(appLocalized: "No matching items").foregroundStyle(.secondary)
             }
         }

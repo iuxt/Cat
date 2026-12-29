@@ -32,9 +32,7 @@ private enum LegacyDirectorySchema {
 @MainActor
 struct ReviewRegressionTests {
     private func context() throws -> ModelContext {
-        let container = try ModelContainer(for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self,
-                                           CommonDirEntity.self, BookmarkEntity.self, DataVersion.self,
-                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let container = try SharedDataManager.makeInMemoryContainer()
         return ModelContext(container)
     }
 
@@ -111,9 +109,9 @@ struct ReviewRegressionTests {
     @Test func defaultDirectoriesUseRealHomeAndRepairOnlyOldDefaults() {
         let real = URL(fileURLWithPath: "/Users/example", isDirectory: true)
         let sandbox = real.appendingPathComponent("Library/Containers/Cat/Data", isDirectory: true)
-        let defaults = CommonDirEntity.createDefaultCommonDirs(homeDir: real)
-        #expect(defaults.first { $0.id == "home" }?.path.pathComponents == real.pathComponents)
-        #expect(defaults.first { $0.id == "documents" }?.path == real.appendingPathComponent("Documents"))
+        let defaults = CommonDir.defaults(homeDir: real)
+        #expect(defaults.first { $0.id == "home" }?.url.pathComponents == real.pathComponents)
+        #expect(defaults.first { $0.id == "documents" }?.url == real.appendingPathComponent("Documents"))
         let old = CommonDirEntity(id: "documents", name: "Documents", path: sandbox.appendingPathComponent("Documents"))
         old.pathEncodingVersion = 0
         #expect(old.migratePath(sandboxHome: sandbox, realHome: real))
@@ -157,7 +155,8 @@ struct ReviewRegressionTests {
         #expect(try Data(contentsOf: second) == bytes)
         let id = bundled.pathExtension
         #expect(NewFile.all.first { $0.id == id }?.enabled == true)
-        #expect(NewFileTypeEntity.createDefaultFileTypes().first { $0.id == id }?.isEnabled == true)
+        let builtIn = try #require(NewFile.all.first { $0.id == id })
+        #expect(NewFileTypeEntity(from: builtIn).isEnabled)
 
         // A user-supplied template still takes priority over the built-in blank.
         let custom = root.appendingPathComponent("custom-template")
@@ -170,7 +169,8 @@ struct ReviewRegressionTests {
 
     @Test func upgradingEnablesPreviouslyUnavailableDefaultsOnlyOnce() throws {
         let context = try context()
-        for entity in NewFileTypeEntity.createDefaultFileTypes() {
+        for file in NewFile.all {
+            let entity = NewFileTypeEntity(from: file)
             entity.isEnabled = false
             if entity.id == "pages" { entity.templatePath = "/custom/template.pages" }
             if entity.id == "key" { entity.fileExtension = ".custom" }

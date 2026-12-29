@@ -43,9 +43,4 @@ final class ActionEntity {
             sortOrder: action.idx
         )
     }
-
-    // 预定义动作的工厂方法
-    @MainActor static func createDefaultActions() -> [ActionEntity] {
-        RCAction.all.map { ActionEntity(from: $0) }
-    }
 }

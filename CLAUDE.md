@@ -40,8 +40,9 @@ The main app and extension communicate over a UNIX-domain stream (`LocalIPCTrans
 - Implementation: [Messager.swift](Shared/IPC/Messager.swift)
 
 ### 4. State Management
-- **AppState**: `@MainActor ObservableObject` holding runtime state (in-memory config arrays, fold toggles)
-- **ConfigService**: SwiftData config load/save/reset (persistence separated from runtime state)
+- **AppState**: `@MainActor ObservableObject` that publishes a single [AppConfigData](Cat/Core/Configuration/AppConfigData.swift) snapshot and reads menu preferences from UserDefaults.
+- **[ConfigService](Cat/Core/Persistence/ConfigService.swift)** owns SwiftData reads, incremental writes and rollback. First launch and reset both use `AppConfigData.defaults`.
+- **[SettingsManagementService](Cat/Core/Configuration/SettingsManagementService.swift)** validates backups and coordinates restore and reset. [SettingsBackupIO](Cat/Core/Configuration/SettingsBackupIO.swift) reads and writes backup files and templates.
 - [RCRuntime](Cat/App/RCRuntime.swift) is the application dependency container owned by AppDelegate. It creates the menu connection, action service and presenters after SwiftData bootstrap.
 - **File access**: the main app and archive tools are non-sandboxed. `PermissionService` uses direct file access; filesystem/TCC errors are reported by the operation. Only Finder Sync retains the system-required sandbox. Legacy `BookmarkEntity` records remain for database compatibility.
 - Data categories: Apps (external apps), Actions (context menu actions), NewFiles (file templates), CommonDirs (quick access folders), BookmarkEntity (authorized folder credentials)
@@ -86,7 +87,7 @@ swiftlint
 
 ### Adding New Context Menu Actions
 
-1. Define the action and add it to `RCAction.all` in [ActionDefaults.swift](Cat/Core/Configuration/ActionDefaults.swift).
+1. Define the action in [ActionDefaults.swift](Cat/Core/Configuration/ActionDefaults.swift). Add new defaults to `RCAction.additions` in menu order so both fresh installations and upgrades receive them. Keep the default index consistent with `RCAction.all`.
 2. Put any identifiers or categories Finder needs in [RCAction.swift](Shared/Menu/RCAction.swift).
 3. Register the command in [ActionRegistry.swift](Cat/Features/FinderMenu/ActionRegistry.swift). Keep existing action IDs stable for saved configurations and IPC.
 4. Extension receives action via menu callback and sends `.click` message to main app (via `Messager`)
@@ -138,7 +139,7 @@ When adding new message types:
 
 ## Directory Structure
 
-See the [project tree and target boundaries](CONTRIBUTING.md#project-structure). The top-level `Shared/` sources compile into both processes. Keep host-only models in `Cat/Core/Configuration/` and common host views in `Cat/UI/Components/`. The archive engine is independent of the browser and compression UI.
+See the [project tree and target boundaries](CONTRIBUTING.md#project-structure). The top-level `Shared/` sources compile into both processes. Keep host-only models in `Cat/Core/Configuration/` and common host views in `Cat/UI/Components/`. [SettingsNavigation](Cat/Settings/SettingsNavigation.swift) defines sidebar groups and search. The archive engine is independent of the browser and compression UI.
 
 ## Common Issues
 

@@ -5,11 +5,18 @@ struct CommonDir: @MainActor RCBase {
     var name: String
     var url: URL
     var icon: String
-    init(id: String, name: String, url: URL, icon: String) {
-        self.id = id
-        self.name = name
-        self.url = url
-        self.icon = icon
+
+    static func defaults(homeDir: URL = SharedAppGroup.realHomeDirectory) -> [CommonDir] {
+        func folder(_ id: String, _ name: String, _ url: URL) -> CommonDir {
+            CommonDir(id: id, name: name, url: url, icon: iconForDirectory(url: url))
+        }
+        return [
+            folder("desktop", "Desktop", homeDir.appendingPathComponent("Desktop")),
+            folder("documents", "Documents", homeDir.appendingPathComponent("Documents")),
+            folder("downloads", "Downloads", homeDir.appendingPathComponent("Downloads")),
+            folder("applications", "Applications", URL(fileURLWithPath: "/Applications")),
+            folder("home", "Home", homeDir),
+        ]
     }
 
     var displayName: String {

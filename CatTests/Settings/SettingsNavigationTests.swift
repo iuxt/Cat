@@ -16,6 +16,17 @@ struct SettingsNavigationTests {
         #expect(!Tabs.about.matches("copy path"))
     }
 
+    @Test func sidebarSearchPreservesOrderAndOmitsEmptySections() {
+        let all = SettingsSidebarSection.matching("  ")
+        #expect(all.map(\.module) == SettingsModule.allCases)
+        #expect(all.flatMap(\.tabs) == SettingsModule.allCases.flatMap(\.tabs))
+
+        let associations = SettingsSidebarSection.matching("File Associations")
+        #expect(associations.map(\.module) == [.archives, .openPGP])
+        #expect(associations.flatMap(\.tabs) == [.archiveAssociations, .pgpAssociations])
+        #expect(SettingsSidebarSection.matching("no such setting").isEmpty)
+    }
+
     @Test func settingsPagesHaveDistinctLocalizedTitlesAndScopedFinderNotices() {
         let titles = Tabs.allCases.map { AppLocalization.localized($0.titleKey) }
         #expect(Set(titles).count == Tabs.allCases.count)
@@ -118,7 +129,7 @@ struct SettingsNavigationTests {
         #expect(SettingsModule.allCases.allSatisfy { module in
             module.tabs.allSatisfy { $0.module == module }
         })
-        #expect(SettingsModule.allCases.allSatisfy { $0.defaultTab.module == $0 })
+        #expect(SettingsModule.allCases.allSatisfy { $0.tabs.first?.module == $0 })
     }
 
     @Test func settingsRequestsAreDeliveredWithoutMountedViews() async throws {

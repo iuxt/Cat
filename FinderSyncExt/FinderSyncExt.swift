@@ -31,12 +31,6 @@ final class FinderSyncExt: FIFinderSync, @unchecked Sendable {
     /// 当前菜单触发类型（工具栏 or 右键）
     private(set) var currentMenuKind: FIMenuKind = .contextualMenuForItems
 
-    /// 快链路动作 id：主程序离线时仍可在扩展内完成的操作
-    static let copyPathActionId = "copy-path"
-
-    /// 「直接删除」动作 id：按住 Option 时跳过二次确认
-    static let deleteDirectActionId = "delete-direct"
-
     // MARK: - Initialization
 
     override init() {

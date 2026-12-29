@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftData
 import Testing
@@ -14,15 +15,7 @@ struct ConfigServiceSaveTests {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("cat-config-\(UUID()).sqlite")
         let configuration = ModelConfiguration(url: url, allowsSave: true, cloudKitDatabase: .none)
-        let container = try ModelContainer(
-            for: AppEntity.self,
-            ActionEntity.self,
-            NewFileTypeEntity.self,
-            CommonDirEntity.self,
-            BookmarkEntity.self,
-            DataVersion.self,
-            configurations: configuration
-        )
+        let container = try SharedDataManager.makeContainer(configuration: configuration)
         let context = ModelContext(container)
         return (ConfigService(modelContext: context), context)
     }
@@ -70,6 +63,7 @@ struct ConfigServiceSaveTests {
             #expect(state.cdirs.map(\.id) == ["desktop"])
 
             state.setActionItemEnabled(rid: "copy-path", enabled: false)
+            #expect(state.getActionItem(rid: "copy-path")?.enabled == true)
             #expect(throws: CocoaError.self) { try service.save(AppConfigData()) }
             let fresh = ModelContext(context.container)
             #expect(try fresh.fetchCount(FetchDescriptor<AppEntity>()) == 1)
@@ -104,6 +98,36 @@ struct ConfigServiceSaveTests {
         #expect(state.actions.count > 1)
     }
 
+    @Test func menuEditsPublishOneConsistentSnapshot() throws {
+        let (service, _) = try makeService()
+        try service.save(AppConfigData(actions: RCAction.all, newFiles: NewFile.all))
+        let state = AppState(configService: service)
+        var publications = 0
+        let observation = state.objectWillChange.sink { publications += 1 }
+        defer { observation.cancel() }
+        var menus: [MenuConfigPayload] = []
+        let menu = MenuService()
+        state.onMenuChange = { [weak state] in
+            if let state { menus.append(menu.buildConfig(from: state)) }
+        }
+
+        state.moveActions(from: [1], to: 0, in: .archives)
+        #expect(publications == 1)
+        #expect(menus.count == 1)
+        #expect(menus.last?.actions.map(\.tag) == state.actions.filter(\.enabled).map(\.idx))
+        #expect(state.actions.map(\.idx) == Array(state.actions.indices))
+
+        state.addNewFile(NewFile(ext: ".custom", name: "Test", idx: 0, id: "custom"))
+        #expect(publications == 2)
+        #expect(menus.last?.newFiles.last?.id == "custom")
+        #expect(state.newFiles.map(\.idx) == Array(state.newFiles.indices))
+        state.refresh()
+        #expect(publications == 3)
+        #expect(menus.count == 3)
+        #expect(menus.last?.newFiles.last?.id == "custom")
+        #expect(state.actionItems(in: .archives).first?.id == RCAction.compressSevenZip.id)
+    }
+
     @Test func reorderingAndResettingGeneralActionsPreservesThePGPSetting() throws {
         let (service, _) = try makeService()
         var snapshot = payload
@@ -113,17 +137,17 @@ struct ConfigServiceSaveTests {
         let state = AppState(configService: service)
         let pgpID = RCAction.pgpEncryptID
 
-        #expect(state.actionItems(archives: false).map(\.id) == ["copy-path", "delete-direct", "checksum", "copy-to", "move-to"])
+        #expect(state.actionItems(in: .common).map(\.id) == ["copy-path", "delete-direct", "checksum", "copy-to", "move-to"])
         state.setActionItemEnabled(rid: pgpID, enabled: false)
-        state.moveActions(from: IndexSet(integer: 2), to: 0, archives: false)
+        state.moveActions(from: IndexSet(integer: 2), to: 0, in: .common)
         #expect(Array(state.actions.prefix(4)).map(\.id) == ["checksum", pgpID, "copy-path", "delete-direct"])
 
-        state.resetActionItems(archives: false)
+        state.resetActionItems(in: .common)
         state.refresh()
         #expect(state.actions.filter { $0.id == pgpID }.count == 1)
         #expect(state.actions.firstIndex { $0.id == pgpID } == 1)
         #expect(state.getActionItem(rid: pgpID)?.enabled == false)
-        #expect(state.actionItems(archives: false).map(\.id) ==
+        #expect(state.actionItems(in: .common).map(\.id) ==
                 RCAction.all.filter { !$0.isArchive && $0.id != pgpID }.map(\.id))
     }
 
@@ -135,15 +159,15 @@ struct ConfigServiceSaveTests {
         let state = AppState(configService: service)
         let original = state.actions.map(\.id)
         state.setActionItemEnabled(rid: RCAction.copyPath.id, enabled: false)
-        state.moveActions(from: [0], to: 3, archives: true)
+        state.moveActions(from: [0], to: 3, in: .archives)
         state.setActionItemEnabled(rid: RCAction.compressZip.id, enabled: false)
-        state.resetActionItems(archives: true)
+        state.resetActionItems(in: .archives)
         state.refresh()
         #expect(state.actions.map(\.id) == original)
         #expect(state.getActionItem(rid: RCAction.copyPath.id)?.enabled == false)
         #expect(state.getActionItem(rid: RCAction.compressZip.id)?.enabled == true)
 
-        state.resetActionItems(archives: false)
+        state.resetActionItems(in: .common)
         state.refresh()
         #expect(state.actions.map(\.id) == original)
         #expect(state.getActionItem(rid: RCAction.copyPath.id)?.enabled == true)

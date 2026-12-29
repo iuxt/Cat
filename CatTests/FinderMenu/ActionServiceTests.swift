@@ -132,14 +132,14 @@ final class ActionServiceTests {
         let pgp = MockPGP()
         let service = ActionService(state: state, permission: permission, confirmation: MockConfirmation(), pgp: pgp)
         let paths = ["/tmp/cat-pgp/a.txt", "/tmp/cat-pgp/b.txt"]
-        await service.actionHandler(rid: RCAction.pgpEncryptID, target: paths, trigger: "ctx-container")
-        await service.actionHandler(rid: RCAction.pgpEncryptID, target: [], trigger: "ctx-items")
+        await service.actionHandler(rid: RCAction.pgpEncryptID, target: paths, trigger: .contextualContainer)
+        await service.actionHandler(rid: RCAction.pgpEncryptID, target: [], trigger: .contextualItems)
         #expect(pgp.selections.isEmpty)
-        await service.actionHandler(rid: RCAction.pgpEncryptID, target: paths, trigger: "ctx-items")
+        await service.actionHandler(rid: RCAction.pgpEncryptID, target: paths, trigger: .contextualItems)
         #expect(pgp.selections.map { $0.map(\.path) } == [paths])
         #expect(permission.accessChecks == 1)
         state.actions[0].enabled = false
-        await service.actionHandler(rid: RCAction.pgpEncryptID, target: paths, trigger: "ctx-items")
+        await service.actionHandler(rid: RCAction.pgpEncryptID, target: paths, trigger: .contextualItems)
         #expect(pgp.selections.count == 1)
     }
 
@@ -200,11 +200,11 @@ final class ActionServiceTests {
         await service.showChecksums([file.path])
         #expect(checksums.inputs.count == 1)
         #expect(checksums.inputs.first?.error == nil)
-        await service.hideFilesAndDirs([file.path], "ctx-items")
+        await service.hideFilesAndDirs([file.path], trigger: .contextualItems)
         #expect(try URL(fileURLWithPath: file.path).resourceValues(forKeys: [.isHiddenKey]).isHidden == true)
-        await service.unhideFilesAndDirs([file.path], "ctx-items")
+        await service.unhideFilesAndDirs([file.path], trigger: .contextualItems)
         #expect(try URL(fileURLWithPath: file.path).resourceValues(forKeys: [.isHiddenKey]).isHidden == false)
-        await service.deleteFoldorFile([file.path], "ctx-items")
+        await service.deleteFilesAndDirs([file.path], trigger: .contextualItems)
         #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
@@ -224,7 +224,7 @@ final class ActionServiceTests {
         permission.hasAccessResult = true
         let confirmation = MockConfirmation()
         let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation)
-        await service.deleteFoldorFile([selected.path], "ctx-items")
+        await service.deleteFilesAndDirs([selected.path], trigger: .contextualItems)
         #expect(!fm.fileExists(atPath: selected.path))
         #expect(try Data(contentsOf: other) == otherContents)
         #expect(confirmation.confirmCalls == [[selected.path]])
@@ -242,10 +242,10 @@ final class ActionServiceTests {
         let permission = MockPermission()
         permission.hasAccessResult = true
         let service = ActionService(state: MockState(), permission: permission, confirmation: MockConfirmation())
-        await service.hideFilesAndDirs([literal.path], "ctx-items")
+        await service.hideFilesAndDirs([literal.path], trigger: .contextualItems)
         #expect(try URL(fileURLWithPath: literal.path).resourceValues(forKeys: [.isHiddenKey]).isHidden == true)
         #expect(try URL(fileURLWithPath: other.path).resourceValues(forKeys: [.isHiddenKey]).isHidden == false)
-        await service.unhideFilesAndDirs([literal.path], "ctx-items")
+        await service.unhideFilesAndDirs([literal.path], trigger: .contextualItems)
         #expect(try URL(fileURLWithPath: literal.path).resourceValues(forKeys: [.isHiddenKey]).isHidden == false)
         let literalDirectory = root.appendingPathComponent("folder%2Fname")
         try fm.createDirectory(at: literalDirectory, withIntermediateDirectories: false)
@@ -266,10 +266,10 @@ final class ActionServiceTests {
             #expect(!action.enabled)
             state.actions = [action]
             confirmation.confirmCalls = []
-            await service.actionHandler(rid: action.id, target: targets, trigger: "ctx-items")
+            await service.actionHandler(rid: action.id, target: targets, trigger: .contextualItems)
             #expect(confirmation.confirmCalls.isEmpty)
             state.actions[0].enabled = true
-            await service.actionHandler(rid: action.id, target: targets, trigger: "ctx-items", optionKeyPressed: true)
+            await service.actionHandler(rid: action.id, target: targets, trigger: .contextualItems, optionKeyPressed: true)
             #expect(confirmation.confirmCalls == [targets])
             #expect(archives.requests.isEmpty)
         }
@@ -282,13 +282,13 @@ final class ActionServiceTests {
         let state = MockState()
         state.actions = [.compress, .compressZip, .compressTarGzip, .extract]
         let service = ActionService(state: state, permission: permission, confirmation: MockConfirmation(), archives: archives)
-        await service.actionHandler(rid: "compress-zip", target: ["/tmp/literal%20.txt"], trigger: "ctx-container")
+        await service.actionHandler(rid: "compress-zip", target: ["/tmp/literal%20.txt"], trigger: .contextualContainer)
         #expect(archives.requests.isEmpty)
-        await service.actionHandler(rid: "compress-zip", target: ["/tmp/literal%20.txt"], trigger: "ctx-items")
+        await service.actionHandler(rid: "compress-zip", target: ["/tmp/literal%20.txt"], trigger: .contextualItems)
         #expect(archives.requests.first?.urls.first?.lastPathComponent == "literal%20.txt")
         #expect(archives.requests.first?.operation == .zip)
         #expect(archives.requests.first?.error == nil)
-        await service.actionHandler(rid: "compress", target: ["/tmp/literal%20.txt"], trigger: "ctx-items")
+        await service.actionHandler(rid: "compress", target: ["/tmp/literal%20.txt"], trigger: .contextualItems)
         #expect(archives.requests.first?.operation == .compress)
     }
 
@@ -351,13 +351,13 @@ final class ActionServiceTests {
         state.actions = [.compressZipSeparately]
         let service = ActionService(state: state, permission: permission, confirmation: MockConfirmation(), archives: archives)
         let target = [root.appendingPathComponent("missing.txt").path, file.path, folder.path]
-        for trigger in ["ctx-container", "toolbar", "ctx-sidebar"] {
+        for trigger in [MenuTrigger.contextualContainer, .toolbar, .contextualSidebar] {
             await service.actionHandler(rid: "compress-zip-separately", target: target, trigger: trigger)
             #expect(archives.requests.isEmpty)
         }
-        await service.actionHandler(rid: "compress-zip-separately", target: [], trigger: "ctx-items")
+        await service.actionHandler(rid: "compress-zip-separately", target: [], trigger: .contextualItems)
         #expect(archives.requests.isEmpty)
-        await service.actionHandler(rid: "compress-zip-separately", target: target, trigger: "ctx-items")
+        await service.actionHandler(rid: "compress-zip-separately", target: target, trigger: .contextualItems)
 
         let model = ArchiveViewModel(requests: archives.requests, compressionSettings: ArchiveCompressionSettings())
         model.start()
@@ -391,7 +391,7 @@ final class ActionServiceTests {
         let service = ActionService(state: state, permission: permission, confirmation: MockConfirmation(), archives: archives)
         await service.actionHandler(rid: "compress-zip-separately",
                                     target: ["/tmp/denied/a.txt", "/tmp/denied/b.txt", allowed.appendingPathComponent("c.txt").path],
-                                    trigger: "ctx-items")
+                                    trigger: .contextualItems)
         #expect(permission.promptCalls.count == 1)
         try #require(archives.requests.count == 3)
         #expect(archives.requests[0].error != nil)
@@ -414,13 +414,13 @@ final class ActionServiceTests {
                                     confirmation: MockConfirmation(), archives: archives)
         let targets = ["/tmp/first.txt", "/tmp/second.txt"]
 
-        await service.actionHandler(rid: "compress-7z", target: targets, trigger: "ctx-items")
+        await service.actionHandler(rid: "compress-7z", target: targets, trigger: .contextualItems)
         #expect(archives.requests.count == 1)
         #expect(archives.requests[0].operation == .sevenZip)
         #expect(archives.requests[0].urls.count == 2)
         #expect(!archives.requests[0].deletesSourcesAfterSuccess)
 
-        await service.actionHandler(rid: "compress-7z-separately", target: targets, trigger: "ctx-items")
+        await service.actionHandler(rid: "compress-7z-separately", target: targets, trigger: .contextualItems)
         #expect(archives.requests.count == 2)
         #expect(archives.requests.allSatisfy { $0.operation == .sevenZip && $0.urls.count == 1 })
 
@@ -431,7 +431,7 @@ final class ActionServiceTests {
             ("compress-7z-separately-and-delete", .sevenZip, true),
         ]
         for (id, operation, separately) in deleteActions {
-            await service.actionHandler(rid: id, target: targets, trigger: "ctx-items")
+            await service.actionHandler(rid: id, target: targets, trigger: .contextualItems)
             #expect(archives.requests.count == (separately ? 2 : 1))
             #expect(archives.requests.allSatisfy {
                 $0.operation == operation && $0.deletesSourcesAfterSuccess
@@ -459,7 +459,7 @@ final class ActionServiceTests {
         let state = MockState()
         state.actions = [.compressEncryptedZip, .compressEncryptedSevenZip]
         let service = ActionService(state: state, permission: permission, confirmation: MockConfirmation(), archives: archives)
-        await service.actionHandler(rid: operation.rawValue, target: ["/tmp/file.txt"], trigger: "ctx-items")
+        await service.actionHandler(rid: operation.rawValue, target: ["/tmp/file.txt"], trigger: .contextualItems)
         #expect(archives.requests.count == 1)
         #expect(archives.requests.first?.operation == operation)
         #expect(archives.requests.first?.error == nil)
@@ -487,11 +487,11 @@ final class ActionServiceTests {
         state.actions[0].enabled = true
         let service = ActionService(state: state, permission: permission, confirmation: MockConfirmation(), archives: archives)
         let target = ["/tmp/literal%20.zip", "/tmp/other.7z"]
-        for trigger in ["ctx-container", "toolbar", "ctx-sidebar"] {
+        for trigger in [MenuTrigger.contextualContainer, .toolbar, .contextualSidebar] {
             await service.actionHandler(rid: operation.rawValue, target: target, trigger: trigger)
             #expect(archives.requests.isEmpty)
         }
-        await service.actionHandler(rid: operation.rawValue, target: target, trigger: "ctx-items")
+        await service.actionHandler(rid: operation.rawValue, target: target, trigger: .contextualItems)
         #expect(archives.requests.map(\.urls) == target.map { [URL(fileURLWithPath: $0)] })
         #expect(archives.requests.allSatisfy { $0.operation == operation && $0.error == nil })
     }
@@ -504,7 +504,7 @@ final class ActionServiceTests {
         state.actions = [.checksum]
         let service = ActionService(state: state, permission: permission, confirmation: MockConfirmation(), checksums: checksums)
 
-        await service.actionHandler(rid: "checksum", target: ["/tmp/literal%20.txt"], trigger: "ctx-items")
+        await service.actionHandler(rid: "checksum", target: ["/tmp/literal%20.txt"], trigger: .contextualItems)
 
         #expect(permission.promptCalls.count == 1)
         #expect(checksums.inputs.first?.url.lastPathComponent == "literal%20.txt")
@@ -553,7 +553,7 @@ final class ActionServiceTests {
         let confirmation = MockConfirmation()
         let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation)
 
-        await service.deleteFoldorFile([file.path], "ctx-items")
+        await service.deleteFilesAndDirs([file.path], trigger: .contextualItems)
 
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(confirmation.confirmCalls.isEmpty)
@@ -569,7 +569,7 @@ final class ActionServiceTests {
         let confirmation = MockConfirmation()
         let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation)
 
-        await service.deleteFoldorFile([file.path], "ctx-items")
+        await service.deleteFilesAndDirs([file.path], trigger: .contextualItems)
 
         #expect(!FileManager.default.fileExists(atPath: file.path))
         #expect(confirmation.confirmCalls == [[file.path]])
@@ -585,7 +585,7 @@ final class ActionServiceTests {
         confirmation.result = false
         let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation)
 
-        await service.deleteFoldorFile([file.path], "ctx-items")
+        await service.deleteFilesAndDirs([file.path], trigger: .contextualItems)
 
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(confirmation.confirmCalls.count == 1)
@@ -612,7 +612,7 @@ final class ActionServiceTests {
         let service = ActionService(state: MockState(), permission: PermissionService(), confirmation: confirmation,
                                     showFileFailureAlert: { errors.append($0) })
         let paths = [unchanged.path, addChild ? folder.path : original.path]
-        await service.deleteFoldorFile(paths, "ctx-items")
+        await service.deleteFilesAndDirs(paths, trigger: .contextualItems)
 
         #expect(confirmation.confirmCalls == [paths])
         #expect(errors == [FileDeletionSnapshot.Failure.changed.localizedDescription])
@@ -634,7 +634,7 @@ final class ActionServiceTests {
         let confirmation = MockConfirmation()
         let service = ActionService(state: MockState(), permission: PermissionService(), confirmation: confirmation,
                                     showFileFailureAlert: { Issue.record("Unexpected deletion failure: \($0)") })
-        await service.deleteFoldorFile([folder.path], "ctx-items")
+        await service.deleteFilesAndDirs([folder.path], trigger: .contextualItems)
         #expect(!fm.fileExists(atPath: folder.path))
         #expect(try Data(contentsOf: external) == Data("x".utf8))
     }
@@ -646,7 +646,7 @@ final class ActionServiceTests {
         var errors: [String] = []
         let service = ActionService(state: MockState(), permission: PermissionService(), confirmation: confirmation,
                                     showFileFailureAlert: { errors.append($0) })
-        await service.deleteFoldorFile([file.path, dir.appendingPathComponent("missing").path], "ctx-items")
+        await service.deleteFilesAndDirs([file.path, dir.appendingPathComponent("missing").path], trigger: .contextualItems)
         #expect(confirmation.confirmCalls.isEmpty)
         #expect(errors.count == 1)
         #expect(try Data(contentsOf: file) == Data("x".utf8))
@@ -662,14 +662,25 @@ final class ActionServiceTests {
         confirmation.result = true
         let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation)
 
-        await service.deleteFoldorFile([file.path], "ctx-items")
+        await service.deleteFilesAndDirs([file.path], trigger: .contextualItems)
 
         #expect(!FileManager.default.fileExists(atPath: file.path))
         #expect(confirmation.confirmCalls.count == 1)
     }
 
-    @Test(arguments: ["ctx-sidebar", "ctx-container", "unknown"], [true, false])
-    func unrelatedSelectionsCannotBeDeleted(trigger: String, option: Bool) async throws {
+    @Test(arguments: [true, false])
+    func unknownDeletionTriggerIsRejectedBeforeDispatch(option: Bool) {
+        let event = """
+        {"itemId":"delete-direct","itemType":"action","target":["/tmp/ignored"],
+         "trigger":"unknown","optionKeyPressed":\(option)}
+        """
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(ClickEventPayload.self, from: Data(event.utf8))
+        }
+    }
+
+    @Test(arguments: [MenuTrigger.contextualSidebar, .contextualContainer], [true, false])
+    func unrelatedSelectionsCannotBeDeleted(trigger: MenuTrigger, option: Bool) async throws {
         let (dir, file) = try makeTempFile()
         defer { try? FileManager.default.removeItem(at: dir) }
         let permission = MockPermission()
@@ -679,22 +690,27 @@ final class ActionServiceTests {
         state.actions = [.deleteDirect]
         let service = ActionService(state: state, permission: permission, confirmation: confirmation)
 
-        await service.actionHandler(rid: "delete-direct", target: [file.path], trigger: trigger, optionKeyPressed: option)
+        await service.handleClickEvent(ClickEventPayload(itemId: "delete-direct", itemType: .action,
+                                                        target: [file.path], trigger: trigger, optionKeyPressed: option))
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(permission.accessChecks == 0)
         #expect(confirmation.confirmCalls.isEmpty)
     }
 
-    @Test func optionClickSkipsConfirmation() async throws {
+    @Test(arguments: [MenuTrigger.contextualItems, .toolbar])
+    func optionClickSkipsConfirmation(trigger: MenuTrigger) async throws {
         let (dir, file) = try makeTempFile()
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let permission = MockPermission()
         permission.hasAccessResult = true
         let confirmation = MockConfirmation()
-        let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation)
+        let state = MockState()
+        state.actions = [.deleteDirect]
+        let service = ActionService(state: state, permission: permission, confirmation: confirmation)
 
-        await service.deleteFoldorFile([file.path], "ctx-items", optionKeyPressed: true)
+        await service.handleClickEvent(ClickEventPayload(itemId: "delete-direct", itemType: .action,
+                                                        target: [file.path], trigger: trigger, optionKeyPressed: true))
 
         #expect(!FileManager.default.fileExists(atPath: file.path))
         #expect(confirmation.confirmCalls.isEmpty)
@@ -714,7 +730,7 @@ final class ActionServiceTests {
         confirmation.callLog = log
         let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation)
 
-        await service.deleteFoldorFile([file.path], "ctx-items")
+        await service.deleteFilesAndDirs([file.path], trigger: .contextualItems)
 
         #expect(log.steps == ["permission", "confirmation"])
         #expect(!FileManager.default.fileExists(atPath: file.path))
@@ -738,7 +754,7 @@ final class ActionServiceTests {
         let confirmation = MockConfirmation()
         let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation)
 
-        await service.deleteFoldorFile([file.path], "ctx-items")
+        await service.deleteFilesAndDirs([file.path], trigger: .contextualItems)
 
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(confirmation.confirmCalls.isEmpty)
@@ -758,7 +774,7 @@ final class ActionServiceTests {
         let confirmation = MockConfirmation()  // result 默认 true
         let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation)
 
-        await service.deleteFoldorFile([fileA.path, fileB.path], "ctx-items")
+        await service.deleteFilesAndDirs([fileA.path, fileB.path], trigger: .contextualItems)
 
         #expect(!FileManager.default.fileExists(atPath: fileA.path))
         #expect(FileManager.default.fileExists(atPath: fileB.path))
@@ -785,10 +801,7 @@ final class ActionServiceTests {
     }
 
     @Test func fileTemplateSurvivesSaveAndReload() throws {
-        let container = try ModelContainer(
-            for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self, CommonDirEntity.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try SharedDataManager.makeInMemoryContainer()
         let service = ConfigService(modelContext: container.mainContext)
         var file = NewFile(ext: ".txt", name: "Template", idx: 0, id: "stable-template-id")
         file.template = URL(fileURLWithPath: "/tmp/template with spaces.txt")
@@ -811,8 +824,8 @@ final class ActionServiceTests {
         let service = ActionService(state: MockState(), permission: permission, confirmation: MockConfirmation())
         for trigger in [MenuTrigger.toolbar, .contextualSidebar] {
             #expect(!FinderActionTargets.canSetHidden(trigger: trigger))
-            await service.hideFilesAndDirs(["/tmp/ignored"], trigger.rawValue)
-            await service.unhideFilesAndDirs(["/tmp/ignored"], trigger.rawValue)
+            await service.hideFilesAndDirs(["/tmp/ignored"], trigger: trigger)
+            await service.unhideFilesAndDirs(["/tmp/ignored"], trigger: trigger)
         }
         #expect(permission.accessChecks == 0)
     }
@@ -835,14 +848,14 @@ final class ActionServiceTests {
         let permission = MockPermission()
         permission.authorizedDirs.insert(root.resolvingSymlinksInPath().path)
         let service = ActionService(state: MockState(), permission: permission, confirmation: MockConfirmation())
-        await service.unhideFilesAndDirs([first.path, folder.path], "ctx-items")
+        await service.unhideFilesAndDirs([first.path, folder.path], trigger: .contextualItems)
         #expect(try URL(fileURLWithPath: first.path).resourceValues(forKeys: [.isHiddenKey]).isHidden == false)
         #expect(try URL(fileURLWithPath: folder.path).resourceValues(forKeys: [.isHiddenKey]).isHidden == false)
         #expect(try URL(fileURLWithPath: child.path).resourceValues(forKeys: [.isHiddenKey]).isHidden == true)
         #expect(permission.promptCalls.isEmpty)
 
         permission.authorizedDirs.insert(folder.resolvingSymlinksInPath().path)
-        await service.unhideFilesAndDirs([folder.path], "ctx-container")
+        await service.unhideFilesAndDirs([folder.path], trigger: .contextualContainer)
         #expect(try URL(fileURLWithPath: child.path).resourceValues(forKeys: [.isHiddenKey]).isHidden == false)
     }
 

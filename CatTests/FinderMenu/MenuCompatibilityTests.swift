@@ -7,7 +7,7 @@ import SwiftData
 @MainActor
 struct MenuCompatibilityTests {
     @Test func defaultActionsMatchResetAndHaveWorkingIcons() {
-        let defaults = ActionEntity.createDefaultActions()
+        let defaults = AppConfigData.defaults.actions.map { ActionEntity(from: $0) }
         #expect(defaults.map(\.id) == RCAction.all.map(\.id))
         #expect(defaults.map(\.isEnabled) == RCAction.all.map(\.enabled))
         #expect(defaults.filter { RCAction.destructiveArchiveIDs.contains($0.id) && !$0.isEnabled }.count == 5)
@@ -17,9 +17,32 @@ struct MenuCompatibilityTests {
         var old = RCAction.moveTo
         old.icon = "folder.badge.arrow.forward"
         old.enabled = false
-        let updated = ConfigService.migratedActions([old])
+        let updated = RCAction.migrated([old])
         #expect(updated.first?.icon == RCAction.moveTo.icon)
         #expect(updated.first?.enabled == false)
+    }
+
+    @Test func actionNamesAreResolvedByStableID() {
+        for original in RCAction.all + [.compressEncryptedZip, .compressEncryptedSevenZip] {
+            var saved = original
+            saved.name = "Old name"
+            #expect(saved.displayName == AppLocalization.localized(original.name))
+        }
+        let custom = RCAction(id: "unknown", name: "My Action", idx: 0, icon: "doc")
+        #expect(custom.displayName == custom.name)
+    }
+
+    @Test func migrationKeepsClearedMenusAndHandlesTheLargestStoredIndex() {
+        #expect(RCAction.migrated([]).isEmpty)
+        #expect(RCAction.migrated([.compressEncryptedZip, .compressEncryptedSevenZip]).isEmpty)
+        var first = RCAction.copyPath
+        first.idx = Int.max
+        first.enabled = false
+        let upgraded = RCAction.migrated([first])
+        #expect(upgraded.first?.id == first.id)
+        #expect(upgraded.first?.enabled == false)
+        #expect(upgraded.map(\.idx) == Array(upgraded.indices))
+        #expect(RCAction.migrated(upgraded).map(\.id) == upgraded.map(\.id))
     }
 
     @Test func contextualActionsMatchSelection() {
@@ -83,10 +106,7 @@ struct MenuCompatibilityTests {
 
     @Test(arguments: [nil, true, false] as [Bool?], [false, true])
     func appOptionsSurvivePersistenceAndIPC(explicit: Bool?, toolbarVisible: Bool) throws {
-        let container = try SwiftData.ModelContainer(
-            for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self, CommonDirEntity.self,
-            configurations: SwiftData.ModelConfiguration(isStoredInMemoryOnly: true)
-        )
+        let container = try SharedDataManager.makeInMemoryContainer()
         let service = ConfigService(modelContext: ModelContext(container))
         var app = OpenWithApp(appURL: URL(fileURLWithPath: "/Applications/Terminal.app"))
         app.opensContainingDir = explicit

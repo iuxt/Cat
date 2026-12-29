@@ -21,12 +21,12 @@ struct ActionRegistry {
             RCAction.moveToID: { await $0.transfer($1, move: true) },
             RCAction.copyPath.id: { $0.copyPath($1.target) },
             RCAction.deleteDirect.id: { service, context in
-                await service.deleteFoldorFile(context.target, context.trigger.rawValue,
-                                              optionKeyPressed: context.optionKeyPressed)
+                await service.deleteFilesAndDirs(context.target, trigger: context.trigger,
+                                                 optionKeyPressed: context.optionKeyPressed)
             },
-            RCAction.hideFileDir.id: { await $0.hideFilesAndDirs($1.target, $1.trigger.rawValue) },
-            RCAction.unhideFileDir.id: { await $0.unhideFilesAndDirs($1.target, $1.trigger.rawValue) },
-            RCAction.airdrop.id: { await $0.showAirDrop($1.target, $1.trigger.rawValue) },
+            RCAction.hideFileDir.id: { await $0.hideFilesAndDirs($1.target, trigger: $1.trigger) },
+            RCAction.unhideFileDir.id: { await $0.unhideFilesAndDirs($1.target, trigger: $1.trigger) },
+            RCAction.airdrop.id: { await $0.showAirDrop($1.target, trigger: $1.trigger) },
             RCAction.checksum.id: { await $0.showChecksums($1.target) },
             RCAction.pgpEncryptID: { service, context in
                 guard context.trigger == .contextualItems, context.action.enabled else { return }
