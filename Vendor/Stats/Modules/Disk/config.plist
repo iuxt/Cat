@@ -19,6 +19,67 @@
 				<string>system</string>
 			</array>
 		</dict>
+		<key>speed</key>
+		<dict>
+			<key>Default</key>
+			<false/>
+			<key>Order</key>
+			<integer>1</integer>
+			<key>Symbols</key>
+			<dict>
+				<key>Input</key>
+				<string>R</string>
+				<key>Output</key>
+				<string>W</string>
+			</dict>
+			<key>Words</key>
+			<dict>
+				<key>Input</key>
+				<string>Read</string>
+				<key>Output</key>
+				<string>Write</string>
+			</dict>
+			<key>Title</key>
+			<string>SSD</string>
+		</dict>
+		<key>mini</key>
+		<dict>
+			<key>Default</key>
+			<false/>
+			<key>Order</key>
+			<integer>2</integer>
+			<key>Unsupported colors</key>
+			<array>
+				<string>pressure</string>
+			</array>
+			<key>Title</key>
+			<string>SSD</string>
+		</dict>
+		<key>bar_chart</key>
+		<dict>
+			<key>Default</key>
+			<false/>
+			<key>Order</key>
+			<integer>3</integer>
+			<key>Box</key>
+			<false/>
+			<key>Unsupported colors</key>
+			<array>
+				<string>cluster</string>
+				<string>pressure</string>
+			</array>
+			<key>Title</key>
+			<string>SSD</string>
+		</dict>
+		<key>pie_chart</key>
+		<dict>
+			<key>Default</key>
+			<false/>
+			<key>Order</key>
+			<integer>4</integer>
+			<key>Title</key>
+			<string>SSD</string>
+		</dict>
 	</dict>
 </dict>
 </plist>

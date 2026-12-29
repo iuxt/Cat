@@ -66,23 +66,35 @@ extension ResourceMonitorKind {
             }
             return keys
         case .widgets:
+            var keys = ["Menu bar display", "Display mode"]
             let chart = ["Show vertical label", "Show background", "Show border", "Gradient fill",
                          "Chart range", "Sample count", "Scaling"]
+            let mini = ["Mini widget", "Percentage", "Label", "Value color", "Alignment"]
+            let line = ["Line chart widget", "Line color", "Colorize value"]
+            let speed = ["Display content", "Pictogram", "Icon color", "Icon position", "Show speed",
+                         "Value alignment", "Value color", "Show units", "Monochrome accent"]
             switch self {
-            case .gpu, .sensors:
-                let common = ["Mini widget", "Bar chart widget", "Display mode", "Label", "Value color", "Icon",
-                              "Alignment", "Monospaced font", "Static width"]
-                return common + (self == .gpu
-                    ? chart + ["Line chart widget", "Tachometer widget", "Text widget value"]
-                    : ["Stack widget", "Animate icon"])
-            case .cpu: return chart + ["Line chart widget", "Line color", "Show CPU usage", "Colorize value"]
-            case .memory: return ["Memory percentage", "Show RAM label", "Value color", "Alignment"]
-            case .disk: return chart + ["Read/write chart", "Swap reads and writes", "Read color", "Write color"]
+            case .gpu:
+                keys += chart + mini + line + ["Bar chart widget", "Tachometer widget", "Text widget value",
+                                               "Label widget", "Icon widget"]
+            case .sensors:
+                keys += ["Sensor reading", "Mini widget", "Bar chart widget", "Label", "Value color", "Icon widget",
+                         "Alignment", "Monospaced font", "Static width", "Stack widget", "Animate icon", "Fan speed"]
+            case .cpu:
+                keys += chart + mini + line + ["Bar chart widget", "Bar chart contents", "Per core", "By core type",
+                                               "Total usage", "System and user", "Color by core type", "Ring chart",
+                                               "Tachometer widget", "Show CPU usage"]
+            case .memory:
+                keys += chart + mini + line + ["Memory percentage", "Show RAM label", "Bar chart widget", "Ring chart",
+                                               "Memory widget", "Reverse order", "Split the value (App/Wired/Compressed)"]
+            case .disk:
+                keys += chart + mini + speed + ["Read/write chart", "Swap reads and writes", "Read color", "Write color",
+                                                "Read/write speeds", "Bar chart widget", "Ring chart"]
             case .network:
-                return ["Upload and download speeds", "Display content", "Display mode", "Pictogram", "Icon color",
-                        "Icon position", "Show speed", "Value alignment", "Value color", "Show units",
-                        "Monochrome accent", "Color of upload", "Color of download"]
+                keys += chart + speed + ["Upload and download speeds", "Network chart widget", "Icon widget",
+                                         "Label widget", "Color of upload", "Color of download"]
             }
+            return keys
         case .popup:
             var keys = ["Open popup", "Keyboard shortcut", "Chart history settings", "Chart history", "Colors"]
             if self != .disk { keys += ["Main chart scaling", "Scale value"] }
@@ -159,9 +171,17 @@ struct ResourceMonitorSettingsView: View {
                 }
             }
             if let module {
+                // The host owns visibility. Offscreen sizing of a widget page
+                // must not subscribe it to readings after a pane switch.
                 panePicker
+                    .id(ObjectIdentifier(module))
+                    .onChange(of: windowVisible && pane == .widgets, initial: true) {
+                        (module as? Kit.Module)?.menuBar.setStylePreviewsVisible(windowVisible && pane == .widgets)
+                    }
+                    .onDisappear { (module as? Kit.Module)?.menuBar.setStylePreviewsVisible(false) }
                 if let controls = module.settingsView(for: pane.rawValue) {
                     controls
+                        .environment(\.monitorStylePreviewsVisible, windowVisible)
                         .id(ObjectIdentifier(module))
                         .id(pane)
                         .frame(maxWidth: .infinity)

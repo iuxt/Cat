@@ -179,12 +179,18 @@ struct ResourceMonitorServiceTests {
             case .network: "speed"
             case .disk: "network_chart"
             }
-            #expect(widgets[key] != nil)
-            if kind == .gpu || kind == .sensors {
-                let types: Set<String> = kind == .gpu
-                    ? ["mini", "line_chart", "label", "bar_chart", "icon", "tachometer", "text"]
-                    : ["mini", "sensors", "label", "bar_chart", "icon"]
-                #expect(Set(widgets.allKeys.compactMap { $0 as? String }) == types)
+            let types: Set<String> = switch kind {
+            case .cpu: ["line_chart", "bar_chart", "mini", "pie_chart", "tachometer"]
+            case .memory: ["mini", "line_chart", "bar_chart", "pie_chart", "memory"]
+            case .disk: ["network_chart", "speed", "mini", "bar_chart", "pie_chart"]
+            case .network: ["speed", "network_chart", "icon", "label"]
+            case .gpu: ["mini", "line_chart", "label", "bar_chart", "icon", "tachometer", "text"]
+            case .sensors: ["mini", "sensors", "label", "bar_chart", "icon"]
+            }
+            #expect(Set(widgets.allKeys.compactMap { $0 as? String }) == types)
+            for type in types {
+                let options = try #require(widgets[type] as? NSDictionary)
+                #expect(options["Default"] as? Bool == (type == key))
             }
         }
         let kit = try #require(Bundle(url: frameworks.appendingPathComponent("Kit.framework")))
@@ -192,7 +198,9 @@ struct ResourceMonitorServiceTests {
             #expect(kit.localizations.contains(language))
             let url = try #require(kit.url(forResource: "Localizable", withExtension: "strings", subdirectory: nil, localization: language))
             let strings = try #require(NSDictionary(contentsOf: url))
-            for key in ["Network traffic", "Local IP", "Swap upload and download"] {
+            for key in ["Network traffic", "Local IP", "Swap upload and download", "Menu bar display", "Ring chart",
+                        "Icon width: %0 pt", "Bar chart contents", "Per core", "By core type", "Total usage",
+                        "System and user", "Color by core type", "Read/write speeds", "Fan speed", "Sensor reading"] {
                 #expect((strings[key] as? String)?.isEmpty == false)
             }
         }

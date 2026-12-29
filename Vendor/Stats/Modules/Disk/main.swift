@@ -279,12 +279,18 @@ public class Disk: Module {
             self?.processReader?.refresh()
         }
 
+        menuBar.onWidgetChange = { [weak self] in
+            guard let self, self.enabled else { return }
+            self.updateCapacityWidgets()
+            self.updateSpeed()
+        }
         self.setReaders([self.capacityReader, self.activityReader, self.processReader, self.smartReader])
     }
 
     private func capacityCallback(_ value: Disks) {
         guard self.enabled else { return }
 
+        let previousDisk = self.selection.mainDiskID
         let previousID = self.selection.preferredID
         let mainDisk = self.selection.resolve(value)
         if previousID != self.selection.preferredID {
@@ -293,6 +299,33 @@ public class Disk: Module {
         self.popupView.capacityCallback(value, mainDiskID: mainDisk?.uuid)
         self.previewView.capacityCallback(value, main: mainDisk)
         self.settingsView.setList(value, mainDiskID: mainDisk?.uuid)
+        if previousDisk != mainDisk?.uuid {
+            for widget in menuBar.widgets { (widget.item as? NetworkChart)?.clear() }
+            updateSpeed()
+        }
+        updateCapacityWidgets()
+    }
+
+    private func updateCapacityWidgets() {
+        let usage = previewView.main.flatMap { disk in
+            disk.size > 0 && disk.free >= 0 ? disk.percentage : nil
+        }
+        for widget in menuBar.displayedWidgets {
+            switch widget.item {
+            case let mini as Mini: mini.setValue(usage)
+            case let chart as BarChart: chart.setValue(usage.map { [[ColorValue($0)]] } ?? [])
+            case let chart as RingChart:
+                chart.setValue(usage.map { [ColorValue($0, color: previewView.summaryColor("mainColor", .secondBlue))] } ?? [])
+            default: break
+            }
+        }
+    }
+
+    private func updateSpeed() {
+        let activity = previewView.latestActivity
+        for widget in menuBar.displayedWidgets {
+            (widget.item as? SpeedWidget)?.setValue(input: activity.read, output: activity.write)
+        }
     }
 
     private func activityCallback(_ value: Disks) {
@@ -301,6 +334,7 @@ public class Disk: Module {
         self.popupView.activityCallback(value)
         let activity = self.selection.activity(in: value)
         self.previewView.activityCallback(activity)
+        updateSpeed()
 
         for widget in self.menuBar.widgets {
             (widget.item as? NetworkChart)?.setValue(upload: activity.write.map(Double.init), download: activity.read.map(Double.init))

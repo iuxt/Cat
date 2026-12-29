@@ -116,10 +116,10 @@ public final class GPU: Module {
     private func display(_ gpu: GPU_Info?, at date: Date) {
         let previousID = selectedGPU?.id
         selectedGPU = gpu
-        if previousID != selectedGPU?.id {
-            for widget in menuBar.widgets {
-                (widget.item as? LineChart)?.setValue(nil)
-            }
+        for widget in menuBar.widgets {
+            guard let line = widget.item as? LineChart else { continue }
+            if previousID != selectedGPU?.id { line.setValue(nil) }
+            line.setValue(gpu?.utilization)
         }
         popupView.loadCallback(selectedGPU, at: date)
         previewView.loadCallback(selectedGPU, at: date)
@@ -129,13 +129,11 @@ public final class GPU: Module {
     private func updateWidgets() {
         guard enabled else { return }
         let utilization = selectedGPU?.utilization
-        for widget in menuBar.activeWidgets {
+        for widget in menuBar.displayedWidgets {
             switch widget.item {
             case let mini as Mini:
                 mini.setValue(utilization)
                 mini.setTitle(settingsView.showTypeValue ? selectedGPU.map { "\($0.type)GPU" } : nil)
-            case let chart as LineChart:
-                chart.setValue(utilization)
             case let chart as BarChart:
                 chart.setValue(utilization.map { [[ColorValue($0)]] } ?? [])
             case let chart as Tachometer:

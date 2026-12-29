@@ -227,14 +227,26 @@ struct MonitorProbe {
     static func checkWidgetSelection(_ module: Kit.Module) {
         let original = module.menuBar.activeWidgets.first!
         let statusItem = original.menuBarItem!
+        let positionKey = statusItem.autosaveName
+        precondition(module.menuBar.displayedWidgets.count == module.menuBar.widgets.count)
         for widget in module.menuBar.widgets.dropFirst() + [original] {
             module.menuBar.select(widget)
             wait(0.15)
             precondition(module.menuBar.activeWidgets.count == 1 && widget.menuBarItem === statusItem)
+            precondition(statusItem.autosaveName == positionKey)
             precondition(Kit.Store.shared.string(key: "\(module.name)_widget", defaultValue: "") == widget.type.rawValue)
             _ = pageSize(module, index: 1)
             _ = pageSize(module, index: 0)
             checkChart(module, width: nil)
+            if module.moduleType == .CPU && widget.type == .barChart {
+                for mode in ["total", "split", "cores"] {
+                    Store.shared.set(key: "CPU_bar_chart_mode", value: mode)
+                    module.menuBar.onWidgetChange?()
+                    wait(0.1)
+                    checkChart(module, width: nil)
+                    precondition(mode == "cores" ? statusItem.length > 11 : statusItem.length == 11)
+                }
+            }
         }
     }
 
@@ -357,6 +369,7 @@ struct MonitorProbe {
                 checkWidgetSelection(module)
             }
         }
+        precondition(module.menuBar.displayedWidgets.count == 1, "\(kind) still showing \(module.menuBar.displayedWidgets.count) style previews, active: \(module.menuBar.activeWidgets.count)")
         func switchFrame() -> CGRect {
             let toggle = switches().first!
             return toggle.convert(toggle.bounds, to: view)
@@ -568,7 +581,9 @@ struct MonitorProbe {
         service.resetConfiguration()
         precondition(!Store.shared.exist(key: "Network_VPNMode"))
         precondition(!service.isEnabled(.gpu) && !service.isEnabled(.sensors))
-        precondition(!Store.shared.exist(key: "GPU_widget") && !Store.shared.exist(key: "Sensors_widget"))
+        for kind in ResourceMonitorKind.allCases {
+            precondition(!Store.shared.exist(key: "\(kind.rawValue)_widget"))
+        }
         click(.network)
         service.stop()
         wait()

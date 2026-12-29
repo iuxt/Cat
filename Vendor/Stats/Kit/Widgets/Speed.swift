@@ -22,18 +22,24 @@ public class SpeedWidget: WidgetWrapper {
         let unit: String
         let active: Bool
 
-        init(_ value: Int64, base: DataSizeBase, unit: String) {
+        init(_ value: Int64?, base: DataSizeBase, unit: String) {
+            guard let value else {
+                number = "—"
+                self.unit = ""
+                active = false
+                return
+            }
             let bytes = Int64(clamping: value.magnitude)
             (number, self.unit) = Units(bytes: bytes).getReadableTuple(base: base, unit: unit)
             active = bytes >= 1024
         }
 
         func text(showUnits: Bool) -> String {
-            showUnits ? "\(number) \(unit)" : number
+            showUnits && !unit.isEmpty ? "\(number) \(unit)" : number
         }
     }
-    private lazy var inputValue = Reading(0, base: base, unit: speedUnit)
-    private lazy var outputValue = Reading(0, base: base, unit: speedUnit)
+    private lazy var inputValue = Reading(title == "SSD" ? nil : 0, base: base, unit: speedUnit)
+    private lazy var outputValue = Reading(title == "SSD" ? nil : 0, base: base, unit: speedUnit)
     private var base: DataSizeBase {
         DataSizeBase(rawValue: Store.shared.string(key: "\(self.title)_base", defaultValue: "byte")) ?? .byte
     }
@@ -57,7 +63,7 @@ public class SpeedWidget: WidgetWrapper {
     private var directions: String { choice("displayValue", "oi") }
     private var stacked: Bool { directions.count > 1 && choice("mode", "twoRows") == "twoRows" }
 
-    public func setValue(input: Int64, output: Int64) {
+    public func setValue(input: Int64?, output: Int64?) {
         let base = self.base, unit = speedUnit
         let input = Reading(input, base: base, unit: unit)
         let output = Reading(output, base: base, unit: unit)
@@ -138,13 +144,14 @@ public class SpeedWidget: WidgetWrapper {
     }
 
     override func controls() -> AnyView {
+        let disk = title == "SSD"
         let options = SpeedWidgetValue.map { option in
             KeyValue_t(key: option.key, value: option.value
                 .replacingOccurrences(of: "input", with: localizedString(words.input))
                 .replacingOccurrences(of: "output", with: localizedString(words.output)))
         }
         return AnyView(VStack(spacing: 21) {
-            MonitorSection("Upload and download speeds") {
+            MonitorSection(disk ? "Read/write speeds" : "Upload and download speeds") {
                 MonitorPicker("Display content", items: options, selection: selection("displayValue", "oi") { key in
                     if key.count == 1 { Store.shared.set(key: self.key("mode"), value: "oneRow") }
                 })
@@ -169,8 +176,8 @@ public class SpeedWidget: WidgetWrapper {
             }
             MonitorSection("Colors") {
                 MonitorToggle("Monochrome accent", isOn: toggle("monochrome"))
-                MonitorColorPicker("Color of download", selection: selection("downloadColor", SColor.secondBlue.key))
-                MonitorColorPicker("Color of upload", selection: selection("uploadColor", SColor.secondRed.key))
+                MonitorColorPicker(disk ? "Read color" : "Color of download", selection: selection("downloadColor", SColor.secondBlue.key))
+                MonitorColorPicker(disk ? "Write color" : "Color of upload", selection: selection("uploadColor", SColor.secondRed.key))
             }
         })
     }

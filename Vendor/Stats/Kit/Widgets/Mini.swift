@@ -62,7 +62,12 @@ public class Mini: WidgetWrapper {
     }
 
     override func controls() -> AnyView {
-        AnyView(MonitorSection(title == "RAM" ? "Memory percentage" : "Mini widget") {
+        let section = switch title {
+        case "RAM": "Memory percentage"
+        case "SSD": "Used space"
+        default: "Mini widget"
+        }
+        return AnyView(MonitorSection(section) {
             MonitorToggle(title == "RAM" ? "Show RAM label" : "Label", isOn: toggle("label", true))
             MonitorColorPicker("Value color", items: colors, selection: selection("color", SColor.monochrome.key))
             if flag("label", true) {

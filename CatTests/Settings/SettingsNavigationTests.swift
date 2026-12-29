@@ -96,6 +96,11 @@ struct SettingsNavigationTests {
         #expect(ResourceMonitorKind.sensors.settingsPane(matching: "Stack widget") == .widgets)
         #expect(ResourceMonitorKind.cpu.settingsPane(matching: "Line chart widget") == .widgets)
         #expect(ResourceMonitorKind.memory.settingsPane(matching: Kit.localizedString("Show RAM label")) == .widgets)
+        for key in ["Bar chart widget", "Color by core type", "Ring chart", "Per core"] {
+            #expect(ResourceMonitorKind.cpu.settingsPane(matching: Kit.localizedString(key)) == .widgets)
+        }
+        #expect(ResourceMonitorKind.disk.settingsPane(matching: "Read/write speeds") == .widgets)
+        #expect(ResourceMonitorKind.network.settingsPane(matching: "Network chart widget") == .widgets)
         #expect(ResourceMonitorKind.disk.settingsPane(matching: "SMART") == .module)
         #expect(ResourceMonitorKind.network.settingsPane(matching: Kit.localizedString("Swap upload and download")) == .popup)
     }

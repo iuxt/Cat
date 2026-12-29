@@ -29,7 +29,7 @@ public class ChartWidget: WidgetWrapper {
     }
     private var backgroundDefault: Bool { config["Box"] as? Bool ?? (type != .networkChart) }
     var boxed: Bool { flag("box", backgroundDefault) }
-    private var bordered: Bool { flag("frame", title == "SSD") }
+    private var bordered: Bool { flag("frame", type == .networkChart) }
     private var defaultScale: Scale { type == .networkChart ? .linear : .none }
     var scale: Scale { Scale.fromString(choice("scale", defaultScale.key), defaultValue: defaultScale) }
     var gradient: Bool { flag("gradientFill", true) }
@@ -54,7 +54,7 @@ public class ChartWidget: WidgetWrapper {
         MonitorToggle("Show background", isOn: toggle("box", backgroundDefault) { enabled in
             if enabled { Store.shared.set(key: self.key("frame"), value: false) }
         })
-        MonitorToggle("Show border", isOn: toggle("frame", title == "SSD") { enabled in
+        MonitorToggle("Show border", isOn: toggle("frame", type == .networkChart) { enabled in
             if enabled { Store.shared.set(key: self.key("box"), value: false) }
         })
     }
@@ -166,10 +166,15 @@ public class LineChart: ChartWidget {
     }
 
     override func controls() -> AnyView {
-        AnyView(VStack(spacing: 21) {
+        let usage = switch title {
+        case "GPU": "GPU utilization"
+        case "RAM": "Memory percentage"
+        default: "Show CPU usage"
+        }
+        return AnyView(VStack(spacing: 21) {
             MonitorSection("Line chart widget") {
                 MonitorToggle("Show vertical label", isOn: toggle("label"))
-                MonitorToggle(title == "GPU" ? "GPU utilization" : "Show CPU usage", isOn: toggle("value", defaultValue))
+                MonitorToggle(usage, isOn: toggle("value", defaultValue))
                 boxControls
                 MonitorToggle("Gradient fill", isOn: toggle("gradientFill", true))
                 MonitorColorPicker("Line color", items: colors, selection: selection("color", defaultColor))

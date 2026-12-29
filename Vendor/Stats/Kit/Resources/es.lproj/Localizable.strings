@@ -659,3 +659,17 @@
 "Power manager die" = "Chip de gestión de energía";
 "Thermal zone" = "Zona térmica";
 "Heatpipe" = "Tubo de calor";
+
+// Menu bar styles
+"Menu bar display" = "Visualización en la barra de menús";
+"Icon width: %0 pt" = "Ancho del icono: %0 pt";
+"Ring chart" = "Gráfico de anillo";
+"Read/write speeds" = "Velocidades de lectura y escritura";
+"Fan speed" = "Velocidad del ventilador";
+"Sensor reading" = "Lectura del sensor";
+"Bar chart contents" = "Contenido del gráfico de barras";
+"Per core" = "Por núcleo";
+"By core type" = "Por tipo de núcleo";
+"Total usage" = "Uso total";
+"System and user" = "Sistema y usuario apilados";
+"Color by core type" = "Color por tipo de núcleo";

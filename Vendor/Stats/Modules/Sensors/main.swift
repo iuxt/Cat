@@ -40,7 +40,7 @@ public final class Sensors: Module {
 
     private func renderWidgets() {
         let fanValue = settingsView.fanValue
-        for widget in menuBar.activeWidgets {
+        for widget in menuBar.displayedWidgets {
             switch widget.item {
             case let mini as Mini:
                 guard let sensor = settingsView.selection,

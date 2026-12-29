@@ -659,3 +659,17 @@
 "Power manager die" = "電源管理チップ";
 "Thermal zone" = "温度ゾーン";
 "Heatpipe" = "ヒートパイプ";
+
+// Menu bar styles
+"Menu bar display" = "メニューバーの表示方法";
+"Icon width: %0 pt" = "アイコンの幅 %0 pt";
+"Ring chart" = "ドーナツグラフ";
+"Read/write speeds" = "読み書き速度";
+"Fan speed" = "ファンの回転数";
+"Sensor reading" = "センサーの値";
+"Bar chart contents" = "棒グラフの表示内容";
+"Per core" = "コア別";
+"By core type" = "コアの種類別";
+"Total usage" = "全体の使用率";
+"System and user" = "システムとユーザの積み上げ";
+"Color by core type" = "コアの種類別に色分け";

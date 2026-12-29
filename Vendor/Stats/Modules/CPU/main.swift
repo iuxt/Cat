@@ -106,6 +106,8 @@ public class CPU: Module {
             self?.processReader?.setInterval(value)
         }
 
+        settingsView.updateWidgets = { [weak self] in self?.updateWidgets() }
+        menuBar.onWidgetChange = { [weak self] in self?.updateWidgets() }
         self.setReaders([
             self.loadReader,
             self.processReader,
@@ -126,9 +128,28 @@ public class CPU: Module {
         }
         self.popupView.loadCallback(value)
         self.previewView.loadCallback(value)
-        for widget in self.menuBar.widgets {
-            guard let chart = widget.item as? LineChart else { continue }
-            chart.setValue(value.totalUsage)
+        for widget in menuBar.widgets {
+            (widget.item as? LineChart)?.setValue(value.totalUsage)
+        }
+        updateWidgets()
+    }
+
+    private func updateWidgets() {
+        guard enabled, let value = previewView.latestLoad else { return }
+        func parts() -> [ColorValue] {
+            [ColorValue(value.systemLoad, color: previewView.summaryColor("systemColor", .secondRed)),
+             ColorValue(value.userLoad, color: previewView.summaryColor("userColor", .secondBlue))]
+        }
+        for widget in menuBar.displayedWidgets {
+            switch widget.item {
+            case let mini as Mini: mini.setValue(value.totalUsage)
+            case let chart as BarChart:
+                let mode = settingsView.mode
+                let colors = mode == .cores || mode == .clusters ? settingsView.coreColors : [:]
+                chart.setValue(settingsView.bars.columns(for: value, mode: mode, colors: colors, split: parts()))
+            case let chart as RadialChart: chart.setValue(parts())
+            default: break
+            }
         }
     }
 }

@@ -12,6 +12,15 @@ Cat targets macOS 27 and builds Kit (including read-only SMC), CPU, GPU, RAM, Di
 - The host backs up module visibility. Widget label controls belong to each module. Detailed module preferences and traffic totals use a separate `<Cat bundle ID>.resource-monitor` defaults suite. Resetting Cat's settings preserves traffic totals. The network popup can reset the counters.
 - The upstream app, updater, telemetry, remote services, desktop widgets, threshold notifications, database and privileged helpers are excluded. The five supported localizations are loaded from Kit.
 
+## Menu bar styles
+
+Open **Widgets** for a module and choose a live preview. The selected style and its settings persist independently for each module. The width shown above the previews excludes system spacing. Switching styles reuses the same status item and keeps the chart history.
+
+- CPU offers a line chart, bars, a percentage, a ring and a gauge. Bars can show individual cores, averages by core type on supported hardware, total usage or a system/user stack.
+- RAM offers a percentage, a line chart, bars, a ring and a two-line used/free reading. Bars can separate app, wired and compressed memory.
+- Disk offers a read/write chart, read/write speeds and three capacity views (percentage, bar and ring). Changing the selected volume clears the previous activity samples.
+- Network offers speeds, a traffic chart, an icon and a label. Both numeric styles use the configured activation threshold.
+
 ## GPU and Sensors
 
 Both modules start disabled. Enabling either one adds a Mini widget. Choose another style under Widget in Cat Settings.

@@ -59,6 +59,8 @@ struct ArchiveWindowLayoutTests {
         let toolbar = try #require(window.toolbar)
         #expect(toolbar.isVisible)
         #expect(!toolbar.items.isEmpty)
+        // The format picker must be directly accessible without opening the overflow menu.
+        #expect(toolbar.visibleItems == toolbar.items)
         withExtendedLifetime(presenter) {}
     }
 

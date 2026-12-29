@@ -11,6 +11,40 @@
 			<key>Default</key>
 			<true/>
 		</dict>
+		<key>line_chart</key>
+		<dict>
+			<key>Default</key>
+			<false/>
+			<key>Order</key>
+			<integer>1</integer>
+		</dict>
+		<key>bar_chart</key>
+		<dict>
+			<key>Default</key>
+			<false/>
+			<key>Order</key>
+			<integer>2</integer>
+			<key>Box</key>
+			<false/>
+			<key>Unsupported colors</key>
+			<array>
+				<string>cluster</string>
+			</array>
+		</dict>
+		<key>pie_chart</key>
+		<dict>
+			<key>Default</key>
+			<false/>
+			<key>Order</key>
+			<integer>3</integer>
+		</dict>
+		<key>memory</key>
+		<dict>
+			<key>Default</key>
+			<false/>
+			<key>Order</key>
+			<integer>4</integer>
+		</dict>
 	</dict>
 </dict>
 </plist>

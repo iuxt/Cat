@@ -659,3 +659,17 @@
 "Power manager die" = "Puce de gestion de l’énergie";
 "Thermal zone" = "Zone thermique";
 "Heatpipe" = "Caloduc";
+
+// Menu bar styles
+"Menu bar display" = "Affichage dans la barre des menus";
+"Icon width: %0 pt" = "Largeur de l’icône : %0 pt";
+"Ring chart" = "Diagramme en anneau";
+"Read/write speeds" = "Débits de lecture et d’écriture";
+"Fan speed" = "Vitesse du ventilateur";
+"Sensor reading" = "Valeur du capteur";
+"Bar chart contents" = "Contenu du graphique en barres";
+"Per core" = "Par cœur";
+"By core type" = "Par type de cœur";
+"Total usage" = "Utilisation totale";
+"System and user" = "Système et utilisateur empilés";
+"Color by core type" = "Couleur par type de cœur";

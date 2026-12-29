@@ -193,28 +193,13 @@ private struct ArchiveFormatPicker: View {
     @Binding var format: ArchiveCompressionFormat
 
     var body: some View {
-        Menu {
-            Picker(AppLocalization.localized("Archive Format"), selection: $format) {
-                ForEach(ArchiveCompressionFormat.allCases, id: \.self) { format in
-                    Label(format.rawValue, systemImage: format == .dmg ? "externaldrive" : "doc.zipper")
-                        .tag(format)
-                }
+        Picker(AppLocalization.localized("Archive Format"), selection: $format) {
+            ForEach(ArchiveCompressionFormat.allCases, id: \.self) { format in
+                Text(format.rawValue).tag(format)
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            Label(format.rawValue, systemImage: format == .dmg ? "externaldrive" : "doc.zipper")
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .buttonStyle(.plain)
-        .frame(width: 140, height: 26)
-        .controlSize(.regular)
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .accessibilityLabel(AppLocalization.localized("Archive Format"))
-        .accessibilityValue(format.rawValue)
-        .padding(.trailing, 8)
-        .frame(maxHeight: .infinity)
+        .pickerStyle(.menu)
+        .labelsHidden()
     }
 }
 

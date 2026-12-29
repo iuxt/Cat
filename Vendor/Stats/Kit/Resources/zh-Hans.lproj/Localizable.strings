@@ -231,9 +231,9 @@
 "Speed widget" = "速度";
 "Battery widget" = "电池";
 "Stack widget" = "叠放";
-"Memory widget" = "容量";
+"Memory widget" = "内存用量";
 "Static width" = "固定宽度";
-"Tachometer widget" = "转速计";
+"Tachometer widget" = "仪表盘";
 "State widget" = "状态";
 "Text widget" = "文本";
 "Battery details widget" = "电池详情";
@@ -659,3 +659,17 @@
 "Power manager die" = "电源管理芯片";
 "Thermal zone" = "热区";
 "Heatpipe" = "热管";
+
+// Menu bar styles
+"Menu bar display" = "菜单栏显示方式";
+"Icon width: %0 pt" = "图标宽度 %0 pt";
+"Ring chart" = "环形图";
+"Read/write speeds" = "读写速率";
+"Fan speed" = "风扇转速";
+"Sensor reading" = "传感器读数";
+"Bar chart contents" = "柱状图显示内容";
+"Per core" = "每个核心";
+"By core type" = "按核心类型分组";
+"Total usage" = "总使用率";
+"System and user" = "系统与用户堆叠";
+"Color by core type" = "按核心类型着色";

@@ -37,6 +37,19 @@ final class Settings: Settings_v {
         })
     }
 
+    var updateWidgets: () -> Void = {}
+    private var splitSelection: Binding<Bool> {
+        preferences.bool("bar_chart_split") { _ in self.updateWidgets() }
+    }
+    var splitBars: Bool { splitSelection.wrappedValue }
+
+    func widgetSettings(for type: widget_t) -> AnyView? {
+        guard type == .barChart else { return nil }
+        return AnyView(MonitorSection("Bar chart contents") {
+            MonitorToggle("Split the value (App/Wired/Compressed)", isOn: splitSelection)
+        })
+    }
+
     func popupSettings() -> AnyView? {
         AnyView(VStack(spacing: 21) {
             popup.lineChartSettings()

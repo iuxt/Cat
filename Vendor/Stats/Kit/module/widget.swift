@@ -15,6 +15,8 @@ import SwiftUI
 public enum widget_t: String, CaseIterable {
     case lineChart = "line_chart"
     case mini
+    case pieChart = "pie_chart"
+    case memory
     case networkChart = "network_chart"
     case speed
     case barChart = "bar_chart"
@@ -27,6 +29,8 @@ public enum widget_t: String, CaseIterable {
     public func name() -> String {
         switch self {
         case .lineChart: return localizedString("Line chart widget")
+        case .pieChart: return localizedString("Ring chart")
+        case .memory: return localizedString("Memory widget")
         case .mini: return localizedString("Mini widget")
         case .networkChart: return localizedString("Network chart widget")
         case .speed: return localizedString("Speed widget")
@@ -153,6 +157,10 @@ public final class SWidget {
         switch self.type {
         case .lineChart:
             self.item = LineChart(title: self.module, config: options)
+        case .pieChart:
+            self.item = RingChart(title: self.module, config: options)
+        case .memory:
+            self.item = MemoryWidget(title: self.module, config: options)
         case .mini:
             self.item = Mini(title: self.module, config: options)
         case .networkChart:
@@ -248,6 +256,18 @@ public final class MenuBar {
     public let widgets: [SWidget]
     public var activeWidgets: [SWidget] { self.widgets.filter { $0.isActive } }
     public var onWidgetChange: (() -> Void)?
+    @ObservationIgnored private var previewingStyles = false
+
+    // Only the open style picker needs readings for all the alternatives.
+    // History widgets receive samples separately so switching never adds a data point.
+    public var displayedWidgets: [SWidget] { previewingStyles ? widgets : activeWidgets }
+
+    public func setStylePreviewsVisible(_ visible: Bool) {
+        guard visible != previewingStyles else { return }
+        previewingStyles = visible
+        if visible { onWidgetChange?() }
+    }
+
     private(set) var selected: SWidget
 
     init(config: module_c) {

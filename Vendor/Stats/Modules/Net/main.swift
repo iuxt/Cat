@@ -190,7 +190,8 @@ public class Network: Module {
             }
         }
 
-        for widget in self.menuBar.widgets where widget.isActive {
+        for widget in menuBar.widgets {
+            (widget.item as? NetworkChart)?.setValue(upload: Double(upload), download: Double(download))
             (widget.item as? SpeedWidget)?.setValue(input: download, output: upload)
         }
     }

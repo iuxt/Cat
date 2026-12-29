@@ -12,14 +12,16 @@
 import SwiftUI
 
 public class BarChart: ChartWidget {
-    private var columns: [[ColorValue]] = []
+    private(set) var columns: [[ColorValue]] = []
+    private var pressure = RAMPressure.normal
 
     public init(title: String, config: NSDictionary) {
         super.init(.barChart, title: title, config: config)
     }
 
-    public func setValue(_ newValue: [[ColorValue]]) {
-        guard newValue != columns else { return }
+    public func setValue(_ newValue: [[ColorValue]], pressure: RAMPressure = .normal) {
+        guard newValue != columns || self.pressure != pressure else { return }
+        self.pressure = pressure
         columns = newValue
         redraw()
     }
@@ -40,20 +42,27 @@ public class BarChart: ChartWidget {
     override func display() -> AnyView {
         guard !columns.isEmpty else { return AnyView(Image(systemName: "nosign")) }
         let key = choice("color", SColor.systemAccent.key)
+        let track = !boxed
         let columns = self.columns.map { column in
             column.filter { $0.value > 0 && $0.value.isFinite }.map { part in
-                (part.value, part.color ?? color(key, value: part.value, inverted: boxed))
+                (part.value, part.color ?? color(key, value: part.value, pressure: pressure, inverted: boxed))
             }
         }
         return chart(width: width) {
             Canvas { context, size in
                 let step = size.width / CGFloat(columns.count)
+                let gap = min(1, step / 3)
                 for (index, column) in columns.enumerated() {
+                    let x = step * CGFloat(index) + gap / 2
+                    if track {
+                        let rect = CGRect(x: x, y: 0, width: step - gap, height: size.height)
+                        context.fill(Path(rect), with: .color(.primary.opacity(0.09)))
+                    }
                     var y = size.height
                     for (fraction, ink) in column {
                         let height = min(y, size.height * fraction)
                         y -= height
-                        let rect = CGRect(x: step * CGFloat(index) + 0.5, y: y, width: max(1, step - 1), height: height)
+                        let rect = CGRect(x: x, y: y, width: step - gap, height: height)
                         context.fill(Path(rect), with: .color(ink))
                     }
                 }
@@ -65,7 +74,9 @@ public class BarChart: ChartWidget {
         let hint = title == "FAN" ? localizedString("Choose the fans available on this Mac in the Module tab.") : nil
         return AnyView(MonitorSection("Bar chart widget", footer: hint) {
             MonitorToggle("Show vertical label", isOn: toggle("label"))
-            MonitorColorPicker("Color", items: colors, selection: selection("color", SColor.systemAccent.key))
+            if columns.isEmpty || columns.contains(where: { $0.contains { $0.color == nil } }) {
+                MonitorColorPicker("Color", items: colors, selection: selection("color", SColor.systemAccent.key))
+            }
             boxControls
         })
     }

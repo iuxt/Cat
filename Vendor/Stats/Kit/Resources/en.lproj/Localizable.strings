@@ -659,3 +659,17 @@
 "Power manager die" = "Power manager die";
 "Thermal zone" = "Thermal zone";
 "Heatpipe" = "Heatpipe";
+
+// Menu bar styles
+"Menu bar display" = "Menu bar display";
+"Icon width: %0 pt" = "Icon width: %0 pt";
+"Ring chart" = "Ring chart";
+"Read/write speeds" = "Read/write speeds";
+"Fan speed" = "Fan speed";
+"Sensor reading" = "Sensor reading";
+"Bar chart contents" = "Bar chart contents";
+"Per core" = "Per core";
+"By core type" = "By core type";
+"Total usage" = "Total usage";
+"System and user" = "System and user";
+"Color by core type" = "Color by core type";
