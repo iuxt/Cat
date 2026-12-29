@@ -507,7 +507,12 @@ public class ProcessReader: Reader<[Disk_process]> {
                   rates.read != 0 || rates.write != 0 else { continue }
             processes.append((pid, rates.read, rates.write, sample.startTime))
         }
+        let needsBaseline = previous == nil
         previous = (uptime, snapshot)
+        if needsBaseline {
+            scheduleAfterBaseline()
+            return
+        }
         processes.sort {
             let lhs = (max($0.read, $0.write), min($0.read, $0.write))
             let rhs = (max($1.read, $1.write), min($1.read, $1.write))

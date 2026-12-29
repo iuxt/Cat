@@ -155,7 +155,7 @@ public class ProcessReader: Reader<[TopProcess]> {
         }
         previous = (now, uptime, samples)
         guard let old, now > old.time, uptime - old.uptime <= 3 * (interval ?? 1) else {
-            callback([])
+            scheduleAfterBaseline()
             return
         }
         var ranked: [(pid: pid_t, usage: Double)] = []

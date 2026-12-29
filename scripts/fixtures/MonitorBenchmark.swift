@@ -171,10 +171,13 @@ final class MonitorBenchmark {
     // warmup, including legitimate empty lists when disk activity is idle.
     private func rateCadence(_ name: String, seconds: Double) async {
         var arrivals: [Double] = []
+        var firstNonempty: Double?
         var nonempty = 0
         var started = false
         func record<P: Process_p>(_ rows: [P]?) {
-            guard started, let rows else { return }
+            guard let rows else { return }
+            if firstNonempty == nil && !rows.isEmpty { firstNonempty = now }
+            guard started else { return }
             precondition(rows.allSatisfy { !$0.name.isEmpty })
             arrivals.append(now)
             if !rows.isEmpty { nonempty += 1 }
@@ -188,6 +191,7 @@ final class MonitorBenchmark {
         default:
             reader = Net.ProcessReader(.network, popup: true) { record($0) }
         }
+        let launch = now
         reader.start()
         try! await Task.sleep(for: .seconds(2.5))
         let start = now
@@ -197,6 +201,7 @@ final class MonitorBenchmark {
         precondition(!arrivals.isEmpty)
         var result: [String: Any] = ["case": name, "seconds": now - start, "lists": arrivals.count,
                                      "nonempty": nonempty]
+        if let firstNonempty { result["firstMS"] = (firstNonempty - launch) * 1000 }
         let gaps = zip(arrivals, arrivals.dropFirst()).map { ($1 - $0) * 1000 }
         if let longest = gaps.max() {
             result["meanIntervalMS"] = gaps.reduce(0, +) / Double(gaps.count)

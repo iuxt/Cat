@@ -422,6 +422,17 @@ struct MonitorProbe {
         }
     }
 
+    static func populatedCPURow(_ panel: PopupWindow) -> (ProcessView, NSButton)? {
+        for row in panel.contentView!.descendants.compactMap({ $0 as? ProcessView }) {
+            if let action = row.descendants.compactMap({ $0 as? NSButton }).first(where: {
+                $0.action.map(NSStringFromSelector) == "kill" && $0.isEnabled
+            }) {
+                return (row, action)
+            }
+        }
+        return nil
+    }
+
     static func checkCPUInteractions(_ panel: PopupWindow) {
         let content = panel.contentView!.descendants
         let chart = content.compactMap { $0 as? LineChartView }.first!
@@ -438,23 +449,14 @@ struct MonitorProbe {
         chart.mouseExited(with: event(.mouseMoved))
 
         // Click the row itself twice. Never send the process action.
-        let rows = content.compactMap { $0 as? ProcessView }
-        for _ in 0..<20 {
-            for row in rows {
-                let action = row.descendants.compactMap { $0 as? NSButton }.first {
-                    $0.action.map(NSStringFromSelector) == "kill" && $0.isEnabled
-                }
-                guard let action else { continue }
-                row.mouseDown(with: event(.leftMouseDown))
-                precondition(!action.isHidden)
-                row.mouseDown(with: event(.leftMouseDown))
-                precondition(action.isHidden)
-                print("PASS history hover and process row lock")
-                return
-            }
-            wait(0.1)
+        guard let (row, action) = populatedCPURow(panel) else {
+            fatalError("CPU processes must appear before the regular refresh")
         }
-        fatalError("No populated CPU process rows")
+        row.mouseDown(with: event(.leftMouseDown))
+        precondition(!action.isHidden)
+        row.mouseDown(with: event(.leftMouseDown))
+        precondition(action.isHidden)
+        print("PASS early CPU process list, history hover and process row lock")
     }
 
     static func main() {
@@ -484,6 +486,8 @@ struct MonitorProbe {
         }
         #endif
         checkNetworkPreferences()
+        // The first list must arrive even with a long user-selected interval.
+        Kit.Store.shared.set(key: "CPU_updateTopInterval", value: 5)
         var modules: [ResourceMonitorKind: Kit.Module] = [:]
         let service = ResourceMonitorService { kind in
             let module = kind.makeModule() as! Kit.Module
@@ -502,11 +506,11 @@ struct MonitorProbe {
         service.setEnabled(true, for: .gpu)
         service.setEnabled(true, for: .sensors)
         wait(2.2)
-        func click(_ kind: ResourceMonitorKind) {
+        func click(_ kind: ResourceMonitorKind, settle: Double = 0.2) {
             let status = modules[kind]!.menuBar.activeWidgets.first!.menuBarItem!
             precondition(status.button?.window != nil)
             status.button!.performClick(nil)
-            wait()
+            wait(settle)
         }
 
         for kind in ResourceMonitorKind.allCases {
@@ -554,7 +558,10 @@ struct MonitorProbe {
             }
             click(kind)
             precondition(panels.isEmpty, "Second click must close \(module.name)")
-            click(kind)
+            click(kind, settle: kind == .cpu ? 0.05 : 0.2)
+            if kind == .cpu {
+                precondition(populatedCPURow(panel) != nil, "Baseline cleared the cached CPU process list")
+            }
             checkSettingsButton(panel, kind: kind, service: service)
             precondition(panels.isEmpty && !module.preview.contentLoaded && module.preview.window == nil)
             checkSettings(kind, service: service)

@@ -25,7 +25,7 @@ internal final class Repeater {
         self.timer.cancel()
     }
 
-    func reset(seconds: Int) {
-        self.timer.schedule(deadline: .now(), repeating: .seconds(seconds), leeway: .milliseconds(200))
+    func reset(seconds: Int, after delay: DispatchTimeInterval = .seconds(0)) {
+        self.timer.schedule(deadline: .now() + delay, repeating: .seconds(seconds), leeway: .milliseconds(200))
     }
 }

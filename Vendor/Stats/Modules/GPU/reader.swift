@@ -247,8 +247,9 @@ internal final class ProcessReader: Reader<[TopProcess]> {
     }
 
     internal struct Usage {
+        static let minimumIntervalNS: UInt64 = 250_000_000
         private var clients: [UInt64: Client] = [:]
-        private(set) var timestamp: UInt64? = nil
+        private var timestamp: UInt64? = nil
 
         mutating func sample(_ clients: [UInt64: Client], at timestamp: UInt64, interval: Double) -> [TopProcess]? {
             guard let previousTimestamp = self.timestamp, timestamp > previousTimestamp,
@@ -258,7 +259,7 @@ internal final class ProcessReader: Reader<[TopProcess]> {
                 return nil
             }
             let elapsed = timestamp - previousTimestamp
-            guard elapsed >= 250_000_000 else { return nil }
+            guard elapsed >= Self.minimumIntervalNS else { return nil }
             defer {
                 self.clients = clients
                 self.timestamp = timestamp
@@ -283,7 +284,6 @@ internal final class ProcessReader: Reader<[TopProcess]> {
     }
 
     private let title: String = "GPU"
-    private let usageLock = NSLock()
     private var usage = Usage()
 
     private var numberOfProcesses: Int {
@@ -294,33 +294,21 @@ internal final class ProcessReader: Reader<[TopProcess]> {
         self.setInterval(Store.shared.int(key: "\(self.title)_updateTopInterval", defaultValue: 1))
     }
 
-    override func stop() {
-        super.stop()
-        self.usageLock.withLock { self.usage = Usage() }
-    }
+    override func resetSamples() { self.usage = Usage() }
 
     override func read() {
         let limit = self.numberOfProcesses
         let sampleStart = mach_absolute_time()
         guard limit > 0, let clients = Self.readClients() else {
-            self.usageLock.withLock { self.usage = Usage() }
+            self.resetSamples()
             self.callback([])
             return
         }
-        // IORegistry enumeration can take time. Keep the critical section
-        // shared with stop() limited to the baseline and delta calculation.
-        let processes = self.usageLock.withLock { () -> [TopProcess]? in
-            guard self.active else { return nil }
-            let previousTimestamp = self.usage.timestamp
-            let list = self.usage.sample(clients, at: DispatchTime.now().uptimeNanoseconds, interval: self.interval ?? 1)
-            if list == nil, self.usage.timestamp != previousTimestamp {
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    self?.refresh()
-                }
-            }
-            return list
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard let processes = self.usage.sample(clients, at: now, interval: self.interval ?? 1) else {
+            self.scheduleAfterBaseline(.nanoseconds(Int(Usage.minimumIntervalNS)))
+            return
         }
-        guard let processes else { return }
 
         self.callback(processes.prefix(limit).map { process in
             var process = process.identified(at: sampleStart)

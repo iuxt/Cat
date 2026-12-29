@@ -886,7 +886,7 @@ public class ProcessReader: Reader<[Network_Process]> {
         defer { previous = (start, uptime, counters) }
         guard let previous, uptime > previous.uptime, uptime - previous.uptime <= 3 * (interval ?? 1) else {
             lastActivity = [:]
-            callback([])
+            scheduleAfterBaseline()
             return
         }
 

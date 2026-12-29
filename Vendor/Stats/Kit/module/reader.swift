@@ -91,6 +91,15 @@ open class Reader<T: Codable>: NSObject, Reader_p {
         self.worker.async { [weak self] in self?.sample(run) }
     }
 
+    // Rate readers need two samples before they can replace cached rows.
+    // Move the next tick forward once, keeping the configured cadence after it.
+    public func scheduleAfterBaseline(_ delay: DispatchTimeInterval = .milliseconds(120)) {
+        self.lock.withLock {
+            guard let run = ReaderRun.id, self.run == run else { return }
+            self.repeatTask?.reset(seconds: self.intervalSeconds ?? self.defaultInterval, after: delay)
+        }
+    }
+
     private func sample(_ run: UUID) {
         guard self.lock.withLock({ self.run == run }) else { return }
         ReaderRun.$id.withValue(run) { self.read() }

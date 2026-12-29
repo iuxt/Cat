@@ -191,7 +191,10 @@ struct MonitorReadingTests {
             ProcessReader.Client(pid: 100, name: "test", gpuTime: time, queues: 1)
         }
         #expect(usage.sample([1: client(10)], at: 1_000_000_000, interval: 1) == nil)
-        let delta = usage.sample([1: client(500_000_010)], at: 3_000_000_000, interval: 1)
+        #expect(usage.sample([1: client(10)], at: 1_120_000_000, interval: 1) == nil)
+        let first = usage.sample([1: client(125_000_010)], at: 1_250_000_000, interval: 1)
+        #expect(first?.map(\.usage) == [50])
+        let delta = usage.sample([1: client(625_000_010)], at: 3_250_000_000, interval: 1)
         let samples = try #require(delta)
         #expect(samples.map(\.usage) == [25])
         #expect(usage.sample([1: client(5)], at: 4_000_000_000, interval: 1)?.isEmpty == true)
