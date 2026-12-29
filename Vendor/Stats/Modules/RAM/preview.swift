@@ -328,14 +328,9 @@ internal class Preview: PreviewWrapper {
         guard (self.window?.isVisible ?? false) || !self.initializedProcesses, let view = self.processes else { return }
 
         let total = Double(ProcessInfo.processInfo.physicalMemory)
-        for i in 0..<view.count {
-            if list.indices.contains(i) {
-                let process = list[i]
-                let usage = Units(bytes: Int64(process.usage)).getReadableMemory(style: .memory)
-                view.set(i, process, [usage], usage: ColorValue(total > 0 ? process.usage / total : 0, color: self.chartColor))
-            } else {
-                view.set(i, nil, [])
-            }
+        view.update(list) { process in
+            let usage = Units(bytes: Int64(process.usage)).getReadableMemory(style: .memory)
+            return ([usage], ColorValue(total > 0 ? process.usage / total : 0, color: self.chartColor))
         }
         self.initializedProcesses = true
     }

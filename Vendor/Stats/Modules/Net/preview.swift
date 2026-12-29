@@ -342,15 +342,10 @@ internal class Preview: PreviewWrapper {
     private func renderProcesses(_ list: [Network_Process]) {
         guard (self.window?.isVisible ?? false) || !self.initializedProcesses, let view = self.processes else { return }
 
-        for i in 0..<view.count {
-            if list.indices.contains(i) {
-                let process = list[i]
-                let download = Units(bytes: Int64(process.download)).getReadableSpeed(base: self.base, unit: self.speedUnit)
-                let upload = Units(bytes: Int64(process.upload)).getReadableSpeed(base: self.base, unit: self.speedUnit)
-                view.set(i, process, [download, upload])
-            } else {
-                view.set(i, nil, [])
-            }
+        view.update(list) { process in
+            let download = Units(bytes: Int64(process.download)).getReadableSpeed(base: self.base, unit: self.speedUnit)
+            let upload = Units(bytes: Int64(process.upload)).getReadableSpeed(base: self.base, unit: self.speedUnit)
+            return ([download, upload], nil)
         }
         self.initializedProcesses = true
     }
@@ -535,8 +530,13 @@ internal class Preview: PreviewWrapper {
 
     private func renderConnectivity(_ value: Network_Connectivity?) {
         self.connectivityField?.setStatus(value?.status)
-        self.latencyField?.stringValue = value.map { "\(Int($0.latency)) ms" } ?? "n/a"
-        self.jitterField?.stringValue = value.map { "\(Int($0.jitter)) ms" } ?? "n/a"
+        if let value, value.status {
+            self.latencyField?.stringValue = "\(Int(value.latency)) ms"
+            self.jitterField?.stringValue = "\(Int(value.jitter)) ms"
+        } else {
+            self.latencyField?.stringValue = "n/a"
+            self.jitterField?.stringValue = "n/a"
+        }
     }
 }
 

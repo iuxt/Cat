@@ -128,7 +128,11 @@ public class ProcessReader: Reader<[TopProcess]> {
             return
         }
 
-        guard let output = processList(path: "/bin/ps", arguments: ["-Aceo pid,pcpu,comm", "-r"]) else { return }
+        let sampleStart = mach_absolute_time()
+        guard let output = processList(path: "/bin/ps", arguments: ["-Aceo pid,pcpu,comm", "-r"]) else {
+            self.callback([])
+            return
+        }
 
         var index = 0
         var processes: [TopProcess] = []
@@ -156,7 +160,7 @@ public class ProcessReader: Reader<[TopProcess]> {
             index += 1
         }
 
-        self.callback(processes)
+        self.callback(processes.map { $0.identified(at: sampleStart) })
     }
 }
 

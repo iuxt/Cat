@@ -111,11 +111,11 @@ public class Mini: WidgetWrapper {
 
     public func setValue(_ newValue: Double?, text: String? = nil) {
         let value = newValue?.isFinite == true ? newValue : nil
-        let display = value == nil ? nil : text
+        // A sensor can provide text (e.g. RPM) without a known utilization.
         let updated = self.queue.sync { () -> Bool in
-            guard self._value != value || self._text != display else { return false }
+            guard self._value != value || self._text != text else { return false }
             self._value = value
-            self._text = display
+            self._text = text
             return true
         }
         if updated { self.redraw() }

@@ -22,7 +22,7 @@ public class NetworkChart: WidgetWrapper {
     private var scaleState: Scale = .linear
     private var reverseOrderState: Bool = false
 
-    private var points: [(Double, Double)] = Array(repeating: (0, 0), count: 60)
+    private var points: [(Double?, Double?)] = []
 
     private var width: CGFloat {
         get {
@@ -81,7 +81,7 @@ public class NetworkChart: WidgetWrapper {
         self.scaleState = Scale.fromString(Store.shared.string(key: "\(self.title)_\(self.type.rawValue)_scale", defaultValue: self.scaleState.key))
         self.reverseOrderState = Store.shared.bool(key: "\(self.title)_\(self.type.rawValue)_reverseOrder", defaultValue: self.reverseOrderState)
 
-        self.points = Array(repeating: (0, 0), count: self.historyCount)
+        self.points = Array(repeating: (nil, nil), count: self.historyCount)
 
         self.updateWidgetSize()
 
@@ -108,7 +108,7 @@ public class NetworkChart: WidgetWrapper {
 
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
-        var points: [(Double, Double)] = []
+        var points: [(Double?, Double?)] = []
         var labelState: Bool = false
         var gradientFillState: Bool = true
         var boxState: Bool = false
@@ -167,97 +167,70 @@ public class NetworkChart: WidgetWrapper {
             box.fill()
         }
 
-        context.saveGState()
-
         let chartFrame = NSRect(
             x: x+offset+lineWidth,
             y: offset,
             width: box.bounds.width - (offset*2+lineWidth),
             height: box.bounds.height - offset
         )
-        var topMax: Double = (reverseOrderState ? points.map{ $0.1 }.max() : points.map{ $0.0 }.max()) ?? 0
-        var bottomMax: Double = (reverseOrderState ? points.map{ $0.0 }.max() : points.map{ $0.1 }.max()) ?? 0
-        if topMax == 0 {
-            topMax = 1
+        let zero = chartFrame.midY
+        let xRatio = (chartFrame.width + lineWidth * 3) / CGFloat(points.count)
+
+        func drawSeries(_ values: [Double?], color: SColor, upper: Bool) {
+            guard let color = color.additional as? NSColor,
+                  let maximum = values.compactMap({ $0 }).max() else { return }
+            let gradient = gradientFillState ? NSGradient(colors: [color.withAlphaComponent(0.5), color]) : nil
+            let path = NSBezierPath()
+            path.lineWidth = lineWidth
+
+            // Close each run separately so a missing counter leaves a gap.
+            var start: CGFloat?
+            func finish() {
+                guard let first = start else { return }
+                defer {
+                    path.removeAllPoints()
+                    start = nil
+                }
+                if path.elementCount == 1 {
+                    let point = path.currentPoint
+                    color.setFill()
+                    NSBezierPath(ovalIn: CGRect(x: point.x - offset, y: point.y - offset,
+                                                width: lineWidth, height: lineWidth)).fill()
+                    return
+                }
+                color.setStroke()
+                path.stroke()
+                path.line(to: CGPoint(x: path.currentPoint.x, y: zero))
+                path.line(to: CGPoint(x: first, y: zero))
+                path.close()
+                guard !path.bounds.isEmpty else { return }
+                if let gradient {
+                    gradient.draw(in: path, angle: upper ? 90 : 270)
+                } else {
+                    color.setFill()
+                    path.fill()
+                }
+            }
+
+            for (index, value) in values.enumerated() {
+                guard let value else { finish(); continue }
+                let x = CGFloat(index) * xRatio + chartFrame.origin.x - lineWidth
+                let height = scaleValue(scale: scaleState, value: value, maxValue: max(1, maximum),
+                                        zeroValue: 256, maxHeight: chartFrame.height / 2, limit: 1)
+                let point = CGPoint(x: x, y: zero + (upper ? height : -height))
+                if start == nil {
+                    start = x
+                    path.move(to: point)
+                } else {
+                    path.line(to: point)
+                }
+            }
+            finish()
         }
-        if bottomMax == 0 {
-            bottomMax = 1
-        }
 
-        let zero: CGFloat = (chartFrame.height/2) + chartFrame.origin.y
-        let xRatio: CGFloat = (chartFrame.width + (lineWidth*3)) / CGFloat(points.count)
-        let xCenter: CGFloat = chartFrame.height/2 + chartFrame.origin.y
-
-        let columnXPoint = { (point: Int) -> CGFloat in
-            return (CGFloat(point) * xRatio) + (chartFrame.origin.x - lineWidth)
-        }
-
-        let topYPoint = { (point: Int) -> CGFloat in
-            let value = reverseOrderState ? points[point].1 : points[point].0
-            return scaleValue(scale: scaleState, value: value, maxValue: topMax, zeroValue: 256.0, maxHeight: chartFrame.height/2, limit: 1) + xCenter
-        }
-        let bottomYPoint = { (point: Int) -> CGFloat in
-            let value = reverseOrderState ? points[point].0 : points[point].1
-            return xCenter - scaleValue(scale: scaleState, value: value, maxValue: bottomMax, zeroValue: 256.0, maxHeight: chartFrame.height/2, limit: 1)
-        }
-
-        let topLinePath = NSBezierPath()
-        topLinePath.move(to: CGPoint(x: columnXPoint(0), y: topYPoint(0)))
-        let bottomLinePath = NSBezierPath()
-        bottomLinePath.move(to: CGPoint(x: columnXPoint(0), y: bottomYPoint(0)))
-
-        for i in 1..<points.count {
-            topLinePath.line(to: CGPoint(x: columnXPoint(i), y: topYPoint(i)))
-            bottomLinePath.line(to: CGPoint(x: columnXPoint(i), y: bottomYPoint(i)))
-        }
-
-        let topColor = (reverseOrderState ? self.uploadColor : downloadColor).additional as? NSColor
-        let bottomColor = (reverseOrderState ? self.downloadColor : uploadColor).additional as? NSColor
-
-        bottomColor?.setStroke()
-        topLinePath.lineWidth = lineWidth
-        topLinePath.stroke()
-
-        topColor?.setStroke()
-        bottomLinePath.lineWidth = lineWidth
-        bottomLinePath.stroke()
-
-        context.restoreGState()
         context.saveGState()
-
-        guard let topUnderLinePath = topLinePath.copy() as? NSBezierPath else { return }
-        topUnderLinePath.line(to: CGPoint(x: columnXPoint(points.count - 1), y: zero))
-        topUnderLinePath.line(to: CGPoint(x: columnXPoint(0), y: zero))
-        topUnderLinePath.close()
-        topUnderLinePath.addClip()
-        if gradientFillState, let color = bottomColor, let gradient = NSGradient(colors: [
-            color.withAlphaComponent(0.5),
-            color.withAlphaComponent(1.0)
-        ]) {
-            gradient.draw(in: topUnderLinePath, angle: 90)
-        } else {
-            bottomColor?.setFill()
-            topUnderLinePath.fill()
-        }
-
-        context.restoreGState()
-        context.saveGState()
-
-        guard let bottomUnderLinePath = bottomLinePath.copy() as? NSBezierPath else { return }
-        bottomUnderLinePath.line(to: CGPoint(x: columnXPoint(points.count - 1), y: zero))
-        bottomUnderLinePath.line(to: CGPoint(x: columnXPoint(0), y: zero))
-        bottomUnderLinePath.close()
-        bottomUnderLinePath.addClip()
-        if gradientFillState, let color = topColor, let gradient = NSGradient(colors: [
-            color.withAlphaComponent(0.5),
-            color.withAlphaComponent(1.0)
-        ]) {
-            gradient.draw(in: bottomUnderLinePath, angle: 270)
-        } else {
-            topColor?.setFill()
-            bottomUnderLinePath.fill()
-        }
-
+        drawSeries(points.map { $0.0 }, color: uploadColor, upper: !reverseOrderState)
+        drawSeries(points.map { $0.1 }, color: downloadColor, upper: reverseOrderState)
         context.restoreGState()
 
         if boxState || frameState {
@@ -269,7 +242,7 @@ public class NetworkChart: WidgetWrapper {
         self.setWidth(width)
     }
 
-    public func setValue(upload: Double, download: Double) {
+    public func setValue(upload: Double?, download: Double?) {
         self.queue.sync {
             self.points.remove(at: 0)
             self.points.append((upload, download))
@@ -398,7 +371,7 @@ public class NetworkChart: WidgetWrapper {
             if num < self.points.count {
                 self.points = Array(self.points.suffix(num))
             } else if num > self.points.count {
-                self.points = Array(repeating: (0, 0), count: num - self.points.count) + self.points
+                self.points = Array(repeating: (nil, nil), count: num - self.points.count) + self.points
             }
         }
         Store.shared.set(key: "\(self.title)_\(self.type.rawValue)_historyCount", value: self.historyCount)

@@ -66,7 +66,7 @@ internal class Popup: PopupWrapper {
     private var processesView: NSView? = nil
 
     private let settingsSection = PreferencesSection(group: "Disks to show")
-    private var lastList: [String] = []
+    private var settingsNames: [String: String] = [:]
     private var smartValues: [String: smart_t] = [:]
 
     public init(_ module: ModuleType) {
@@ -286,10 +286,7 @@ internal class Popup: PopupWrapper {
 
         let drives = value.array.filter { $0.uuid != mainDiskID && $0.popupState }
         disks.isHidden = drives.isEmpty
-        defer {
-            self.resizeToFitContent()
-            self.lastList = value.array.compactMap{ $0.uuid }
-        }
+        defer { self.resizeToFitContent() }
 
         self.diskViews.forEach { (v: DiskView) in
             if !drives.contains(where: { $0.uuid == v.uuid }) {
@@ -320,7 +317,11 @@ internal class Popup: PopupWrapper {
     }
 
     private func updateSettings(_ value: Disks) {
-        self.lastList.filter { !value.map { $0.uuid }.contains($0) }.forEach { self.settingsSection.delete($0) }
+        let drives = value.array
+        for (id, name) in self.settingsNames where !drives.contains(where: { $0.uuid == id && $0.mediaName == name }) {
+            self.settingsSection.delete(id)
+            self.settingsNames.removeValue(forKey: id)
+        }
         value.forEach { (drive: drive) in
             if !self.settingsSection.contains(drive.uuid) {
                 let btn = self.switchView(
@@ -329,41 +330,38 @@ internal class Popup: PopupWrapper {
                 )
                 btn.identifier = NSUserInterfaceItemIdentifier(drive.uuid)
                 self.settingsSection.add(PreferencesRow(drive.mediaName, id: drive.uuid, component: btn))
+                self.settingsNames[drive.uuid] = drive.mediaName
             }
         }
-
-        self.lastList = value.array.compactMap{ $0.uuid }
     }
 
     private func updateDashboardActivity() {
         let activity = self.activity?.first(where: { $0.uuid == self.mainDiskID })?.activity
         self.details?.update(stats: activity)
-        self.readField?.stringValue = activity.map { Units(bytes: $0.read).getReadableSpeed(base: self.base, unit: self.speedUnit) } ?? "n/a"
-        self.writeField?.stringValue = activity.map { Units(bytes: $0.write).getReadableSpeed(base: self.base, unit: self.speedUnit) } ?? "n/a"
+        self.readField?.stringValue = activity?.read.map { Units(bytes: $0).getReadableSpeed(base: self.base, unit: self.speedUnit) } ?? "n/a"
+        self.writeField?.stringValue = activity?.write.map { Units(bytes: $0).getReadableSpeed(base: self.base, unit: self.speedUnit) } ?? "n/a"
     }
 
     internal func activityCallback(_ value: Disks) {
         self.activity = value
         let date = Date()
-        value.forEach { drive in
+        let readings = value.array
+        let views = self.diskViews
+        for drive in self.capacity?.array ?? readings {
             let history = self.driveHistories[drive.uuid] ?? NetworkChartData(capacity: 30)
             self.driveHistories[drive.uuid] = history
-            let write = Double(drive.activity.write)
-            let read = Double(drive.activity.read)
+            let activity = readings.first { $0.uuid == drive.uuid }?.activity ?? stats()
+            let write = activity.write.map(Double.init)
+            let read = activity.read.map(Double.init)
             history.append(upload: write, download: read, at: date)
             if drive.uuid == self.mainDiskID {
                 self.activityHistory.append(upload: write, download: read, at: date)
             }
+            views.first(where: { $0.uuid == drive.uuid })?.updateStats(stats: activity)
         }
         guard self.contentLoaded else { return }
         self.chart?.historyUpdated()
         self.updateDashboardActivity()
-        let views = self.diskViews
-        value.reversed().forEach { (drive: drive) in
-            if let view = views.first(where: { $0.uuid == drive.uuid }) {
-                view.updateStats(stats: drive.activity)
-            }
-        }
     }
 
     internal func smartCallback(_ value: Disks) {
@@ -384,13 +382,10 @@ internal class Popup: PopupWrapper {
     }
 
     private func renderProcesses(_ list: [Disk_process]) {
-        if list.count != self.processes?.count { self.processes?.clear("-") }
-
-        for i in 0..<list.count {
-            let process = list[i]
+        self.processes?.update(list, empty: "-") { process in
             let write = Units(bytes: Int64(process.write)).getReadableSpeed(base: process.base, unit: process.speedUnit)
             let read = Units(bytes: Int64(process.read)).getReadableSpeed(base: process.base, unit: process.speedUnit)
-            self.processes?.set(i, process, [read, write])
+            return ([read, write], nil)
         }
     }
 
@@ -510,7 +505,7 @@ internal class DiskView: NSStackView {
     private let width: CGFloat
     private let size: Int64
 
-    private var nameView: NameView
+    private(set) var nameView: NameView
     private var chartView: ChartView
     private var barView: BarChartView
     private var legendView: LegendView
@@ -532,7 +527,7 @@ internal class DiskView: NSStackView {
         self.width = width
         self.size = d.size
         let innerWidth: CGFloat = width - (Constants.Popup.margins * 2)
-        self.nameView = NameView(width: innerWidth, uuid: d.uuid, name: d.mediaName, path: d.path)
+        self.nameView = NameView(width: innerWidth, disk: d)
         self.chartView = ChartView(width: innerWidth, history: history)
         self.barView = BarChartView(frame: NSRect(x: 0, y: 0, width: innerWidth, height: 8), horizontal: true)
         self.barView.widthAnchor.constraint(equalToConstant: innerWidth).isActive = true
@@ -577,6 +572,8 @@ internal class DiskView: NSStackView {
     }
 
     public func update(_ value: drive) {
+        self.name = value.mediaName
+        self.nameView.update(value)
         self.legendView.update(free: value.free)
         if self.size != 0 {
             self.barView.setValue(ColorValue(Double(self.size - value.free) / Double(self.size), color: self.mainColor))
@@ -621,15 +618,14 @@ internal class DiskView: NSStackView {
 internal class NameView: NSStackView {
     internal var detailsCallback: (() -> Void) = {}
 
-    private let uuid: String
-    private let uri: URL?
+    private let nameField = NSButton()
+    private(set) var location: DiskLocation
     private let finder: URL?
 
-    private var detailsState: Bool { Store.shared.bool(key: "\(self.uuid)_details", defaultValue: false) }
+    private var detailsState: Bool { Store.shared.bool(key: "\(self.location.uuid)_details", defaultValue: false) }
 
-    public init(width: CGFloat, uuid: String, name: String, path: URL?) {
-        self.uuid = uuid
-        self.uri = path
+    public init(width: CGFloat, disk: drive) {
+        self.location = DiskLocation(disk)
         self.finder = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Finder")
 
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 16))
@@ -640,14 +636,12 @@ internal class NameView: NSStackView {
 
         self.toolTip = localizedString("Open disk")
 
-        let nameField = NSButton()
         nameField.bezelStyle = .inline
         nameField.isBordered = false
         nameField.contentTintColor = .labelColor
         nameField.action = #selector(self.openDisk)
         nameField.target = self
-        nameField.toolTip = name
-        nameField.title = name
+        self.update(disk)
         nameField.cell?.truncatesLastVisibleLine = true
 
         let detailsButton = PopupButton(toolTip: localizedString("Disk details"), state: self.detailsState) { [weak self] in
@@ -666,8 +660,16 @@ internal class NameView: NSStackView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func update(_ disk: drive) {
+        self.location = DiskLocation(disk)
+        if self.nameField.title != disk.mediaName {
+            self.nameField.title = disk.mediaName
+            self.nameField.toolTip = disk.mediaName
+        }
+    }
+
     @objc private func openDisk() {
-        if let uri = self.uri, let finder = self.finder {
+        if let uri = self.location.verifiedPath(), let finder = self.finder {
             (self.window as? PopupWindow)?.dismissIfUnlocked()
             NSWorkspace.shared.open([uri], withApplicationAt: finder, configuration: NSWorkspace.OpenConfiguration())
         }
@@ -682,14 +684,14 @@ internal class ChartView: NSStackView {
     private let writeColorView = ColorBlock()
 
     private let readValueField: ValueField = {
-        let field = ValueField("0 KB/s")
+        let field = ValueField("n/a")
         field.font = NSFont.systemFont(ofSize: 11, weight: .regular)
         field.alignment = .trailing
         field.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         return field
     }()
     private let writeValueField: ValueField = {
-        let field = ValueField("0 KB/s")
+        let field = ValueField("n/a")
         field.font = NSFont.systemFont(ofSize: 11, weight: .regular)
         field.alignment = .trailing
         field.setContentHuggingPriority(.defaultHigh, for: .horizontal)
@@ -769,7 +771,7 @@ internal class ChartView: NSStackView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    public func update(read: Int64, write: Int64) {
+    public func update(read: Int64?, write: Int64?) {
         self.chart?.historyUpdated()
         self.cache.apply((read, write), visible: self.window?.isVisible ?? false, render: self.renderActivity)
     }
@@ -780,14 +782,10 @@ internal class ChartView: NSStackView {
         let topColor = self.reverseOrder ? self.readColor : self.writeColor
         let bottomColor = self.reverseOrder ? self.writeColor : self.readColor
 
-        if let top {
-            self.readColorView.set(color: top != 0 ? topColor : nil)
-            self.readValueField.stringValue = Units(bytes: top).getReadableSpeed(base: self.base, unit: self.speedUnit)
-        }
-        if let bottom {
-            self.writeColorView.set(color: bottom != 0 ? bottomColor : nil)
-            self.writeValueField.stringValue = Units(bytes: bottom).getReadableSpeed(base: self.base, unit: self.speedUnit)
-        }
+        self.readColorView.set(color: (top ?? 0) > 0 ? topColor : nil)
+        self.readValueField.stringValue = top.map { Units(bytes: $0).getReadableSpeed(base: self.base, unit: self.speedUnit) } ?? "n/a"
+        self.writeColorView.set(color: (bottom ?? 0) > 0 ? bottomColor : nil)
+        self.writeValueField.stringValue = bottom.map { Units(bytes: $0).getReadableSpeed(base: self.base, unit: self.speedUnit) } ?? "n/a"
     }
 
     public func appear() {
@@ -997,10 +995,10 @@ internal class DetailsView: NSStackView {
     }
 
     private func renderStats(_ stats: stats?) {
-        self.totalReadValueField?.stringValue = stats.map { Units(bytes: $0.readBytes).getReadableMemory() } ?? localizedString("Unavailable")
-        self.totalReadValueField?.toolTip = stats.map { "\($0.readBytes / (512 * 1000))" }
-        self.totalWrittenValueField?.stringValue = stats.map { Units(bytes: $0.writeBytes).getReadableMemory() } ?? localizedString("Unavailable")
-        self.totalWrittenValueField?.toolTip = stats.map { "\($0.writeBytes / (512 * 1000))" }
+        self.totalReadValueField?.stringValue = stats?.readBytes.map { Units(bytes: $0).getReadableMemory() } ?? localizedString("Unavailable")
+        self.totalReadValueField?.toolTip = stats?.readBytes.map { "\($0 / (512 * 1000))" }
+        self.totalWrittenValueField?.stringValue = stats?.writeBytes.map { Units(bytes: $0).getReadableMemory() } ?? localizedString("Unavailable")
+        self.totalWrittenValueField?.toolTip = stats?.writeBytes.map { "\($0 / (512 * 1000))" }
     }
 
     public func update(details d: drive) {

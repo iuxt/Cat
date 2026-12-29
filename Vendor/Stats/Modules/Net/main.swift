@@ -122,9 +122,7 @@ public struct Network_Process: Codable, Process_p {
     public var time: Date
     public var download: Int
     public var upload: Int
-    public var icon: NSImage {
-        get { ProcessIconCache.shared.icon(for: self.pid) }
-    }
+    public var startTime: UInt64?
 
     public init(pid: Int = 0, name: String = "", time: Date = Date(), download: Int = 0, upload: Int = 0) {
         self.pid = pid
@@ -198,11 +196,8 @@ public class Network: Module {
         self.settingsView.callback = { [weak self] in
             self?.usageReader?.refresh()
         }
-        self.settingsView.usageResetCallback = { [weak self] in
-            self?.setUsageReset()
-        }
         self.settingsView.connectivityHostCallback = { [weak self] in
-            self?.connectivityReader?.closeConn()
+            self?.connectivityReader?.targetChanged()
             self?.popupView.resetConnectivityView()
             self?.previewView.resetConnectivityView()
         }
@@ -214,8 +209,6 @@ public class Network: Module {
         }
 
         self.setReaders([self.usageReader, self.processReader, self.connectivityReader])
-
-        self.setUsageReset()
     }
 
     /// Cat owns the two independent opt-ins and applies them before mounting the module.
@@ -271,11 +264,5 @@ public class Network: Module {
         guard let value = raw, self.enabled, self.connectivityReader?.checksEnabled == true else { return }
         self.popupView.connectivityCallback(value)
         self.previewView.connectivityCallback(value)
-    }
-
-    private func setUsageReset() {
-        if AppUpdateInterval(rawValue: Store.shared.string(key: "\(self.config.name)_usageReset", defaultValue: AppUpdateInterval.never.rawValue)) == .atStart {
-            NotificationCenter.default.post(name: .resetTotalNetworkUsage, object: nil, userInfo: nil)
-        }
     }
 }

@@ -99,11 +99,6 @@ public struct Sensor: Codable {
         speedPercentage.map(Double.init) ?? value
     }
 
-    var localValue: Double {
-        guard type == .temperature else { return value }
-        return Measurement(value: value, unit: UnitTemperature.celsius).converted(to: .current).value
-    }
-
     public var unit: String {
         switch type {
         case .temperature: return UnitTemperature.current.symbol
@@ -134,9 +129,20 @@ public struct Sensor: Codable {
         }
     }
 
-    var formattedMiniValue: String {
-        guard isAvailable, value.isFinite else { return "—" }
-        return String(format: abs(localValue) >= 9.95 || type == .temperature || type == .fan ? "%.0f" : "%.1f", localValue) + miniUnit
+    func miniReading(fanValue: FanValue, temperatureUnit: UnitTemperature) -> (level: Double?, text: String)? {
+        guard isAvailable, value.isFinite else { return nil }
+        // Only the text follows the display unit. Keep the color thresholds in
+        // Celsius and percent of rated speed, as in the sensor history.
+        let speed = speedPercentage
+        let level = type == .fan ? speed.map { Double($0) / 100 } : value / 100
+        if fanValue == .percentage, let speed {
+            return (level, "\(speed)%")
+        }
+        let displayed = type == .temperature
+            ? Measurement(value: value, unit: UnitTemperature.celsius).converted(to: temperatureUnit).value
+            : value
+        let format = abs(displayed) >= 9.95 || type == .temperature || type == .fan ? "%.0f" : "%.1f"
+        return (level, String(format: format, displayed) + miniUnit)
     }
 
     var popupState: Bool {

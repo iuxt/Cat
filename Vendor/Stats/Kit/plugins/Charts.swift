@@ -238,19 +238,13 @@ public final class LineChartData {
         return self.orderedPointsLocked()
     }
 
-    public func append(_ value: DoubleValue) {
-        var value = value
-        if !value.value.isFinite {
-            let ts = value.ts
-            value = DoubleValue(0)
-            value.ts = ts
-        }
+    public func append(_ value: DoubleValue?) {
         self.lock.lock()
         defer { self.lock.unlock() }
         let n = self.points.count
         guard n > 0 else { return }
 
-        if let stats = self.intervalStatsLocked() {
+        if let value, let stats = self.intervalStatsLocked() {
             let gap = value.ts.timeIntervalSince(stats.lastTs)
             if gap >= 2.0, gap > stats.typical * 1.5 {
                 let missing = min(Int((gap / stats.typical).rounded()) - 1, n - 1)
@@ -261,7 +255,7 @@ public final class LineChartData {
             }
         }
 
-        self.points[self.head] = value
+        self.points[self.head] = value?.value.isFinite == true ? value : nil
         self.head = (self.head + 1) % n
     }
 
@@ -307,7 +301,6 @@ public final class LineChartData {
     private func intervalStatsLocked() -> (lastTs: Date, typical: TimeInterval)? {
         var deltas: [TimeInterval] = []
         var prev: Date?
-        var lastTs: Date?
         let n = self.points.count
         for i in 0..<n {
             let p = self.points[(self.head + i) % n]
@@ -317,12 +310,12 @@ public final class LineChartData {
                     if d > 0 { deltas.append(d) }
                 }
                 prev = p.ts
-                lastTs = p.ts
             } else {
                 prev = nil
             }
         }
-        guard let lastTs, deltas.count >= 2 else { return nil }
+        // Explicit gaps already occupy a slot. Only infer gaps after a sample.
+        guard let lastTs = prev, deltas.count >= 2 else { return nil }
         deltas.sort()
         return (lastTs, deltas[deltas.count / 2])
     }
@@ -560,7 +553,7 @@ public class LineChartView: ChartView {
             }
         }
 
-        self.minMaxLabel.isHidden = !minMax || (self.historyStart != nil && lines.isEmpty)
+        self.minMaxLabel.isHidden = !minMax || lines.isEmpty
         if !self.minMaxLabel.isHidden {
             self.minMaxLabel.stringValue = toolTipFunc?(DoubleValue(maxValue)) ?? "\(Int((maxValue * 100).rounded()))\(suffix)"
             self.minMaxLabel.textColor = self.isDarkMode ? .white : .textColor
@@ -881,9 +874,9 @@ public final class NetworkChartData {
         self.output = LineChartData(capacity: capacity)
     }
 
-    public func append(upload: Double, download: Double, at date: Date = Date()) {
-        self.input.append(DoubleValue(download, at: date))
-        self.output.append(DoubleValue(upload, at: date))
+    public func append(upload: Double?, download: Double?, at date: Date = Date()) {
+        self.input.append(download.map { DoubleValue($0, at: date) })
+        self.output.append(upload.map { DoubleValue($0, at: date) })
     }
 
     public func snapshot() -> (upload: [DoubleValue?], download: [DoubleValue?]) {

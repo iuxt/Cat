@@ -90,7 +90,10 @@ open class PopupWrapper: NSStackView, Popup_p {
     }
 
     public func keyboardShortcutSettings() -> PreferencesSection {
-        let recorder = KeyboardShartcutView(callback: self.setKeyboardShortcut, value: self.keyboardShortcut)
+        // Some popups retain their settings page to update it as devices change.
+        let recorder = KeyboardShartcutView(callback: { [weak self] in
+            self?.setKeyboardShortcut($0)
+        }, value: self.keyboardShortcut)
         return PreferencesSection(group: "Open popup", [PreferencesRow(localizedString("Keyboard shortcut"), component: recorder)])
     }
 

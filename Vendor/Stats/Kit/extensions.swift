@@ -149,18 +149,19 @@ internal final class WidgetTextCache {
 public final class ProcessIconCache {
     public static let shared = ProcessIconCache()
 
-    private let cache = NSCache<NSNumber, NSImage>()
+    private let cache = NSCache<NSString, NSImage>()
 
     init() {
         self.cache.countLimit = 256
     }
 
-    public func icon(for pid: Int) -> NSImage {
-        let key = NSNumber(value: pid)
+    public func icon(for pid: Int, startTime: UInt64?) -> NSImage {
+        guard let processID = pid_t(exactly: pid), processID > 0 else { return Constants.defaultProcessIcon }
+        let key = "\(pid)-\(startTime ?? 0)" as NSString
         if let cached = self.cache.object(forKey: key) {
             return cached
         }
-        let icon = NSRunningApplication(processIdentifier: pid_t(pid))?.icon ?? Constants.defaultProcessIcon
+        let icon = NSRunningApplication(processIdentifier: processID)?.icon ?? Constants.defaultProcessIcon
         self.cache.setObject(icon, forKey: key)
         return icon
     }

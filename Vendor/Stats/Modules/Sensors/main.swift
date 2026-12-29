@@ -39,26 +39,23 @@ public final class Sensors: Module {
     }
 
     private func renderWidgets() {
-        let percentage = settingsView.fanValue == .percentage
+        let fanValue = settingsView.fanValue
         for widget in menuBar.activeWidgets {
             switch widget.item {
             case let mini as Mini:
-                guard let sensor = settingsView.selection, sensor.isAvailable else {
+                guard let sensor = settingsView.selection,
+                      let reading = sensor.miniReading(fanValue: fanValue, temperatureUnit: .current) else {
                     widget.menuBarItem?.button?.toolTip = localizedString("Unavailable")
                     mini.setValue(nil)
                     continue
                 }
-                if percentage, let speed = sensor.speedPercentage {
-                    mini.setValue(Double(speed) / 100, text: "\(speed)%")
-                } else {
-                    mini.setValue(sensor.localValue / 100, text: sensor.formattedMiniValue)
-                }
+                mini.setValue(reading.level, text: reading.text)
                 widget.menuBarItem?.button?.toolTip = "\(sensor.displayName): \(sensor.formattedPopupValue)"
             case let stack as StackWidget:
+                let unit = UnitTemperature.current
                 let values = catalog.filter(\.stackState).map { sensor in
-                    let speed = percentage && sensor.isAvailable ? sensor.speedPercentage : nil
-                    return Stack_t(key: sensor.key, value: speed.map { "\($0)%" } ?? sensor.formattedMiniValue,
-                                   label: sensor.displayName)
+                    let reading = sensor.miniReading(fanValue: fanValue, temperatureUnit: unit)
+                    return Stack_t(key: sensor.key, value: reading?.text ?? "—", label: sensor.displayName)
                 }
                 stack.setValues(values)
             case let chart as BarChart:

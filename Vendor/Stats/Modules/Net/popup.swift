@@ -675,10 +675,12 @@ internal class Popup: PopupWrapper {
     // ConnectivityReader delivers samples on the main thread, alongside option changes.
     public func connectivityCallback(_ value: Network_Connectivity) {
         guard self.connectivityEnabled else { return }
-        if self.latency.count >= 90 { self.latency.removeFirst() }
-        if self.jitter.count >= 90 { self.jitter.removeFirst() }
-        self.latency.append(value.latency)
-        self.jitter.append(value.jitter)
+        if value.status {
+            if self.latency.count >= 90 { self.latency.removeFirst() }
+            if self.jitter.count >= 90 { self.jitter.removeFirst() }
+            self.latency.append(value.latency)
+            self.jitter.append(value.jitter)
+        }
         self.latestConnectivity = value
         self.connectivityHistory.append(value.status)
         self.connectivityChart?.historyUpdated()
@@ -712,13 +714,10 @@ internal class Popup: PopupWrapper {
     }
 
     private func renderProcesses(_ list: [Network_Process]) {
-        if list.count != self.processes?.count { self.processes?.clear() }
-
-        for i in 0..<list.count {
-            let process = list[i]
+        self.processes?.update(list) { process in
             let upload = Units(bytes: Int64(process.upload)).getReadableSpeed(base: self.base, unit: self.speedUnit)
             let download = Units(bytes: Int64(process.download)).getReadableSpeed(base: self.base, unit: self.speedUnit)
-            self.processes?.set(i, process, [download, upload])
+            return ([download, upload], nil)
         }
     }
 

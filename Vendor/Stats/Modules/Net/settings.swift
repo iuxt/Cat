@@ -13,7 +13,49 @@ import Cocoa
 import Kit
 import SystemConfiguration
 
-internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
+/// Keep drafts out of the store that the periodic connectivity checks read.
+final class ConnectivityHostField: NSTextField, NSTextFieldDelegate {
+    private var committedValue: String
+    private let onCommit: (String) -> Void
+
+    init(value: String, onCommit: @escaping (String) -> Void) {
+        self.committedValue = value
+        self.onCommit = onCommit
+        super.init(frame: .zero)
+        self.isEditable = true
+        self.isSelectable = true
+        self.stringValue = value
+        self.delegate = self
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func setHost(_ value: String) {
+        self.abortEditing()
+        self.committedValue = value
+        self.stringValue = value
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        if notification.userInfo?[NSText.movementUserInfoKey] as? Int == NSTextMovement.cancel.rawValue {
+            self.stringValue = self.committedValue
+            return
+        }
+        guard self.committedValue != self.stringValue else { return }
+        self.committedValue = self.stringValue
+        self.onCommit(self.committedValue)
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard command == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        self.setHost(self.committedValue)
+        return true
+    }
+}
+
+internal class Settings: NSStackView, Settings_v {
     private var numberOfProcesses: Int = 8
     private var readerType: String = "interface"
     private var usageReset: String = AppUpdateInterval.never.rawValue
@@ -37,7 +79,6 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
     private var speedUnitValue: String = NetworkSpeedUnitAuto
     public var callback: (() -> Void) = {}
     public var callbackWhenUpdateNumberOfProcesses: (() -> Void) = {}
-    public var usageResetCallback: (() -> Void) = {}
     public var connectivityHostCallback: (() -> Void) = {}
     public var setInterval: ((_ value: Int) -> Void) = {_ in }
     public var publicIPRefreshIntervalCallback: (() -> Void) = {}
@@ -53,7 +94,7 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
         return false
     }
 
-    private var connectivityHostField: NSTextField? = nil
+    private var connectivityHostField: ConnectivityHostField?
 
     public init(_ module: ModuleType) {
         self.title = module.stringValue
@@ -199,7 +240,25 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
         self.connectivitySwitch = connectivity
 
         let host = self.connectivityMode == .http ? self.connectivityHTTPHost : self.connectivityICMPHost
-        let field = self.inputField(id: "ICMP", value: host, placeholder: localizedString("Leave empty to disable the check"))
+        let field = ConnectivityHostField(value: host) { [weak self] value in
+            guard let self else { return }
+            if self.connectivityMode == .http {
+                self.connectivityHTTPHost = value
+                Store.shared.set(key: "\(self.title)_HTTPHost", value: value)
+            } else {
+                self.connectivityICMPHost = value
+                Store.shared.set(key: "\(self.title)_ICMPHost", value: value)
+            }
+            self.connectivityHostCallback()
+        }
+        field.identifier = NSUserInterfaceItemIdentifier("ICMP")
+        field.widthAnchor.constraint(equalToConstant: 250).isActive = true
+        field.font = NSFont.systemFont(ofSize: 12, weight: .regular)
+        field.textColor = .textColor
+        field.usesSingleLineMode = true
+        field.maximumNumberOfLines = 1
+        field.focusRingType = .none
+        field.placeholderString = localizedString("Leave empty to disable the check")
         self.connectivityHostField = field
         return PreferencesSection(group: "Network Access", [
             accessRow("Look up public IP address", "Uses ip.mac-stats.com.", toggle: publicIP),
@@ -240,23 +299,6 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
         sender.state = self.connectivityEnabled ? .on : .off
     }
 
-    private func inputField(id: String, value: String, placeholder: String) -> NSTextField {
-        let field: NSTextField = NSTextField()
-        field.identifier = NSUserInterfaceItemIdentifier(id)
-        field.widthAnchor.constraint(equalToConstant: 250).isActive = true
-        field.font = NSFont.systemFont(ofSize: 12, weight: .regular)
-        field.textColor = .textColor
-        field.isEditable = true
-        field.isSelectable = true
-        field.usesSingleLineMode = true
-        field.maximumNumberOfLines = 1
-        field.focusRingType = .none
-        field.stringValue = value
-        field.delegate = self
-        field.placeholderString = placeholder
-        return field
-    }
-
     @objc private func handleSelection(_ sender: NSPopUpButton) {
         guard let item = sender.selectedItem, let id = item.identifier?.rawValue else { return }
 
@@ -289,7 +331,6 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
         self.usageReset = key
         Store.shared.set(key: "\(self.title)_usageReset", value: key)
         Store.shared.remove("\(self.title)_usageReset_next")
-        self.usageResetCallback()
     }
     @objc func toggleVPNMode(_ sender: NSControl) {
         self.VPNModeState = controlState(sender)
@@ -310,20 +351,6 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
         self.display()
     }
 
-    func controlTextDidChange(_ notification: Notification) {
-        if let field = notification.object as? NSTextField {
-            if field.identifier == NSUserInterfaceItemIdentifier("ICMP") {
-                if self.connectivityMode == .http {
-                    self.connectivityHTTPHost = field.stringValue
-                    Store.shared.set(key: "\(self.title)_HTTPHost", value: self.connectivityHTTPHost)
-                } else {
-                    self.connectivityICMPHost = field.stringValue
-                    Store.shared.set(key: "\(self.title)_ICMPHost", value: self.connectivityICMPHost)
-                }
-                self.connectivityHostCallback()
-            }
-        }
-    }
     @objc private func changeICMPUpdateInterval(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String, let value = Int(key) else { return }
         self.updateConnectivityIntervalValue = value
@@ -352,7 +379,7 @@ internal class Settings: NSStackView, Settings_v, NSTextFieldDelegate {
         self.connectivityMode = ConnectivityReader.ConnectivityMode(rawValue: key) ?? .http
         Store.shared.set(key: "\(self.title)_connectivityMode", value: self.connectivityMode.rawValue)
         let host = self.connectivityMode == .http ? self.connectivityHTTPHost : self.connectivityICMPHost
-        self.connectivityHostField?.stringValue = host
+        self.connectivityHostField?.setHost(host)
         self.connectivityHostCallback()
     }
 }

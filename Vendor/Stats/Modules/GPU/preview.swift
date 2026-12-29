@@ -262,13 +262,8 @@ internal final class Preview: PreviewWrapper {
     private func renderProcesses(_ list: [TopProcess]) {
         guard (self.window?.isVisible ?? false) || !self.initializedProcesses, let view = self.processes else { return }
 
-        for i in 0..<view.count {
-            if list.indices.contains(i) {
-                let process = list[i]
-                view.set(i, process, [String(format: "%.1f%%", process.usage)], usage: ColorValue(min(process.usage / 100, 1), color: .systemBlue))
-            } else {
-                view.set(i, nil, [])
-            }
+        view.update(list) { process in
+            ([String(format: "%.1f%%", process.usage)], ColorValue(min(process.usage / 100, 1), color: .systemBlue))
         }
         self.initializedProcesses = true
     }

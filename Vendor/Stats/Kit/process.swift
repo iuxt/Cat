@@ -13,8 +13,65 @@ import Cocoa
 
 public protocol Process_p {
     var pid: Int { get }
+    var startTime: UInt64? { get set }
     var name: String { get }
     var icon: NSImage { get }
+}
+
+public extension Process_p {
+    var icon: NSImage { ProcessIconCache.shared.icon(for: pid, startTime: startTime) }
+
+    // Resolve only the displayed rows, on the reader's queue. A process born
+    // during a slow ps/top/nettop sample might already be reusing its PID.
+    func identified(at sampleStart: UInt64) -> Self {
+        var result = self
+        if let pid = pid_t(exactly: pid), pid > 0,
+           let start = ProcessIdentity.startTime(of: pid), start <= sampleStart {
+            result.startTime = start
+        } else {
+            result.startTime = nil
+        }
+        return result
+    }
+}
+
+struct ProcessIdentity: Equatable {
+    let pid: pid_t
+    let startTime: UInt64
+
+    init?(_ process: Process_p) {
+        guard let pid = pid_t(exactly: process.pid), pid > 0,
+              let start = process.startTime, start > 0 else { return nil }
+        self.pid = pid
+        self.startTime = start
+    }
+
+    static func startTime(of pid: pid_t) -> UInt64? {
+        var usage = rusage_info_v0()
+        let result = withUnsafeMutablePointer(to: &usage) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V0, $0)
+            }
+        }
+        guard result == 0, usage.ri_proc_exit_abstime == 0 else { return nil }
+        return usage.ri_proc_start_abstime
+    }
+
+    static func auditToken(for pid: pid_t) -> audit_token_t? {
+        var port = mach_port_name_t()
+        guard task_name_for_pid(mach_task_self_, pid, &port) == KERN_SUCCESS else { return nil }
+        defer { mach_port_deallocate(mach_task_self_, port) }
+        var token = audit_token_t()
+        let length = MemoryLayout<audit_token_t>.size / MemoryLayout<integer_t>.size
+        var count = mach_msg_type_number_t(length)
+        let result = withUnsafeMutablePointer(to: &token) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: length) {
+                task_info(port, task_flavor_t(TASK_AUDIT_TOKEN), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS, count == length else { return nil }
+        return token
+    }
 }
 
 public typealias ProcessHeader = (title: String, color: NSColor?)
@@ -101,13 +158,31 @@ public class ProcessesView: NSStackView {
         self.list.forEach{ $0.setLock(newValue) }
     }
 
-    public func clear(_ symbol: String = "") {
-        self.list.forEach{ $0.clear(symbol) }
-    }
-
-    public func set(_ idx: Int, _ process: Process_p?, _ values: [String], usage: ColorValue? = nil) {
-        if self.list.indices.contains(idx) {
-            self.list[idx].set(process, values, usage: usage)
+    // Reserve locked rows before filling in the remaining ranks. A missing
+    // identity releases the row, including when a PID has been reused.
+    public func update<P: Process_p>(_ processes: [P], empty: String = "",
+                                     format: (P) -> ([String], ColorValue?)) {
+        func render(_ row: ProcessView, _ process: P) {
+            let (values, usage) = format(process)
+            row.set(process, values, usage: usage)
+        }
+        var seen = Set<Int>()
+        var remaining = processes.filter { seen.insert($0.pid).inserted }
+        for row in list where row.lock {
+            guard let id = row.identity,
+                  let index = remaining.firstIndex(where: { ProcessIdentity($0) == id }) else {
+                row.clear(empty)
+                continue
+            }
+            render(row, remaining.remove(at: index))
+        }
+        var ranked = remaining.makeIterator()
+        for row in list where !row.lock {
+            if let process = ranked.next() {
+                render(row, process)
+            } else {
+                row.clear(empty)
+            }
         }
     }
 
@@ -122,8 +197,8 @@ public class ProcessView: NSStackView {
     private let header: Bool
     private let alternate: Bool
     private let detailed: Bool
-    private var pid: Int? = nil
-    private var lock: Bool = false
+    private(set) var identity: ProcessIdentity?
+    private(set) var lock: Bool = false
     private var hovered: Bool = false
 
     private var imageView: NSImageView = NSImageView()
@@ -326,27 +401,22 @@ public class ProcessView: NSStackView {
     }
 
     public override func mouseDown(with: NSEvent) {
-        guard !self.header, self.pid != nil else { return }
+        guard !self.header, self.identity != nil else { return }
         self.setLock(!self.lock)
     }
 
-    fileprivate func set(_ process: Process_p?, _ values: [String], usage: ColorValue?) {
-        if self.lock && process?.pid != self.pid { return }
-        guard let process else {
-            self.clear()
-            return
-        }
-
+    fileprivate func set(_ process: Process_p, _ values: [String], usage: ColorValue?) {
         self.labelView.stringValue = process.name
         for (i, field) in self.valueViews.enumerated() {
             field.stringValue = values.indices.contains(i) ? values[i] : ""
         }
-        if self.pid != process.pid || self.imageView.image == nil {
+        let identity = ProcessIdentity(process)
+        if identity == nil || self.identity != identity || self.imageView.image == nil {
             self.imageView.image = process.icon
         }
-        self.pid = process.pid
+        self.identity = identity
         self.pidView?.stringValue = "\(process.pid)"
-        self.killView.isEnabled = process.pid > 0
+        self.killView.isEnabled = identity != nil
         if let usage {
             let value = usage.value.isFinite ? min(max(usage.value, 0), 1) : 0
             self.bar?.setValue(ColorValue(value, color: usage.color))
@@ -365,13 +435,13 @@ public class ProcessView: NSStackView {
         self.bar?.toolTip = nil
         self.imageView.image = nil
         self.killView.isEnabled = false
-        self.pid = nil
+        self.identity = nil
         self.setLock(false)
         self.toolTip = symbol
     }
 
     fileprivate func setLock(_ state: Bool) {
-        self.lock = state && self.pid != nil
+        self.lock = state && self.identity != nil
         self.imageView.isHidden = self.lock
         self.killView.isHidden = !self.lock
         self.needsDisplay = true
@@ -382,9 +452,20 @@ public class ProcessView: NSStackView {
     }
 
     @objc private func kill() {
-        if let pid = self.pid, pid > 0 {
-            guard let processID = pid_t(exactly: pid), Darwin.kill(processID, SIGKILL) == 0 else { return }
-            self.clear()
+        terminate(tokenFor: ProcessIdentity.auditToken, startTime: ProcessIdentity.startTime) {
+            proc_signal_with_audittoken(&$0, SIGKILL) == 0
         }
+    }
+
+    func terminate(tokenFor: (pid_t) -> audit_token_t?, startTime: (pid_t) -> UInt64?,
+                   signal: (inout audit_token_t) -> Bool) {
+        guard lock, let identity else { return }
+        // Capture the kernel token first. Even if the PID changes hands after
+        // the start-time check, the signal is bound to the original process.
+        guard var token = tokenFor(identity.pid), startTime(identity.pid) == identity.startTime else {
+            self.clear()
+            return
+        }
+        if signal(&token) { self.clear() }
     }
 }

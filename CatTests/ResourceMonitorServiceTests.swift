@@ -139,6 +139,19 @@ struct ResourceMonitorServiceTests {
         }
     }
 
+    @Test func previewShowsReadOnlyDiskHistoryAndExcludesExpiredLiveSamples() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let summary = PreviewSummary(
+            reading: nil,
+            primary: ([nil], .systemRed),
+            secondary: ([DoubleValue(0, at: date)], .systemBlue)
+        )
+        #expect(summary.hasHistory(at: date, live: true))
+        let later = date.addingTimeInterval(61)
+        #expect(!summary.hasHistory(at: later, live: true))
+        #expect(summary.hasHistory(at: later, live: false))
+    }
+
     @Test func widgetsFitTheNativeStatusButton() {
         let widgets: [Kit.WidgetWrapper] = [
             Kit.LineChart(title: "CPU", config: [:]),

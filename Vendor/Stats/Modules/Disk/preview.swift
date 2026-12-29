@@ -16,13 +16,10 @@ internal class Preview: PreviewWrapper {
     private var latestProcesses: [Disk_process]?
     private var latestCapacity: Disks?
     private var latestSMART: Disks?
-    private var latestActivity: drive?
+    private var latestActivity = stats()
     private let chartHistory = NetworkChartData(capacity: 600)
 
-    private var main: drive? {
-        let name = Store.shared.string(key: "\(self.module.stringValue)_disk", defaultValue: "")
-        return self.latestCapacity?.first { $0.mediaName == name } ?? self.latestCapacity?.first { $0.root }
-    }
+    private var main: drive?
     private weak var diskTitle: NSButton?
     private weak var diskSubtitle: LabelField?
 
@@ -64,7 +61,7 @@ internal class Preview: PreviewWrapper {
         networkSpeedUnit(from: Store.shared.string(key: "\(self.module.stringValue)_speedUnit", defaultValue: NetworkSpeedUnitAuto)).key
     }
 
-    private var uri: URL? = nil
+    private var location: DiskLocation?
     private let finder: URL?
 
     private var readSpeedValueField: ValueField?
@@ -104,12 +101,12 @@ internal class Preview: PreviewWrapper {
                 (localizedString("Free"), 1 - drive.percentage, .lightGray)
             ])
         }
-        let id = disk?.uuid ?? self.latestActivity?.uuid ?? ""
+        let id = disk?.uuid ?? ""
         let points: (upload: [DoubleValue?], download: [DoubleValue?])
         if let history {
             points = (history.points("\(id).write"), history.points("\(id).read"))
         } else {
-            points = self.latestActivity?.uuid == id ? self.chartHistory.snapshot() : ([], [])
+            points = self.chartHistory.snapshot()
         }
         return PreviewSummary(
             reading: reading,
@@ -136,7 +133,7 @@ internal class Preview: PreviewWrapper {
 
         self.historyControl = PreviewHistoryControl(self.module, history: self.minutes) { [weak self] history in
             guard let self else { return }
-            let id = self.latestActivity?.uuid ?? self.main?.uuid ?? ""
+            let id = self.main?.uuid ?? ""
             self.chart?.setHistory(history, upload: "\(id).write", download: "\(id).read")
         }
         self.addArrangedSubview(PreferencesSection(title: localizedString("Read / Write history"), accessory: self.historyControl, [self.historyView()]))
@@ -157,7 +154,7 @@ internal class Preview: PreviewWrapper {
 
         if let value = self.latestCapacity { self.renderCapacity(value) }
         if self.displayedSMARTDisk == nil { self.renderSMART() }
-        if let value = self.latestActivity, value.uuid == self.main?.uuid { self.renderActivity(value) }
+        self.renderActivity(self.latestActivity)
         if let list = self.latestProcesses { self.renderProcesses(list) }
     }
 
@@ -333,10 +330,11 @@ internal class Preview: PreviewWrapper {
         view.distribution = .gravityAreas
         view.spacing = 2
 
-        self.readSpeedValueField = previewRow(view, color: self.readColor, title: "\(localizedString("Read")):", value: "0 KB/s")
-        self.writeSpeedValueField = previewRow(view, color: self.writeColor, title: "\(localizedString("Write")):", value: "0 KB/s")
-        self.totalReadValueField = previewRow(view, title: "\(localizedString("Total read")):", value: "0 KB")
-        self.totalWrittenValueField = previewRow(view, title: "\(localizedString("Total written")):", value: "0 KB")
+        let missing = localizedString("Unavailable")
+        self.readSpeedValueField = previewRow(view, color: self.readColor, title: "\(localizedString("Read")):", value: missing)
+        self.writeSpeedValueField = previewRow(view, color: self.writeColor, title: "\(localizedString("Write")):", value: missing)
+        self.totalReadValueField = previewRow(view, title: "\(localizedString("Total read")):", value: missing)
+        self.totalWrittenValueField = previewRow(view, title: "\(localizedString("Total written")):", value: missing)
         self.modelValueField = previewRow(view, title: "\(localizedString("Model")):", value: localizedString("Unknown"))
         self.connectionTypeValueField = previewRow(view, title: "\(localizedString("Connection type")):", value: localizedString("Unknown"))
         self.bsdNameValueField = previewRow(view, title: "\(localizedString("BSD name")):", value: localizedString("Unknown"))
@@ -401,31 +399,34 @@ internal class Preview: PreviewWrapper {
     private func renderProcesses(_ list: [Disk_process]) {
         guard (self.window?.isVisible ?? false) || !self.initializedProcesses, let view = self.processes else { return }
 
-        for i in 0..<view.count {
-            if list.indices.contains(i) {
-                let process = list[i]
-                let read = Units(bytes: Int64(process.read)).getReadableSpeed(base: process.base, unit: process.speedUnit)
-                let write = Units(bytes: Int64(process.write)).getReadableSpeed(base: process.base, unit: process.speedUnit)
-                view.set(i, process, [read, write])
-            } else {
-                view.set(i, nil, [])
-            }
+        view.update(list) { process in
+            let read = Units(bytes: Int64(process.read)).getReadableSpeed(base: process.base, unit: process.speedUnit)
+            let write = Units(bytes: Int64(process.write)).getReadableSpeed(base: process.base, unit: process.speedUnit)
+            return ([read, write], nil)
         }
         self.initializedProcesses = true
     }
 
-    internal func capacityCallback(_ value: Disks) {
-        DispatchQueue.main.async(execute: {
-            self.latestCapacity = value
-            guard self.contentLoaded else { return }
-            self.renderCapacity(value)
-        })
+    internal func capacityCallback(_ value: Disks, main: drive?) {
+        let changed = self.main?.uuid != main?.uuid
+        self.main = main
+        self.latestCapacity = value
+        if changed {
+            self.latestActivity = stats()
+            self.chartHistory.clear()
+            self.historyControl?.updateHistory(refresh: true)
+            self.chart?.historyUpdated()
+            if self.contentLoaded { self.renderActivity(self.latestActivity) }
+        }
+        guard self.contentLoaded else { return }
+        self.renderCapacity(value)
     }
 
     private func renderCapacity(_ value: Disks) {
         guard let disks = self.disks else { return }
         if (self.window?.isVisible ?? false) || !self.initialized {
-            let main = value.first(where: { $0.uuid == self.main?.uuid }) ?? value.first(where: { $0.root })
+            let main = self.main
+            self.location = main.map(DiskLocation.init)
             if self.displayedSMARTDisk != main?.uuid {
                 self.renderSMART()
             }
@@ -441,8 +442,6 @@ internal class Preview: PreviewWrapper {
 
                 self.circle?.setValue(update.percentage)
                 self.bar?.setValue(ColorValue(update.percentage, color: update.percentage.usageColor()))
-
-                self.uri = update.path
 
                 self.modelValueField?.stringValue = update.model.isEmpty ? localizedString("Unknown") : update.model
                 self.connectionTypeValueField?.stringValue = update.connectionType.isEmpty ? localizedString("Unknown") : update.connectionType
@@ -586,44 +585,41 @@ internal class Preview: PreviewWrapper {
         }
     }
 
-    internal func activityCallback(_ value: Disks) {
-        let date = Date()
-        DispatchQueue.main.async(execute: {
-            guard let update = value.first(where: { $0.uuid == self.main?.uuid }) ?? value.first(where: { $0.root }) else { return }
-            let changed = self.latestActivity?.uuid != update.uuid
-            if changed { self.chartHistory.clear() }
-            self.latestActivity = update
-            self.minutes.append(["\(update.uuid).read": Double(update.activity.read), "\(update.uuid).write": Double(update.activity.write)], at: date)
-            self.historyControl?.updateHistory(refresh: changed)
-            self.chartHistory.append(upload: Double(update.activity.write), download: Double(update.activity.read), at: date)
-            self.chart?.historyUpdated()
-            guard self.contentLoaded else { return }
-            self.renderActivity(update)
-        })
+    internal func activityCallback(_ activity: stats, at date: Date = Date()) {
+        guard let id = self.main?.uuid else { return }
+        self.latestActivity = activity
+        let read = activity.read.map(Double.init)
+        let write = activity.write.map(Double.init)
+        var fields: [String: Double] = [:]
+        fields["\(id).read"] = read
+        fields["\(id).write"] = write
+        self.minutes.append(fields, at: date)
+        self.historyControl?.updateHistory()
+        self.chartHistory.append(upload: write, download: read, at: date)
+        self.chart?.historyUpdated()
+        guard self.contentLoaded else { return }
+        self.renderActivity(activity)
     }
 
-    private func renderActivity(_ update: drive) {
-        let read = update.activity.read
-        let write = update.activity.write
-
-        self.readState?.toolTip = "Read: \(Units(bytes: read).getReadableSpeed(base: self.base, unit: self.speedUnit))"
-        self.readState?.layer?.backgroundColor = read != 0 ? self.readColor.cgColor : NSColor.lightGray.withAlphaComponent(0.75).cgColor
-
-        self.writeState?.toolTip = "Write: \(Units(bytes: write).getReadableSpeed(base: self.base, unit: self.speedUnit))"
-        self.writeState?.layer?.backgroundColor = write != 0 ? self.writeColor.cgColor : NSColor.lightGray.withAlphaComponent(0.75).cgColor
-
-        self.readSpeedValueField?.stringValue = Units(bytes: read).getReadableSpeed(base: self.base, unit: self.speedUnit)
-        self.writeSpeedValueField?.stringValue = Units(bytes: write).getReadableSpeed(base: self.base, unit: self.speedUnit)
-
-        let stats = update.activity
-        self.totalReadValueField?.stringValue = Units(bytes: stats.readBytes).getReadableMemory()
-        self.totalReadValueField?.toolTip = "\(stats.readBytes / (512 * 1000))"
-        self.totalWrittenValueField?.stringValue = Units(bytes: stats.writeBytes).getReadableMemory()
-        self.totalWrittenValueField?.toolTip = "\(stats.writeBytes / (512 * 1000))"
+    private func renderActivity(_ activity: stats) {
+        let missing = localizedString("Unavailable")
+        let read = activity.read.map { Units(bytes: $0).getReadableSpeed(base: self.base, unit: self.speedUnit) } ?? missing
+        let write = activity.write.map { Units(bytes: $0).getReadableSpeed(base: self.base, unit: self.speedUnit) } ?? missing
+        let idleColor = NSColor.lightGray.withAlphaComponent(0.75)
+        self.readState?.toolTip = "\(localizedString("Read")): \(read)"
+        self.readState?.layer?.backgroundColor = ((activity.read ?? 0) > 0 ? self.readColor : idleColor).cgColor
+        self.writeState?.toolTip = "\(localizedString("Write")): \(write)"
+        self.writeState?.layer?.backgroundColor = ((activity.write ?? 0) > 0 ? self.writeColor : idleColor).cgColor
+        self.readSpeedValueField?.stringValue = read
+        self.writeSpeedValueField?.stringValue = write
+        self.totalReadValueField?.stringValue = activity.readBytes.map { Units(bytes: $0).getReadableMemory() } ?? missing
+        self.totalReadValueField?.toolTip = activity.readBytes.map { "\($0 / (512 * 1000))" }
+        self.totalWrittenValueField?.stringValue = activity.writeBytes.map { Units(bytes: $0).getReadableMemory() } ?? missing
+        self.totalWrittenValueField?.toolTip = activity.writeBytes.map { "\($0 / (512 * 1000))" }
     }
 
     @objc private func openDisk() {
-        if let uri = self.uri, let finder = self.finder {
+        if let uri = self.location?.verifiedPath(), let finder = self.finder {
             NSWorkspace.shared.open([uri], withApplicationAt: finder, configuration: NSWorkspace.OpenConfiguration())
         }
     }
@@ -641,14 +637,14 @@ internal class DiskRow {
     private let fileSystemField: NSTextField
     private let ejectButton: NSButton = NSButton()
 
-    private let uri: URL?
+    private(set) var location: DiskLocation
     private let finder: URL?
 
     public var cells: [NSView] { [self.nameField, self.capacityView, self.fileSystemField, self.ejectButton] }
 
     init(_ drive: drive) {
         self.uuid = drive.uuid
-        self.uri = drive.path
+        self.location = DiskLocation(drive)
         self.finder = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Finder")
 
         self.nameField = NSButton()
@@ -694,6 +690,7 @@ internal class DiskRow {
     }
 
     public func update(_ drive: drive) {
+        self.location = DiskLocation(drive)
         if self.nameField.title != drive.mediaName {
             self.nameField.title = drive.mediaName
             self.nameField.toolTip = drive.mediaName
@@ -708,13 +705,13 @@ internal class DiskRow {
     }
 
     @objc private func openDisk() {
-        if let uri = self.uri, let finder = self.finder {
+        if let uri = self.location.verifiedPath(), let finder = self.finder {
             NSWorkspace.shared.open([uri], withApplicationAt: finder, configuration: NSWorkspace.OpenConfiguration())
         }
     }
 
     @objc private func ejectDisk() {
-        guard let uri = self.uri else { return }
+        guard let uri = self.location.verifiedPath() else { return }
         do {
             try NSWorkspace.shared.unmountAndEjectDevice(at: uri)
         } catch let err {

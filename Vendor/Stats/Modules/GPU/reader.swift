@@ -301,6 +301,7 @@ internal final class ProcessReader: Reader<[TopProcess]> {
 
     override func read() {
         let limit = self.numberOfProcesses
+        let sampleStart = mach_absolute_time()
         guard limit > 0, let clients = Self.readClients() else {
             self.usageLock.withLock { self.usage = Usage() }
             self.callback([])
@@ -322,7 +323,7 @@ internal final class ProcessReader: Reader<[TopProcess]> {
         guard let processes else { return }
 
         self.callback(processes.prefix(limit).map { process in
-            var process = process
+            var process = process.identified(at: sampleStart)
             if let app = NSRunningApplication(processIdentifier: pid_t(process.pid)), let name = app.localizedName {
                 process.name = name
             } else {

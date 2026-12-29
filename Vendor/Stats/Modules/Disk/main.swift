@@ -13,11 +13,11 @@ import Cocoa
 import Kit
 
 public struct stats: Codable {
-    var read: Int64 = 0
-    var write: Int64 = 0
-
-    var readBytes: Int64 = 0
-    var writeBytes: Int64 = 0
+    // A first counter supplies a total, but a rate needs two valid samples.
+    var read: Int64?
+    var write: Int64?
+    var readBytes: Int64?
+    var writeBytes: Int64?
 }
 
 public struct smart_t: Codable {
@@ -172,14 +172,13 @@ public struct Disk_process: Process_p, Codable {
 
     public var pid: Int
     public var name: String
-    public var icon: NSImage {
-        ProcessIconCache.shared.icon(for: self.pid)
-    }
+    public var startTime: UInt64?
 
     var read: Int
     var write: Int
 
-    init(pid: Int, name: String, read: Int, write: Int) {
+    init(pid: Int, name: String, read: Int, write: Int, startTime: UInt64) {
+        self.startTime = startTime
         self.pid = pid
         self.name = name
         self.read = read
@@ -193,6 +192,29 @@ public struct Disk_process: Process_p, Codable {
     }
 }
 
+// Capacity determines the displayed drive. Activity may arrive first or omit
+// that drive, and must never silently select another one.
+struct DiskSelection {
+    var preferredID: String
+    let legacyName: String
+    private(set) var mainDiskID: String?
+
+    mutating func resolve(_ capacity: Disks) -> drive? {
+        if preferredID.isEmpty, !legacyName.isEmpty,
+           let migrated = capacity.first(where: { $0.mediaName == legacyName }) {
+            preferredID = migrated.uuid
+        }
+        let preferred = preferredID.isEmpty ? nil : capacity.first { $0.uuid == preferredID }
+        let current = preferred ?? capacity.first { $0.root }
+        mainDiskID = current?.uuid
+        return current
+    }
+
+    func activity(in readings: Disks) -> stats {
+        readings.first { $0.uuid == mainDiskID }?.activity ?? stats()
+    }
+}
+
 public class Disk: Module {
     private let previewView = Preview(.disk)
     private let popupView: Popup = Popup(.disk)
@@ -203,9 +225,10 @@ public class Disk: Module {
     private var processReader: ProcessReader?
     private var smartReader: SMARTReader?
 
-    private var selectedDisk: String {
-        Store.shared.string(key: "\(ModuleType.disk.stringValue)_disk", defaultValue: "")
-    }
+    private var selection = DiskSelection(
+        preferredID: Store.shared.string(key: "Disk_diskUUID", defaultValue: ""),
+        legacyName: Store.shared.string(key: "Disk_disk", defaultValue: "")
+    )
 
     public init() {
         super.init(
@@ -237,7 +260,9 @@ public class Disk: Module {
             }
         }
 
-        self.settingsView.selectedDiskHandler = { [weak self] in
+        self.settingsView.selectedDiskHandler = { [weak self] id in
+            self?.selection.preferredID = id
+            Store.shared.set(key: "Disk_diskUUID", value: id)
             self?.capacityReader?.refresh()
         }
         self.settingsView.callback = { [weak self] in
@@ -266,26 +291,25 @@ public class Disk: Module {
     private func capacityCallback(_ value: Disks) {
         guard self.enabled else { return }
 
-        let selectedDisk = self.selectedDisk
-        let mainDisk = value.first(where: { $0.mediaName == selectedDisk }) ?? value.first(where: { $0.root })
+        let previousID = self.selection.preferredID
+        let mainDisk = self.selection.resolve(value)
+        if previousID != self.selection.preferredID {
+            Store.shared.set(key: "Disk_diskUUID", value: self.selection.preferredID)
+        }
         self.popupView.capacityCallback(value, mainDiskID: mainDisk?.uuid)
-        self.previewView.capacityCallback(value)
-        self.settingsView.setList(value)
+        self.previewView.capacityCallback(value, main: mainDisk)
+        self.settingsView.setList(value, mainDiskID: mainDisk?.uuid)
     }
 
     private func activityCallback(_ value: Disks) {
         guard self.enabled else { return }
 
         self.popupView.activityCallback(value)
-        self.previewView.activityCallback(value)
-
-        let selectedDisk = self.selectedDisk
-        guard let d = value.first(where: { $0.mediaName == selectedDisk }) ?? value.first(where: { $0.root }) else {
-            return
-        }
+        let activity = self.selection.activity(in: value)
+        self.previewView.activityCallback(activity)
 
         for widget in self.menuBar.widgets {
-            (widget.item as? NetworkChart)?.setValue(upload: Double(d.activity.write), download: Double(d.activity.read))
+            (widget.item as? NetworkChart)?.setValue(upload: activity.write.map(Double.init), download: activity.read.map(Double.init))
         }
     }
 

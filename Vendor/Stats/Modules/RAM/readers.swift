@@ -134,14 +134,19 @@ public class ProcessReader: Reader<[TopProcess]> {
             return
         }
 
+        let combined = self.combinedProcesses
         let arguments: [String]
-        if self.combinedProcesses {
+        if combined {
             arguments = ["-l", "1", "-o", "mem", "-stats", "pid,command,mem"]
         } else {
             arguments = ["-l", "1", "-o", "mem", "-n", "\(self.numberOfProcesses)", "-stats", "pid,command,mem"]
         }
 
-        guard let output = processList(path: "/usr/bin/top", arguments: arguments) else { return }
+        let sampleStart = mach_absolute_time()
+        guard let output = processList(path: "/usr/bin/top", arguments: arguments) else {
+            self.callback([])
+            return
+        }
 
         var processes: [TopProcess] = []
         output.enumerateLines { (line, _) in
@@ -150,45 +155,22 @@ public class ProcessReader: Reader<[TopProcess]> {
             }
         }
 
-        if !self.combinedProcesses {
-            self.callback(processes)
-            return
-        }
-
-        var processGroups: [String: [TopProcess]] = [:]
-        for process in processes {
-            let responsiblePid = ProcessReader.getResponsiblePid(process.pid)
-            let groupKey = "\(responsiblePid)"
-
-            if processGroups[groupKey] != nil {
-                processGroups[groupKey]!.append(process)
-            } else {
-                processGroups[groupKey] = [process]
+        if combined {
+            processes = Self.grouped(processes, responsiblePID: Self.getResponsiblePid) {
+                NSRunningApplication(processIdentifier: pid_t($0))?.localizedName
             }
         }
+        self.callback(processes.prefix(self.numberOfProcesses).map { $0.identified(at: sampleStart) })
+    }
 
-        var result: [TopProcess] = []
-        for (_, processes) in processGroups {
-            let totalUsage = processes.reduce(0) { $0 + $1.usage }
-            let firstProcess = processes.first!
-            let name: String
-
-            if let app = NSRunningApplication(processIdentifier: pid_t(ProcessReader.getResponsiblePid(firstProcess.pid))),
-               let appName = app.localizedName {
-                name = appName
-            } else {
-                name = firstProcess.name
-            }
-
-            result.append(TopProcess(
-                pid: ProcessReader.getResponsiblePid(firstProcess.pid),
-                name: name,
-                usage: totalUsage
-            ))
-        }
-
-        result.sort { $0.usage > $1.usage }
-        self.callback(Array(result.prefix(self.numberOfProcesses)))
+    // Resolve each owner once. A helper may exit before we build the row.
+    static func grouped(_ processes: [TopProcess], responsiblePID: (Int) -> Int,
+                        applicationName: (Int) -> String?) -> [TopProcess] {
+        let groups = Dictionary(grouping: processes) { responsiblePID($0.pid) }
+        return groups.map { pid, members in
+            let name = applicationName(pid) ?? members.first { $0.pid == pid }?.name ?? "PID \(pid)"
+            return TopProcess(pid: pid, name: name, usage: members.reduce(0) { $0 + $1.usage })
+        }.sorted { $0.usage > $1.usage }
     }
 
     private static let dynGetResponsiblePidFunc: UnsafeMutableRawPointer? = {

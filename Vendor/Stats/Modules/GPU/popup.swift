@@ -205,15 +205,8 @@ internal final class Popup: PopupWrapper {
     }
 
     private func renderProcesses(_ list: [TopProcess]) {
-        guard let view = self.processes else { return }
-
-        for i in 0..<view.count {
-            if list.indices.contains(i) {
-                let process = list[i]
-                view.set(i, process, [String(format: "%.1f%%", process.usage)])
-            } else {
-                view.set(i, nil, [])
-            }
+        self.processes?.update(list) { process in
+            ([String(format: "%.1f%%", process.usage)], nil)
         }
     }
 

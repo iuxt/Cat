@@ -174,10 +174,7 @@ struct ResourceMonitorPreview: View {
                 .controlSize(.small)
                 .fixedSize()
             }
-            if summary.primary.points.reversed().contains(where: { point in
-                guard let point else { return false }
-                return hours > 0 || date.timeIntervalSince(point.ts) <= 60
-            }) {
+            if summary.hasHistory(at: date, live: hours == 0) {
                 MonitorHistoryChart(summary: summary, date: date, live: hours == 0)
             } else {
                 Text(appLocalized: "Waiting…").foregroundStyle(.secondary)
@@ -191,6 +188,18 @@ struct ResourceMonitorPreview: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+    }
+}
+
+extension PreviewSummary {
+    func hasHistory(at date: Date, live: Bool) -> Bool {
+        func hasSamples(_ series: Series) -> Bool {
+            series.points.reversed().contains { point in
+                guard let point, point.value.isFinite else { return false }
+                return !live || date.timeIntervalSince(point.ts) <= 60
+            }
+        }
+        return hasSamples(primary) || secondary.map(hasSamples) == true
     }
 }
 

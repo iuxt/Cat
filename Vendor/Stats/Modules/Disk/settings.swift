@@ -22,22 +22,21 @@ internal class Settings: NSStackView, Settings_v {
     private var SMARTState: Bool = true
     private var ATASMARTState: Bool = false
 
-    public var selectedDiskHandler: () -> Void = {}
+    public var selectedDiskHandler: (String) -> Void = { _ in }
     public var callback: (() -> Void) = {}
     public var setInterval: ((_ value: Int) -> Void) = {_ in }
     public var setSMARTInterval: ((_ value: Int) -> Void) = {_ in }
     public var callbackWhenUpdateNumberOfProcesses: (() -> Void) = {}
 
-    private var selectedDisk: String
+    private var selectedDiskID: String?
     private var button: NSPopUpButton?
     private weak var healthSection: PreferencesSection?
 
-    private var list: [String] = []
+    private var list: [(id: String, name: String)] = []
 
     public init(_ module: ModuleType) {
         self.title = module.stringValue
 
-        self.selectedDisk = Store.shared.string(key: "\(self.title)_disk", defaultValue: "")
         self.removableState = Store.shared.bool(key: "\(self.title)_removable", defaultValue: self.removableState)
         self.updateIntervalValue = Store.shared.int(key: "\(self.title)_updateInterval", defaultValue: self.updateIntervalValue)
         self.updateSMARTIntervalValue = Store.shared.int(key: "\(self.title)_updateSMARTInterval", defaultValue: self.updateSMARTIntervalValue)
@@ -103,20 +102,23 @@ internal class Settings: NSStackView, Settings_v {
         self.healthSection?.setRowVisibility(2, newState: self.SMARTState)
     }
 
-    internal func setList(_ list: Disks) {
-        let names = list.map { $0.mediaName }
-        guard self.list != names else { return }
-        self.list = names
+    internal func setList(_ list: Disks, mainDiskID: String?) {
+        let items = list.array.map { (id: $0.uuid, name: $0.mediaName) }
+        guard self.selectedDiskID != mainDiskID || !self.list.elementsEqual(items, by: ==) else { return }
+        self.selectedDiskID = mainDiskID
+        self.list = items
         self.updateDiskSelector()
     }
 
     private func updateDiskSelector() {
         guard let button = self.button else { return }
         button.removeAllItems()
-        button.addItems(withTitles: self.list)
-        if !self.selectedDisk.isEmpty {
-            button.selectItem(withTitle: self.selectedDisk)
+        for disk in self.list {
+            let item = NSMenuItem(title: disk.name, action: nil, keyEquivalent: "")
+            item.representedObject = disk.id
+            button.menu?.addItem(item)
         }
+        button.select(button.itemArray.first { ($0.representedObject as? String) == self.selectedDiskID })
     }
 
     @objc private func changeNumberOfProcesses(_ sender: NSMenuItem) {
@@ -127,10 +129,9 @@ internal class Settings: NSStackView, Settings_v {
         }
     }
     @objc private func handleSelection(_ sender: NSPopUpButton) {
-        guard let item = sender.selectedItem else { return }
-        self.selectedDisk = item.title
-        Store.shared.set(key: "\(self.title)_disk", value: item.title)
-        self.selectedDiskHandler()
+        guard let id = sender.selectedItem?.representedObject as? String else { return }
+        self.selectedDiskID = id
+        self.selectedDiskHandler(id)
     }
     @objc private func toggleRemovable(_ sender: NSControl) {
         self.removableState = controlState(sender)

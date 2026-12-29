@@ -516,11 +516,8 @@ internal class Popup: PopupWrapper {
     }
 
     private func renderProcesses(_ list: [TopProcess]) {
-        if list.count != self.processes?.count { self.processes?.clear() }
-
-        for i in 0..<list.count {
-            let process = list[i]
-            self.processes?.set(i, process, ["\(process.usage)%"])
+        self.processes?.update(list) { process in
+            (["\(process.usage)%"], nil)
         }
     }
 

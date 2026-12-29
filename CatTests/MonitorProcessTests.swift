@@ -1,0 +1,114 @@
+import AppKit
+import Testing
+@testable import Kit
+@testable import RAM
+
+@MainActor
+struct MonitorProcessTests {
+    private struct Sample: Process_p {
+        let pid: Int
+        var startTime: UInt64?
+        var name: String { "Test \(pid)" }
+        var icon: NSImage { NSImage(size: NSSize(width: 12, height: 12)) }
+        var usage = "10%"
+    }
+
+    private func update(_ view: ProcessesView, _ samples: [Sample]) {
+        view.update(samples) { ([$0.usage], nil) }
+    }
+
+    private func click(_ row: ProcessView) throws {
+        let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [],
+                                                   timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                                                   clickCount: 1, pressure: 1))
+        row.mouseDown(with: event)
+    }
+
+    @Test func lockedRowsTakeTheirCurrentReadingsBeforeRemainingRanksAreFilled() throws {
+        let view = ProcessesView(values: [("CPU", nil)], n: 3, showPID: true)
+        let a = Sample(pid: 101, startTime: 1)
+        let b = Sample(pid: 102, startTime: 2)
+        var c = Sample(pid: 103, startTime: 3)
+        update(view, [a, b, c])
+        let rows = view.arrangedSubviews.dropFirst().compactMap { $0 as? ProcessView }
+        try #require(rows.count == 3)
+        try click(rows[0])
+        try click(rows[2])
+        c.usage = "75%"
+        update(view, [c, a, b])
+        #expect(rows.map { $0.identity?.pid } == [101, 102, 103])
+        #expect(rows[2].toolTip?.contains("75%") == true)
+        update(view, [b, c])
+        #expect(rows.map { $0.identity?.pid } == [102, nil, 103])
+        #expect(!rows[0].lock && rows[2].lock)
+        try click(rows[2])
+        update(view, [c, b])
+        #expect(rows.map { $0.identity?.pid } == [103, 102, nil])
+    }
+
+    @Test func reusedOrUnverifiablePIDsDoNotInheritALock() throws {
+        let view = ProcessesView(values: [("CPU", nil)], n: 1)
+        let row = try #require(view.arrangedSubviews.last as? ProcessView)
+        update(view, [Sample(pid: 101, startTime: 1)])
+        try click(row)
+        #expect(row.lock)
+        update(view, [Sample(pid: 101, startTime: 2)])
+        #expect(!row.lock)
+        #expect(row.identity?.startTime == 2)
+        for sample in [Sample(pid: 101, startTime: nil), Sample(pid: 0, startTime: 1), Sample(pid: 101, startTime: 0)] {
+            update(view, [sample])
+            try click(row)
+            #expect(!row.lock && row.identity == nil)
+        }
+    }
+
+    @Test func terminationRechecksIdentityAndNeverSignalsAReusedPID() throws {
+        let view = ProcessesView(values: [("CPU", nil)], n: 1)
+        let row = try #require(view.arrangedSubviews.last as? ProcessView)
+        let original = Sample(pid: 101, startTime: 1)
+        var signals = 0
+        func attempt(token: Bool, start: UInt64?) {
+            row.terminate(tokenFor: { _ in token ? audit_token_t() : nil }, startTime: { _ in start }) { _ in
+                signals += 1
+                return true
+            }
+        }
+        update(view, [original])
+        attempt(token: true, start: 1)
+        #expect(signals == 0)
+        for (available, start) in [(false, 1 as UInt64?), (true, nil), (true, 2)] {
+            update(view, [original])
+            try click(row)
+            attempt(token: available, start: start)
+            #expect(signals == 0)
+            #expect(!row.lock && row.identity == nil)
+        }
+        update(view, [original])
+        try click(row)
+        attempt(token: true, start: 1)
+        #expect(signals == 1)
+        #expect(!row.lock && row.identity == nil)
+    }
+
+    @Test func memoryGroupsKeepTheOwnerUsedForTheirMeasurements() {
+        let helper = TopProcess(pid: 102, name: "Helper", usage: 3)
+        let owner = TopProcess(pid: 101, name: "App", usage: 2)
+        var lookups: [Int] = []
+        let groups = ProcessReader.grouped([helper, owner], responsiblePID: { pid in
+            lookups.append(pid)
+            return 101
+        }, applicationName: { _ in nil })
+        #expect(lookups == [102, 101])
+        #expect(groups.count == 1 && groups.first?.usage == 5)
+        #expect(groups.first?.pid == 101 && groups.first?.name == "App")
+    }
+
+    @Test func captureRejectsProcessesBornAfterTheSampleStarted() {
+        let sample = Sample(pid: Int(getpid()), startTime: nil)
+        #expect(sample.identified(at: 0).startTime == nil)
+        let current = sample.identified(at: mach_absolute_time())
+        #expect(current.startTime != nil)
+        #expect(current.startTime == ProcessIdentity.startTime(of: getpid()))
+        #expect(ProcessIdentity.auditToken(for: getpid()) != nil)
+    }
+}

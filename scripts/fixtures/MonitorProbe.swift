@@ -175,6 +175,58 @@ struct MonitorProbe {
         precondition(controls.bounds.height == expanded)
     }
 
+    // Exercise the real controls in the disposable defaults suite. Leave the
+    // module stopped so editing the target can never initiate a network check.
+    static func checkNetworkPreferences() {
+        let store = Kit.Store.shared
+        let totals = Data(#"{"total":{"upload":55555,"download":99999},"lastReset":0}"#.utf8)
+        store.set(key: "Network_usageTotals", value: totals)
+        let network = ResourceMonitorKind.network.makeModule()
+        network.configureNetwork(publicIP: false, connectivity: true)
+        let controls = network.settingsView(for: 0)!
+        let reset = controls.descendants.compactMap { $0 as? NSPopUpButton }.first {
+            $0.action.map(NSStringFromSelector) == "toggleUsageReset:"
+        }!
+        reset.selectItem(at: reset.indexOfItem(withRepresentedObject: "At start"))
+        reset.sendAction(reset.action, to: reset.target)
+        precondition(store.string(key: "Network_usageReset", defaultValue: "") == "At start")
+        precondition(store.data(key: "Network_usageTotals") == totals)
+
+        let field = controls.descendants.compactMap { $0 as? NSTextField }.first {
+            $0.identifier?.rawValue == "ICMP"
+        }!
+        let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 700),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.contentView = controls
+        let original = field.stringValue
+        func edit(_ text: String) -> NSTextView {
+            precondition(host.makeFirstResponder(field))
+            let editor = field.currentEditor() as! NSTextView
+            editor.selectAll(nil)
+            editor.insertText(text, replacementRange: editor.selectedRange())
+            return editor
+        }
+        let draft = edit("partial.invalid")
+        precondition(!store.exist(key: "Network_HTTPHost"))
+        draft.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        precondition(field.stringValue == original && !store.exist(key: "Network_HTTPHost"))
+        let final = edit("complete.invalid")
+        final.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        precondition(store.string(key: "Network_HTTPHost", defaultValue: "") == "complete.invalid")
+        host.close()
+        network.terminate()
+
+        let restarted = ResourceMonitorKind.network.makeModule()
+        let data = store.data(key: "Network_usageTotals")!
+        let saved = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+        precondition(saved["total"] as? [String: Int] == ["upload": 0, "download": 0])
+        restarted.terminate()
+        store.resetPreferences()
+        store.remove("Network_usageTotals")
+        print("PASS network reset on startup only and target editing, cancel and commit")
+    }
+
     static func checkWidgetSelection(_ controls: NSView, module: Kit.Module) {
         let picker = controls.descendants.compactMap { $0 as? NSPopUpButton }.first {
             $0.action.map(NSStringFromSelector) == "changeWidget:"
@@ -292,6 +344,13 @@ struct MonitorProbe {
         }
         if kind == .disk {
             let disk = module.settingsView(for: 0)!
+            let volume = disk.descendants.compactMap { $0 as? NSPopUpButton }.first {
+                $0.action.map(NSStringFromSelector) == "handleSelection:"
+            }!
+            let selectedID = volume.selectedItem!.representedObject as! String
+            precondition(!selectedID.isEmpty)
+            volume.sendAction(volume.action, to: volume.target)
+            precondition(Store.shared.string(key: "Disk_diskUUID", defaultValue: "") == selectedID)
             let toggle = disk.descendants.compactMap { $0 as? NSSwitch }.first {
                 $0.action.map(NSStringFromSelector) == "toggleSMART:"
             }!
@@ -412,6 +471,7 @@ struct MonitorProbe {
         app.mainMenu = NSMenu(title: "Main Menu")
         app.mainMenu?.addItem(withTitle: "Cat", action: nil, keyEquivalent: "")
         app.finishLaunching()
+        checkNetworkPreferences()
         var modules: [ResourceMonitorKind: Kit.Module] = [:]
         let service = ResourceMonitorService { kind in
             let module = kind.makeModule() as! Kit.Module

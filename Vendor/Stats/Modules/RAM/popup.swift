@@ -290,11 +290,8 @@ internal class Popup: PopupWrapper {
     }
 
     private func renderProcesses(_ list: [TopProcess]) {
-        if list.count != self.processes?.count { self.processes?.clear() }
-
-        for i in 0..<list.count {
-            let process = list[i]
-            self.processes?.set(i, process, [Units(bytes: Int64(process.usage)).getReadableMemory(style: .memory)])
+        self.processes?.update(list) { process in
+            ([Units(bytes: Int64(process.usage)).getReadableMemory(style: .memory)], nil)
         }
     }
 

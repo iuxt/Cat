@@ -350,9 +350,7 @@ public struct TopProcess: Codable, Process_p {
     public var pid: Int
     public var name: String
     public var usage: Double
-    public var icon: NSImage {
-        get { ProcessIconCache.shared.icon(for: self.pid) }
-    }
+    public var startTime: UInt64?
 
     public init(pid: Int, name: String, usage: Double) {
         self.pid = pid
@@ -494,11 +492,23 @@ public extension UnitTemperature {
         if let cached = self.systemCache {
             return cached
         }
-        let measureFormatter = MeasurementFormatter()
-        let measurement = Measurement(value: 0, unit: UnitTemperature.celsius)
-        let unit: UnitTemperature = measureFormatter.string(from: measurement).hasSuffix("C") ? .celsius : .fahrenheit
+        let unit = systemUnit(for: .current)
         self.systemCache = unit
         return unit
+    }
+
+    internal static func systemUnit(for locale: Locale) -> UnitTemperature {
+        if #available(macOS 13, *) {
+            return UnitTemperature(forLocale: locale)
+        }
+        // Kit also targets macOS 12. Compare like-for-like localized strings
+        // because the Celsius symbol is not always written with a Latin C.
+        let formatter = MeasurementFormatter()
+        formatter.locale = locale
+        let zero = Measurement(value: 0, unit: UnitTemperature.celsius)
+        let preferred = formatter.string(from: zero)
+        formatter.unitOptions = .providedUnit
+        return preferred == formatter.string(from: zero) ? .celsius : .fahrenheit
     }
 
     static var current: UnitTemperature {
