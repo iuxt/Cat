@@ -7,61 +7,72 @@
 
 import AppKit
 import FinderSync
+import Observation
 import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum GeneralSettingsSection {
-    case startup, management
-}
-
 @available(macOS 27, *)
 struct GeneralSettingsTabView: View {
-    var section: GeneralSettingsSection = .startup
-    var finderExtensionStatus: FinderExtensionStatus = .unknown
-    @AppLog(category: "settings-general")
-    private var logger
-
-    @EnvironmentObject private var appState: AppState
-    @State private var managingSettings = false
-    @State private var managementMessage: String?
-    @State private var managementFailed = false
-    @State private var confirmingReset = false
-    @State private var backupToImport: URL?
-
+    let finderExtensionStatus: FinderExtensionStatus
     @AppStorage(PreferenceKeys.showMenuBarExtra, store: .group) private var showMenuBarExtra = true
 
     var body: some View {
-        Group {
-            switch section {
-            case .startup:
-                SettingsSection(
-                    "Startup & Menu Bar",
-                    footer: "Hiding the Cat tools icon leaves monitoring charts visible. Reopen Cat to access settings."
-                ) {
-                    SettingsRow {
-                        LaunchAtLogin.Toggle { Text(appLocalized: "Launch at login") }
-                    }
-                    SettingsRow {
-                        SettingsSwitch("Show Cat tools icon in menu bar", isOn: $showMenuBarExtra)
-                    }
+        SettingsSection(
+            "Startup & Menu Bar",
+            footer: "Hiding the Cat tools icon leaves monitoring charts visible. Reopen Cat to access settings."
+        ) {
+            SettingsRow {
+                LaunchAtLogin.Toggle { Text(appLocalized: "Launch at login") }
+            }
+            SettingsRow {
+                SettingsSwitch("Show Cat tools icon in menu bar", isOn: $showMenuBarExtra)
+            }
+        }
+        SettingsSection("Finder Extension", footer: finderExtensionStatus.instructions) {
+            SettingsRow {
+                SettingsItemLabel(title: finderExtensionStatus.description) {
+                    Image(systemName: finderExtensionStatus.icon).foregroundStyle(finderExtensionStatus.color)
                 }
-                SettingsSection("Finder Extension", footer: finderExtensionStatus.instructions) {
-                    SettingsRow {
-                        SettingsItemLabel(title: finderExtensionStatus.description) {
-                            Image(systemName: finderExtensionStatus.icon).foregroundStyle(finderExtensionStatus.color)
-                        }
-                        Spacer()
-                        Button(AppLocalization.localized("Open System Settings"), action: FinderExtensionStatus.openSystemSettings)
-                    }
-                }
-            case .management:
-                management
+                Spacer()
+                Button(AppLocalization.localized("Open System Settings"), action: FinderExtensionStatus.openSystemSettings)
             }
         }
     }
+}
 
-    private var management: some View {
+// Backup and log operations may outlive the settings page that started them.
+@MainActor @Observable
+final class SettingsManagementState {
+    @ObservationIgnored @AppLog(category: "settings-general") private var logger
+    private(set) var isBusy = false
+    private(set) var message: String?
+    private(set) var failed = false
+
+    func perform(_ operation: @escaping @MainActor () async throws -> String) {
+        guard !isBusy else { return }
+        isBusy = true
+        Task { @MainActor in
+            defer { isBusy = false }
+            do {
+                message = try await operation()
+                failed = false
+            } catch {
+                message = error.localizedDescription
+                failed = true
+                logger.error("Settings operation failed: \(error.localizedDescription)")
+            }
+        }
+    }
+}
+
+struct SettingsManagementView: View {
+    let state: SettingsManagementState
+    @EnvironmentObject private var appState: AppState
+    @State private var confirmingReset = false
+    @State private var backupToImport: URL?
+
+    var body: some View {
         Group {
             SettingsSection(
                 "Backup",
@@ -78,7 +89,7 @@ struct GeneralSettingsTabView: View {
                     Button(AppLocalization.localized("Import…"), action: chooseSettingsBackup)
                 }
             }
-            .disabled(managingSettings)
+            .disabled(state.isBusy)
 
             SettingsSection("Maintenance") {
                 SettingsRow {
@@ -92,14 +103,14 @@ struct GeneralSettingsTabView: View {
                     Button(AppLocalization.localized("Reset All Settings…")) { confirmingReset = true }
                 }
             }
-            .disabled(managingSettings)
+            .disabled(state.isBusy)
 
-            if managingSettings {
+            if state.isBusy {
                 ProgressView(AppLocalization.localized("Working on settings…"))
                     .controlSize(.small)
-            } else if let managementMessage {
-                Label(managementMessage, systemImage: managementFailed ? "exclamationmark.triangle" : "checkmark.circle")
-                    .foregroundStyle(managementFailed ? Color.orange : Color.secondary)
+            } else if let message = state.message {
+                Label(message, systemImage: state.failed ? "exclamationmark.triangle" : "checkmark.circle")
+                    .foregroundStyle(state.failed ? Color.orange : Color.secondary)
                     .textSelection(.enabled)
             }
         }
@@ -125,9 +136,9 @@ struct GeneralSettingsTabView: View {
         let savePanel = NSSavePanel()
         savePanel.allowedContentTypes = [.propertyList]
         savePanel.nameFieldStringValue = "Cat_Settings.plist"
-        savePanel.begin { response in
+        savePanel.begin { [state, appState] response in
             guard response == .OK, let url = savePanel.url else { return }
-            performManagement {
+            state.perform {
                 try await appState.exportSettings(to: url)
                 return AppLocalization.localized("Settings exported. OpenPGP keys are not included.")
             }
@@ -146,7 +157,7 @@ struct GeneralSettingsTabView: View {
     }
 
     private func importSettings(from url: URL) {
-        performManagement {
+        state.perform { [appState] in
             try await appState.restoreSettings(from: url)
             return AppLocalization.localized("Settings imported.")
         }
@@ -156,9 +167,9 @@ struct GeneralSettingsTabView: View {
         let savePanel = NSSavePanel()
         savePanel.allowedContentTypes = [.plainText]
         savePanel.nameFieldStringValue = "Cat_Log.txt"
-        savePanel.begin { response in
+        savePanel.begin { [state] response in
             guard response == .OK, let url = savePanel.url else { return }
-            performManagement {
+            state.perform {
                 try await LogExporter.export(to: url)
                 return AppLocalization.localized("Logs exported.")
             }
@@ -166,30 +177,11 @@ struct GeneralSettingsTabView: View {
     }
 
     private func resetAllSettings() {
-        performManagement {
+        state.perform { [appState] in
             try appState.resetSettings()
             return AppLocalization.localized("Default settings restored.")
         }
     }
-
-    private func performManagement(operation: @escaping @MainActor () async throws -> String) {
-        guard !managingSettings else { return }
-        managingSettings = true
-        Task { @MainActor in
-            defer {
-                managingSettings = false
-            }
-            do {
-                managementMessage = try await operation()
-                managementFailed = false
-            } catch {
-                managementMessage = error.localizedDescription
-                managementFailed = true
-                logger.error("Settings operation failed: \(error.localizedDescription)")
-            }
-        }
-    }
-
 }
 
 // MARK: - Finder 扩展状态

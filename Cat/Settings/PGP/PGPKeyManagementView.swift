@@ -2,28 +2,26 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct PGPKeyManagementView: View {
-    private enum KeyFilter: String, CaseIterable {
+/// The settings window retains list metadata and in-flight operations when the page is evicted.
+@MainActor @Observable
+final class PGPKeyManagementState {
+    enum KeyFilter: String, CaseIterable {
         case all = "All Keys"
         case secret = "Keys With a Private Key"
         case publicOnly = "Public Keys Only"
     }
 
-    @Environment(\.isSettingsPageActive) private var isActive
-    @State private var keys: [PGPKey] = []
-    @State private var search = ""
-    @State private var filter = KeyFilter.all
-    @State private var selection: Set<PGPKey.ID> = []
-    @State private var details: PGPKey?
-    @State private var keysToDelete: [PGPKey]?
-    @State private var importing = false
-    @State private var generating = false
-    @State private var busy = false
-    @State private var loadError: String?
-    @State private var operationError: String?
-    @State private var feedback: String?
+    private(set) var keys: [PGPKey] = []
+    let tablePosition = KeyTablePosition()
+    var search = ""
+    var filter = KeyFilter.all
+    var selection: Set<PGPKey.ID> = []
+    private(set) var busy = false
+    private(set) var loadError: String?
+    var operationError: String?
+    var feedback: String?
 
-    private var filteredKeys: [PGPKey] {
+    var filteredKeys: [PGPKey] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         let hexQuery = query.filter { !$0.isWhitespace }
         return keys.filter { key in
@@ -34,41 +32,175 @@ struct PGPKeyManagementView: View {
         }
     }
 
+    func refresh(selecting fingerprint: String? = nil) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            await reloadKeys()
+            if let fingerprint, keys.contains(where: { $0.id == fingerprint }) { selection = [fingerprint] }
+            busy = false
+        }
+    }
+
+    private func reloadKeys() async {
+        loadError = nil
+        do {
+            keys = try await PGPService.keys()
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    func importFiles(_ files: [URL]) {
+        guard !busy, !files.isEmpty else { return }
+        busy = true
+        feedback = nil
+        Task {
+            var accepted = 0
+            var failures: [String] = []
+            for file in files {
+                do {
+                    try await PGPService.importKeys(from: file)
+                    accepted += 1
+                } catch {
+                    failures.append(file.lastPathComponent + "\n" + error.localizedDescription)
+                }
+            }
+            await reloadKeys()
+            if accepted > 0 {
+                feedback = String(format: AppLocalization.localized("Processed %lld key files."), Int64(accepted))
+            }
+            if !failures.isEmpty { operationError = failures.joined(separator: "\n\n") }
+            busy = false
+        }
+    }
+
+    func exportKeys(_ selected: [PGPKey], to destination: URL) {
+        guard !busy, !selected.isEmpty else { return }
+        busy = true
+        feedback = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await PGPService.exportPublicKeys(selected.map(\.fingerprint), to: destination)
+                feedback = selected.count == 1
+                    ? AppLocalization.localized("Public key exported.")
+                    : String(format: AppLocalization.localized("Exported %lld public keys."), Int64(selected.count))
+            } catch {
+                operationError = error.localizedDescription
+            }
+        }
+    }
+
+    func deleteKeys(_ selected: [PGPKey]) {
+        guard !busy, !selected.isEmpty else { return }
+        busy = true
+        feedback = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await PGPService.deleteKeys(selected.map(\.fingerprint))
+                selection.subtract(selected.map(\.id))
+                feedback = selected.count == 1
+                    ? AppLocalization.localized("PGP key deleted.")
+                    : String(format: AppLocalization.localized("Deleted %lld PGP keys."), Int64(selected.count))
+            } catch {
+                operationError = error.localizedDescription
+            }
+            await reloadKeys()
+        }
+    }
+}
+
+/// SwiftUI Table uses an AppKit clip view and ignores ScrollPosition.
+/// Resolve it from a cell once, without walking private view hierarchies.
+@MainActor
+final class KeyTablePosition {
+    private weak var scroll: NSScrollView?
+    private var origin: NSPoint?
+
+    func save() {
+        if let scroll { origin = scroll.contentView.bounds.origin }
+    }
+
+    func attach(_ view: NSScrollView) {
+        guard scroll !== view else { return }
+        scroll = view
+        guard let origin else { return }
+        Task { @MainActor [weak view] in
+            guard let view, view.window != nil else { return }
+            view.contentView.scroll(to: origin)
+            view.reflectScrolledClipView(view.contentView)
+        }
+    }
+}
+
+struct KeyTableAnchor: NSViewRepresentable {
+    let position: KeyTablePosition
+
+    final class Anchor: NSView {
+        var position: KeyTablePosition?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil, let scroll = enclosingScrollView { position?.attach(scroll) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.position = position
+        return view
+    }
+
+    func updateNSView(_ view: Anchor, context: Context) {}
+}
+
+struct PGPKeyManagementView: View {
+    @Bindable var state: PGPKeyManagementState
+    @Environment(\.isSettingsPageActive) private var isActive
+    @State private var details: PGPKey?
+    @State private var keysToDelete: [PGPKey]?
+    @State private var importing = false
+    @State private var generating = false
+
     var body: some View {
-        let rows = filteredKeys
-        let selected = rows.filter { selection.contains($0.id) }
+        let rows = state.filteredKeys
+        let selected = rows.filter { state.selection.contains($0.id) }
         VStack(alignment: .leading, spacing: 12) {
             toolbar(selected: selected)
             searchBar
             keyTable(rows)
                 .onDeleteCommand {
-                    if !busy, !selected.isEmpty { keysToDelete = selected }
+                    if !state.busy, !selected.isEmpty { keysToDelete = selected }
                 }
-            if let loadError {
+            if let loadError = state.loadError {
                 Label(loadError, systemImage: "exclamationmark.circle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            if let feedback {
+            if let feedback = state.feedback {
                 Label(feedback, systemImage: "checkmark.circle")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
         }
-        .onChange(of: isActive, initial: true) { if isActive { refresh() } }
-        .onChange(of: rows.map(\.id)) { _, ids in selection.formIntersection(ids) }
+        .onChange(of: isActive, initial: true) {
+            if isActive { state.refresh() }
+            else { state.tablePosition.save() }
+        }
+        .onChange(of: rows.map(\.id), initial: true) { _, ids in state.selection.formIntersection(ids) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let files): importFiles(files)
-            case .failure(let error): operationError = error.localizedDescription
+            case .success(let files): state.importFiles(files)
+            case .failure(let error): state.operationError = error.localizedDescription
             }
         }
         .sheet(isPresented: $generating) {
             GeneratePGPKeySheet { fingerprint in
-                search = ""
-                filter = .all
-                feedback = AppLocalization.localized("PGP key pair generated.")
-                refresh(selecting: fingerprint)
+                state.search = ""
+                state.filter = .all
+                state.feedback = AppLocalization.localized("PGP key pair generated.")
+                state.refresh(selecting: fingerprint)
             }
         }
         .sheet(item: $details) { PGPKeyDetailsSheet(key: $0) }
@@ -77,17 +209,17 @@ struct PGPKeyManagementView: View {
             set: { if !$0 { keysToDelete = nil } }
         ), presenting: keysToDelete) { selected in
             Button(AppLocalization.localized("Cancel"), role: .cancel) {}
-            Button(AppLocalization.localized("Delete"), role: .destructive) { deleteKeys(selected) }
+            Button(AppLocalization.localized("Delete"), role: .destructive) { state.deleteKeys(selected) }
         } message: { selected in
             Text(deletionMessage(for: selected))
         }
         .alert(Text(appLocalized: "The PGP operation failed."), isPresented: Binding(
-            get: { operationError != nil },
-            set: { if !$0 { operationError = nil } }
+            get: { isActive && state.operationError != nil },
+            set: { if !$0 { state.operationError = nil } }
         )) {
-            Button(AppLocalization.localized("OK"), role: .cancel) { operationError = nil }
+            Button(AppLocalization.localized("OK"), role: .cancel) { state.operationError = nil }
         } message: {
-            Text(operationError ?? "")
+            Text(state.operationError ?? "")
         }
     }
 
@@ -97,22 +229,22 @@ struct PGPKeyManagementView: View {
                 generating = true
             }
             .buttonStyle(.borderedProminent)
-            .disabled(busy)
+            .disabled(state.busy)
             Button(AppLocalization.localized("Import Keys…"), systemImage: "square.and.arrow.down") {
                 importing = true
             }
-            .disabled(busy)
+            .disabled(state.busy)
             Spacer(minLength: 4)
-            if busy {
+            if state.busy {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel(AppLocalization.localized("Working…"))
             }
             if selected.count > 1 {
                 exportButton(for: selected)
-                    .disabled(busy)
+                    .disabled(state.busy)
                 deleteButton(for: selected)
                     .labelStyle(.iconOnly)
-                    .disabled(busy)
+                    .disabled(state.busy)
             } else {
                 Menu {
                     keyActions(for: selected)
@@ -120,36 +252,39 @@ struct PGPKeyManagementView: View {
                     Label(AppLocalization.localized("Key Actions"), systemImage: "ellipsis.circle")
                         .labelStyle(.iconOnly)
                 }
-                .disabled(busy || selected.isEmpty)
+                .disabled(state.busy || selected.isEmpty)
             }
             Button {
-                refresh()
+                state.refresh()
             } label: {
                 Image(systemName: "arrow.clockwise")
             }
             .help(AppLocalization.localized("Refresh"))
             .accessibilityLabel(AppLocalization.localized("Refresh"))
-            .disabled(busy)
+            .disabled(state.busy)
         }
     }
 
     private var searchBar: some View {
         HStack(spacing: 12) {
-            CatSearchField(title: AppLocalization.localized("Search by name, email, key ID, or fingerprint"), text: $search)
-            Picker(AppLocalization.localized("Key Type"), selection: $filter) {
-                ForEach(KeyFilter.allCases, id: \.self) { Text(appLocalized: $0.rawValue).tag($0) }
+            CatSearchField(title: AppLocalization.localized("Search by name, email, key ID, or fingerprint"), text: $state.search)
+            Picker(AppLocalization.localized("Key Type"), selection: $state.filter) {
+                ForEach(PGPKeyManagementState.KeyFilter.allCases, id: \.self) { Text(appLocalized: $0.rawValue).tag($0) }
             }
             .labelsHidden()
         }
-        .disabled(keys.isEmpty)
+        .disabled(state.keys.isEmpty)
     }
 
     private func keyTable(_ rows: [PGPKey]) -> some View {
-        Table(rows, selection: $selection) {
+        Table(rows, selection: $state.selection) {
             TableColumn(AppLocalization.localized("Name")) { key in
                 Label(key.name, systemImage: key.hasSecret ? "key.fill" : "key")
                     .lineLimit(1)
                     .help(key.name)
+                    .background {
+                        if key.id == rows.first?.id { KeyTableAnchor(position: state.tablePosition) }
+                    }
             }
             .width(min: 80, ideal: 88)
             TableColumn(AppLocalization.localized("Email")) { key in
@@ -175,16 +310,16 @@ struct PGPKeyManagementView: View {
             .width(min: 100, ideal: 104)
         }
         .contextMenu(forSelectionType: PGPKey.ID.self) { selection in
-            if !busy {
+            if !state.busy {
                 keyActions(for: rows.filter { selection.contains($0.id) })
             }
         } primaryAction: { selection in
-            if !busy, selection.count == 1, let id = selection.first { details = rows.first { $0.id == id } }
+            if !state.busy, selection.count == 1, let id = selection.first { details = rows.first { $0.id == id } }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay {
-            if rows.isEmpty && !busy && loadError == nil {
-                SettingsEmptyState(title: keys.isEmpty ? "No OpenPGP Keys" : "No Matching Keys", symbol: "key")
+            if rows.isEmpty && !state.busy && state.loadError == nil {
+                SettingsEmptyState(title: state.keys.isEmpty ? "No OpenPGP Keys" : "No Matching Keys", symbol: "key")
             }
         }
     }
@@ -210,49 +345,6 @@ struct PGPKeyManagementView: View {
         }
     }
 
-    private func refresh(selecting fingerprint: String? = nil) {
-        guard !busy else { return }
-        busy = true
-        Task {
-            await reloadKeys()
-            if let fingerprint, keys.contains(where: { $0.id == fingerprint }) { selection = [fingerprint] }
-            busy = false
-        }
-    }
-
-    private func reloadKeys() async {
-        loadError = nil
-        do {
-            keys = try await PGPService.keys()
-        } catch {
-            loadError = error.localizedDescription
-        }
-    }
-
-    private func importFiles(_ files: [URL]) {
-        guard !busy, !files.isEmpty else { return }
-        busy = true
-        feedback = nil
-        Task {
-            var accepted = 0
-            var failures: [String] = []
-            for file in files {
-                do {
-                    try await PGPService.importKeys(from: file)
-                    accepted += 1
-                } catch {
-                    failures.append(file.lastPathComponent + "\n" + error.localizedDescription)
-                }
-            }
-            await reloadKeys()
-            if accepted > 0 {
-                feedback = String(format: AppLocalization.localized("Processed %lld key files."), Int64(accepted))
-            }
-            if !failures.isEmpty { operationError = failures.joined(separator: "\n\n") }
-            busy = false
-        }
-    }
-
     private func exportButton(for selected: [PGPKey]) -> some View {
         let title = selected.count == 1
             ? AppLocalization.localized("Export Public Key…")
@@ -261,25 +353,13 @@ struct PGPKeyManagementView: View {
     }
 
     private func exportKeys(_ selected: [PGPKey], title: String) {
-        guard !busy, let first = selected.first else { return }
+        guard !state.busy, let first = selected.first else { return }
         let panel = NSSavePanel()
         panel.title = title
         panel.allowedContentTypes = [UTType(filenameExtension: "asc") ?? .plainText]
         panel.nameFieldStringValue = selected.count == 1 ? first.keyID + ".asc" : "public-keys.asc"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
-        busy = true
-        feedback = nil
-        Task {
-            defer { busy = false }
-            do {
-                try await PGPService.exportPublicKeys(selected.map(\.fingerprint), to: destination)
-                feedback = selected.count == 1
-                    ? AppLocalization.localized("Public key exported.")
-                    : String(format: AppLocalization.localized("Exported %lld public keys."), Int64(selected.count))
-            } catch {
-                operationError = error.localizedDescription
-            }
-        }
+        state.exportKeys(selected, to: destination)
     }
 
     private func deleteButton(for selected: [PGPKey]) -> some View {
@@ -303,25 +383,6 @@ struct PGPKeyManagementView: View {
         }
         let message = "Delete the %lld selected PGP keys? This will also delete the private keys for %lld of them. Back up the private keys first so you can still decrypt your files."
         return String(format: AppLocalization.localized(message), Int64(selected.count), Int64(privateCount))
-    }
-
-    private func deleteKeys(_ selected: [PGPKey]) {
-        guard !busy, !selected.isEmpty else { return }
-        busy = true
-        feedback = nil
-        Task {
-            defer { busy = false }
-            do {
-                try await PGPService.deleteKeys(selected.map(\.fingerprint))
-                selection.subtract(selected.map(\.id))
-                feedback = selected.count == 1
-                    ? AppLocalization.localized("PGP key deleted.")
-                    : String(format: AppLocalization.localized("Deleted %lld PGP keys."), Int64(selected.count))
-            } catch {
-                operationError = error.localizedDescription
-            }
-            await reloadKeys()
-        }
     }
 }
 

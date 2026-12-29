@@ -51,31 +51,44 @@ enum Tabs: String, CaseIterable, Identifiable {
 
     @MainActor func matches(_ search: String) -> Bool {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return true }
-        if self == .archiveAssociations || self == .pgpAssociations {
-            let formats = self == .archiveAssociations ? FileAssociationFormat.archives : FileAssociationFormat.pgp
-            if formats.contains(where: { $0.id.localizedStandardContains(query) }) { return true }
-        }
-        if monitorKind?.settingsPane(matching: query) != nil { return true }
-        let keywords: [String] = switch self {
+        return query.isEmpty || Self.searchText[self]?.localizedStandardContains(query) == true
+            || monitorKind?.settingsPane(matching: query) != nil
+    }
+
+    // English labels and their translations are fixed for the lifetime of the app.
+    // Keep each label on its own line so a phrase cannot span adjacent controls.
+    @MainActor private static let searchText = Dictionary(uniqueKeysWithValues: allCases.map { tab in
+        let keys = [tab.titleKey, tab.module.titleKey] + tab.searchKeys
+        var labels = keys.flatMap { [$0, AppLocalization.localized($0)] }
+        if tab == .archiveAssociations { labels += FileAssociationFormat.archives.map(\.id) }
+        if tab == .pgpAssociations { labels += FileAssociationFormat.pgp.map(\.id) }
+        return (tab, labels.joined(separator: "\n"))
+    })
+
+    @MainActor private var searchKeys: [String] {
+        switch self {
         case .general: ["Startup & Menu Bar", "Finder Extension", "Launch at login", "Show Cat tools icon in menu bar"]
         case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors: ["Menu Bar"]
-        case .management: ["Backup", "Export Settings", "Import Settings", "Logs", "Reset All Settings…"]
-        case .actions: ActionSettingsGroup.common.defaults.map(\.name)
-        case .archiveMenu: ActionSettingsGroup.archives.defaults.map(\.name)
-        case .archives: ["Compression Level", "Compression CPU Threads", "Exclude Files", "Archive Format"]
-        case .apps: ["Add App", "Toolbar", "Context Menu", "Icon Style"]
-        case .newFile: ["File Types", "Choose Template File", "Default Open App"]
-        case .cdirs: ["Add Folder", "Enable common folders"]
-        case .inputMethods: ["Default Input Method", "Remember input method for each application"]
-        case .inputRules: ["Add Application…"]
-        case .archiveAssociations, .pgpAssociations: ["File Associations"]
+        case .management: ["Backup", "Export Settings", "Import Settings", "Logs", "Export Logs…", "Reset All Settings…"]
+        case .actions: ["Collapse actions menu", "Menu Items", "Restore Defaults"] + ActionSettingsGroup.common.defaults.map(\.name)
+        case .archiveMenu: ["Collapse compression and extraction menu", "Menu Items", "Restore Defaults"]
+            + ActionSettingsGroup.archives.defaults.map(\.name)
+        case .archives: ["Compression Level", "Compression CPU Threads", "Exclude Files", "Archive Format",
+                         "Exclude matching files", "Exclusion List", "Reset Compression Settings…"]
+        case .apps: ["Add App", "Toolbar", "Context Menu", "Icon Style", "Collapse apps menu", "Menu Preview"]
+        case .newFile: ["File Types", "Choose Template File", "Default Open App", "Collapse new file menu",
+                        "Add File Type", "Edit File Type", "Delete File Type", "Restore Defaults"]
+        case .cdirs: ["Add Folder", "Enable common folders", "Collapse common folders menu", "Remove Folder"]
+        case .inputMethods: ["Automatically switch input methods", "Default Input Method", "Current Input Method",
+                             "Refresh Input Methods", "Remember input method for each application"]
+        case .inputRules: ["Add Application…", "Assigned Input Methods", "Enable Automatic Switching", "Remove Rule"]
+        case .archiveAssociations: ["File Associations", "Archive Formats", "Associate Selected Formats"]
+        case .pgpAssociations: ["File Associations", "PGP Formats", "Set as Default"]
         case .pgpKeys: ["Import Keys…", "New Key Pair…", "Export Public Key…"]
-        case .pgpPreferences: ["PGP Encryption", "PGP Decryption", "Signature Verification", "Keyring Directory"]
+        case .pgpPreferences: ["PGP Encryption", "PGP Decryption", "Signature Verification", "Keyring Directory",
+                               "Encrypted File Format", "Encrypt each file separately by default",
+                               FileTool.encrypt.rawValue, FileTool.verify.rawValue, FileTool.decrypt.rawValue]
         case .about: ["Check for Updates"]
-        }
-        return ([titleKey, module.titleKey] + keywords).contains { key in
-            key.localizedStandardContains(query) || AppLocalization.localized(key).localizedStandardContains(query)
         }
     }
 
@@ -157,10 +170,30 @@ struct SettingsSidebarSection: Identifiable {
     let tabs: [Tabs]
     var id: SettingsModule { module }
 
+    @MainActor private static let all = SettingsModule.allCases.map { Self(module: $0, tabs: $0.tabs) }
+
     @MainActor static func matching(_ search: String) -> [Self] {
-        SettingsModule.allCases.compactMap { module in
-            let tabs = module.tabs.filter { $0.matches(search) }
-            return tabs.isEmpty ? nil : Self(module: module, tabs: tabs)
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return all }
+        return all.compactMap { section in
+            let tabs = section.tabs.filter { $0.matches(query) }
+            return tabs.isEmpty ? nil : Self(module: section.module, tabs: tabs)
         }
+    }
+
+    // Preserve sidebar order for browsing. Return should prefer a page named
+    // by the query over an earlier keyword, e.g. CPU over Compression CPU Threads.
+    @MainActor static func preferredTab(for search: String) -> Tabs? {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return nil }
+        if let monitor = ResourceMonitorKind.settingsAbbreviations[query.uppercased()] {
+            return monitor.settingsTab
+        }
+        let sections = matching(query)
+        let exact = sections.lazy.flatMap(\.tabs).first { tab in
+            tab.titleKey.localizedCaseInsensitiveCompare(query) == .orderedSame
+                || AppLocalization.localized(tab.titleKey).localizedCaseInsensitiveCompare(query) == .orderedSame
+        }
+        return exact ?? sections.first?.tabs.first
     }
 }

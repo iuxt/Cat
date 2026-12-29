@@ -193,6 +193,18 @@ struct SettingsEmptyState: View {
     }
 }
 
+@Observable
+final class SettingsPageState {
+    @ObservationIgnored var offset: CGFloat = 0
+    var reordering = false
+    private(set) var revealRequest = 0
+
+    func reveal() {
+        offset = 0
+        revealRequest += 1
+    }
+}
+
 struct SettingsCollection<Item: Identifiable, Actions: View, Row: View>: View where Item.ID == String {
     let title: String
     let items: [Item]
@@ -203,13 +215,14 @@ struct SettingsCollection<Item: Identifiable, Actions: View, Row: View>: View wh
     var groupTitle: (Item) -> String? = { _ in nil }
     @ViewBuilder var row: (Item, Bool) -> Row
 
-    @State private var reordering = false
+    @Environment(SettingsPageState.self) private var page
     @Namespace private var reorderSpace
     @GestureState private var dragLocation: CGPoint?
     @State private var rowFrames: [String: CGRect] = [:]
     private var canReorder: Bool { move != nil && items.count > 1 }
 
     var body: some View {
+        let reordering = page.reordering
         SettingsSection(
             title: title,
             footer: reordering && canReorder ? "Drag the handles or use the arrows to reorder items." : nil
@@ -217,10 +230,10 @@ struct SettingsCollection<Item: Identifiable, Actions: View, Row: View>: View wh
             HStack(spacing: 8) {
                 if canReorder {
                     if reordering {
-                        Button(AppLocalization.localized("Done")) { reordering = false }
+                        Button(AppLocalization.localized("Done")) { page.reordering = false }
                             .keyboardShortcut(.cancelAction)
                     } else {
-                        Button(AppLocalization.localized("Reorder")) { reordering = true }
+                        Button(AppLocalization.localized("Reorder")) { page.reordering = true }
                     }
                 }
                 if !reordering || !canReorder { actions() }
@@ -249,8 +262,8 @@ struct SettingsCollection<Item: Identifiable, Actions: View, Row: View>: View wh
             }
         }
         .coordinateSpace(.named(reorderSpace))
-        .onChange(of: canReorder) {
-            if !canReorder { reordering = false }
+        .onChange(of: canReorder, initial: true) {
+            if !canReorder { page.reordering = false }
         }
         .onChange(of: reordering) {
             if !reordering { rowFrames.removeAll() }

@@ -144,6 +144,7 @@ struct ArchiveOutlineView: NSViewRepresentable {
     final class Coordinator: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate {
         var parent: ArchiveOutlineView
         weak var outline: NSOutlineView?
+        var summaryTask: Task<Void, Never>?
         var snapshot = ArchiveBrowserOutline()
         var nodes: [String: Node] = [:]
         var expandedIDs: Set<String> = []
@@ -293,7 +294,9 @@ struct ArchiveOutlineView: NSViewRepresentable {
             if node.entry.isDirectory {
                 if sender.isItemExpanded(node) { sender.collapseItem(node) }
                 else { sender.expandItem(node) }
-            } else if parent.model.hasCurrentPreview { parent.quickLook() }
+            } else if parent.model.selection == node.entry.id {
+                parent.quickLook()
+            }
         }
     }
 }

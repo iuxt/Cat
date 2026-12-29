@@ -64,8 +64,7 @@ extension ArchiveOutlineView.Coordinator {
                     }
                 }
             } else {
-                let previewable = !model.busy && entry.canPreview && entry.size <= ArchiveBrowserService.previewLimit
-                add("Quick Look", "eye", " ", modifiers: [], enabled: previewable, action: parent.quickLook)
+                add("Quick Look", "eye", " ", modifiers: [], enabled: model.canQuickLook, action: parent.quickLook)
                 let open = add("Open With", "arrow.up.forward.app", enabled: extractable) {}
                 open.submenu = applicationMenu(for: entry)
             }

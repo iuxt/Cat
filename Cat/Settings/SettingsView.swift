@@ -14,6 +14,23 @@ struct SettingsRemoval: Identifiable {
     let undo: () -> Void
 }
 
+/// Keep lightweight state and pending operations per window, independent of
+/// which pages currently have controls mounted.
+private final class SettingsPageStore {
+    let management = SettingsManagementState()
+    let archiveAssociations = FileAssociationState()
+    let pgpAssociations = FileAssociationState()
+    let pgpKeys = PGPKeyManagementState()
+    private var states: [Tabs: SettingsPageState] = [:]
+
+    subscript(tab: Tabs) -> SettingsPageState {
+        if let state = states[tab] { return state }
+        let state = SettingsPageState()
+        states[tab] = state
+        return state
+    }
+}
+
 @available(macOS 27, *)
 struct SettingsView: View {
     @State private var selectedTab: Tabs
@@ -22,6 +39,7 @@ struct SettingsView: View {
     @FocusState private var searchFocused: Bool
     @State private var removal: SettingsRemoval?
     @State private var monitorPane = MonitorSettingsPane.module
+    @State private var pages = SettingsPageStore()
     @State private var finderExtensionStatus: FinderExtensionStatus = .unknown
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var monitors: ResourceMonitorService
@@ -41,13 +59,13 @@ struct SettingsView: View {
         case .inputRules:
             InputMethodSettingsView(section: .applicationRules, removal: $removal)
         case .general:
-            GeneralSettingsTabView(section: .startup, finderExtensionStatus: finderExtensionStatus)
+            GeneralSettingsTabView(finderExtensionStatus: finderExtensionStatus)
         case .monitorCPU, .monitorGPU, .monitorMemory, .monitorDisk, .monitorNetwork, .monitorSensors:
             if let kind = tab.monitorKind {
-                ResourceMonitorSettingsView(kind: kind, pane: $monitorPane)
+                ResourceMonitorSettingsView(kind: kind, pane: $monitorPane, revealRequest: pages[tab].revealRequest)
             }
         case .management:
-            GeneralSettingsTabView(section: .management)
+            SettingsManagementView(state: pages.management)
         case .apps:
             AppsSettingsTabView()
         case .actions:
@@ -57,16 +75,20 @@ struct SettingsView: View {
         case .archiveMenu:
             ArchiveSettingsTabView(section: .contextMenu)
         case .archiveAssociations:
-            ArchiveSettingsTabView(section: .associations)
+            FileAssociationSettingsView(
+                title: "Archive Formats",
+                footer: "Choose formats to open with Cat by default. Double-clicking an associated archive opens the file browser and preview window.",
+                formats: FileAssociationFormat.archives, state: pages.archiveAssociations
+            )
         case .pgpPreferences:
             PGPSettingsView(decryption: decryption)
         case .pgpKeys:
-            PGPKeyManagementView()
+            PGPKeyManagementView(state: pages.pgpKeys)
         case .pgpAssociations:
             FileAssociationSettingsView(
                 title: "PGP Formats",
                 footer: "Double-click an associated file in Finder to open the decryption window.",
-                formats: FileAssociationFormat.pgp
+                formats: FileAssociationFormat.pgp, state: pages.pgpAssociations
             )
         case .newFile:
             NewFileSettingsTabView()
@@ -90,7 +112,7 @@ struct SettingsView: View {
                             .padding(.top, 18)
                             .padding(.bottom, 24)
                     } else {
-                        ScrollView {
+                        SettingsPageScroll(state: pages[tab]) {
                             VStack(alignment: .leading, spacing: 20) {
                                 if finderExtensionStatus == .inactive && tab.showsFinderNotice {
                                     finderExtensionNotice
@@ -161,6 +183,7 @@ struct SettingsView: View {
             search = ""
             searchFocused = false
             visibility = .all
+            pages[kind.settingsTab].reveal()
             monitorPane = .module
             selectedTab = kind.settingsTab
         }
@@ -213,12 +236,13 @@ struct SettingsView: View {
     }
 
     private func submitSearch() {
-        guard !search.isEmpty, let first = sidebarSections.first?.tabs.first else { return }
-        select(first)
+        guard let tab = SettingsSidebarSection.preferredTab(for: search) else { return }
+        select(tab)
     }
 
     private func select(_ tab: Tabs) {
         if let kind = tab.monitorKind {
+            if !search.isEmpty { pages[tab].reveal() }
             monitorPane = kind.settingsPane(matching: search) ?? .module
         }
         selectedTab = tab

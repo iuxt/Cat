@@ -1,6 +1,6 @@
 import AppKit
 
-nonisolated struct ArchiveItemSummary {
+nonisolated struct ArchiveItemSummary: Sendable {
     var files = 0
     var folders = 0
     var size: Int64? = 0
@@ -10,8 +10,13 @@ nonisolated struct ArchiveItemSummary {
     init(_ selection: [ArchiveEntry], in entries: [ArchiveEntry]) {
         let roots = Set(selection.map(\.normalizedPath))
         let hasFolder = selection.contains(where: \.isDirectory)
+        let folder = hasFolder && roots.count == 1 ? roots.first : nil
+        let prefix = folder.map { $0 + "/" }
         for item in hasFolder ? entries : selection {
-            if hasFolder {
+            if let folder, let prefix {
+                let path = item.normalizedPath
+                guard path == folder || path.hasPrefix(prefix) else { continue }
+            } else if hasFolder {
                 var path = item.normalizedPath
                 while !roots.contains(path), let slash = path.lastIndex(of: "/") { path.removeSubrange(slash...) }
                 guard roots.contains(path) else { continue }
@@ -22,6 +27,11 @@ nonisolated struct ArchiveItemSummary {
             size = Self.add(size, item.size)
             packed = Self.add(packed, item.packedSize)
         }
+    }
+
+    @concurrent
+    static func calculate(_ selection: [ArchiveEntry], in entries: [ArchiveEntry]) async -> Self {
+        Self(selection, in: entries)
     }
 
     private static func add(_ a: Int64?, _ b: Int64?) -> Int64? {
@@ -41,9 +51,31 @@ nonisolated struct ArchiveItemSummary {
 }
 
 extension ArchiveOutlineView.Coordinator {
+    // A selected folder can cover the entire archive. Don't stall keyboard
+    // navigation or present a stale confirmation after the selection changes.
+    private func withSummary(_ selection: [ArchiveEntry], present: @escaping (ArchiveItemSummary) -> Void) {
+        summaryTask?.cancel()
+        guard let window = outline?.window, !selection.isEmpty else { return }
+        let model = parent.model
+        let snapshot = model.outline.id
+        let selectedIDs = model.selectedIDs
+        let entries = model.entries
+        summaryTask = Task { [weak self, weak window] in
+            guard !Task.isCancelled else { return }
+            let summary = await ArchiveItemSummary.calculate(selection, in: entries)
+            guard !Task.isCancelled, let self, let window, self.outline?.window === window,
+                  window.isVisible, window.attachedSheet == nil, !model.loading,
+                  model.outline.id == snapshot, model.selectedIDs == selectedIDs else { return }
+            present(summary)
+        }
+    }
+
     func showInfo(_ selection: [ArchiveEntry]) {
+        withSummary(selection) { [weak self] summary in self?.showInfo(selection, summary: summary) }
+    }
+
+    private func showInfo(_ selection: [ArchiveEntry], summary: ArchiveItemSummary) {
         guard let window = outline?.window, let first = selection.first else { return }
-        let summary = ArchiveItemSummary(selection, in: parent.model.entries)
         func size(_ value: Int64?) -> String {
             value.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—"
         }
@@ -65,7 +97,11 @@ extension ArchiveOutlineView.Coordinator {
 
     func confirmDelete(_ selected: [ArchiveEntry]) {
         guard !selected.isEmpty, parent.model.canEdit else { return }
-        let summary = ArchiveItemSummary(selected, in: parent.model.entries)
+        withSummary(selected) { [weak self] summary in self?.confirmDelete(selected, summary: summary) }
+    }
+
+    private func confirmDelete(_ selected: [ArchiveEntry], summary: ArchiveItemSummary) {
+        guard parent.model.canEdit else { return }
         let title = selected.count == 1
             ? String(format: AppLocalization.localized("Delete “%@” from the archive?"), selected[0].name)
             : String(format: AppLocalization.localized("Delete %lld items from the archive?"), Int64(selected.count))

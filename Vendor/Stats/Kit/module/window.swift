@@ -29,25 +29,30 @@ public extension Settings_v {
     }
 }
 
-// Cat owns the segmented picker and scroll view. Keep the native controls alive
-// while switching pages so their targets, selections and shortcut state survive.
+// Cat owns the segmented picker and scroll view. Build only the requested
+// controls, then retain them so selections and shortcut state survive a switch.
 public final class Window {
-    private let pages: [NSView?]
+    private let menuBar: MenuBar
+    private let moduleSettings: Settings_v
+    private let popupSettings: Popup_p
+    private var loadedWidget: widget_t?
+    private lazy var widgetPage: NSView = {
+        if menuBar.widgets.count > 1 {
+            return Self.layout(WidgetSettingsPage(menuBar: menuBar, moduleSettings: moduleSettings))
+        }
+        return Self.layout(menuBar.selected.item.settings())
+    }()
+    private lazy var popupPage = popupSettings.settings().map(Self.layout)
 
     init(menuBar: MenuBar, moduleSettings: Settings_v, popupSettings: Popup_p) {
-        moduleSettings.load(widgets: [menuBar.selected.type])
-        let widgets: NSView
-        if menuBar.widgets.count > 1 {
-            widgets = WidgetSettingsPage(menuBar: menuBar, moduleSettings: moduleSettings)
-        } else {
-            widgets = menuBar.selected.item.settings()
-        }
-        self.pages = [moduleSettings, widgets, popupSettings.settings()]
-
-        for case let stack as NSStackView in self.pages { Self.layout(stack) }
+        self.menuBar = menuBar
+        self.moduleSettings = moduleSettings
+        self.popupSettings = popupSettings
     }
 
-    fileprivate static func layout(_ stack: NSStackView) {
+    @discardableResult
+    fileprivate static func layout(_ page: NSView) -> NSView {
+        guard let stack = page as? NSStackView else { return page }
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.alignment = .leading
         stack.distribution = .fill
@@ -58,16 +63,31 @@ public final class Window {
             }) else { continue }
             section.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
+        return stack
     }
 
     /// The positions are stable even when a module has no widget or popup.
     public func content(for index: Int) -> NSView? {
-        self.pages.indices.contains(index) ? self.pages[index] : nil
+        switch index {
+        case 0:
+            // Changing display modes can change the module's controls. Rebuild
+            // them once on return, even if several modes were tried in between.
+            let widget = menuBar.selected.type
+            if loadedWidget != widget {
+                moduleSettings.load(widgets: [widget])
+                Self.layout(moduleSettings)
+                loadedWidget = widget
+            }
+            return moduleSettings
+        case 1: return widgetPage
+        case 2: return popupPage
+        default: return nil
+        }
     }
 }
 
 // The host retains the page when switching tabs. Keep the picker attached
-// while replacing the current widget's controls and updating module options.
+// while replacing the current widget's controls.
 private final class WidgetSettingsPage: SettingsContainerView {
     private let menuBar: MenuBar
     private let moduleSettings: Settings_v
@@ -112,8 +132,6 @@ private final class WidgetSettingsPage: SettingsContainerView {
               let widget = self.menuBar.widgets.first(where: { $0.type.rawValue == key }),
               widget !== self.menuBar.selected else { return }
         self.menuBar.select(widget)
-        self.moduleSettings.load(widgets: [widget.type])
-        if let stack = self.moduleSettings as? NSStackView { Window.layout(stack) }
         self.loadControls()
         Window.layout(self)
         self.invalidateIntrinsicContentSize()

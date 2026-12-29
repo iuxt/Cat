@@ -112,6 +112,20 @@ extension ArchiveEditorTests {
         #expect(remaining.allSatisfy { $0.isDirectory })
     }
 
+    @Test func folderSummaryMatchesWholePathComponents() async {
+        let folder = ArchiveEntry(path: "root/src/", size: 0, isDirectory: true)
+        let entries = [
+            folder,
+            ArchiveEntry(path: "./root/src/sub/", size: 0, isDirectory: true),
+            ArchiveEntry(path: "root/src/sub/file.txt", size: 7, isDirectory: false),
+            ArchiveEntry(path: "root/src2/file.txt", size: 11, isDirectory: false),
+            ArchiveEntry(path: "other/src/file.txt", size: 13, isDirectory: false)
+        ]
+        let summary = await ArchiveItemSummary.calculate([folder], in: entries)
+        #expect(summary.files == 1 && summary.folders == 2)
+        #expect(summary.size == 7)
+    }
+
     @Test func summaryDoesNotDoubleCountOrReportWholeSolidBlockAsOneFile() throws {
         let entries = try ArchiveReader.parseSevenZipListing("""
         Path = dir/one

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ArchiveSettingsSection {
-    case compression, contextMenu, associations
+    case compression, contextMenu
 }
 
 struct ArchiveSettingsTabView: View {
@@ -42,12 +42,6 @@ struct ArchiveSettingsTabView: View {
             } message: {
                 Text(appLocalized: "This restores the default order, collapses the menu and disables deletion shortcuts.")
             }
-        case .associations:
-            FileAssociationSettingsView(
-                title: "Archive Formats",
-                footer: "Choose formats to open with Cat by default. Double-clicking an associated archive opens the file browser and preview window.",
-                formats: FileAssociationFormat.archives
-            )
         }
     }
 

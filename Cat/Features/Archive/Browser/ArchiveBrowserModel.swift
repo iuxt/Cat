@@ -8,7 +8,17 @@ final class ArchiveBrowserModel: ObservableObject {
     @Published private(set) var entries: [ArchiveEntry] = []
     @Published private(set) var loading = false
     @Published private(set) var error: String?
-    @Published private(set) var needsPassword = false
+    @Published private var archiveNeedsPassword = false
+    @Published private var previewNeedsPassword = false
+    var needsPassword: Bool { archiveNeedsPassword || previewNeedsPassword }
+    @Published var showsPreview = true {
+        didSet {
+            guard showsPreview != oldValue else { return }
+            if showsPreview { showPreview() }
+            else if !quickLookRequested && quickLookURL == nil { resetPreview() }
+        }
+    }
+    @Published var quickLookURL: URL?
     @Published private(set) var previewing = false
     @Published private(set) var previewURL: URL?
     @Published private(set) var previewName: String?
@@ -25,7 +35,14 @@ final class ArchiveBrowserModel: ObservableObject {
     @Published var sortOrder = [ArchiveEntrySortComparator()] {
         didSet { if sortOrder != oldValue { updateVisibleEntries() } }
     }
-    @Published var selectedIDs: [String] = []
+    @Published var selectedIDs: [String] = [] {
+        didSet {
+            guard selectedIDs != oldValue else { return }
+            // AppKit may send a double-click before SwiftUI observes the new selection.
+            resetPreview(keepingContent: showsPreview && selection != nil)
+            if showsPreview { showPreview() }
+        }
+    }
     var selection: String? {
         get { selectedIDs.count == 1 ? selectedIDs.first : nil }
         set { selectedIDs = newValue.map { [$0] } ?? [] }
@@ -39,6 +56,7 @@ final class ArchiveBrowserModel: ObservableObject {
     private var task: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var previewDirectory: URL?
+    private var quickLookRequested = false
     private var closed = false
     @Published private(set) var extracting = false
     @Published private(set) var dragExtracting = false
@@ -67,6 +85,21 @@ final class ArchiveBrowserModel: ObservableObject {
     private var previewEntryID: String?
     var hasCurrentPreview: Bool {
         previewURL != nil && previewEntryID == selection && !previewing && !loading && error == nil
+    }
+
+    var canQuickLook: Bool {
+        guard !closed, !busy, error == nil, let entry = selectedEntry else { return false }
+        return entry.canPreview && entry.size <= ArchiveBrowserService.previewLimit
+    }
+
+    func openQuickLook() {
+        guard canQuickLook else { return }
+        if hasCurrentPreview {
+            quickLookURL = previewURL
+        } else {
+            quickLookRequested = true
+            if !previewNeedsPassword { showPreview() }
+        }
     }
 
     var isFiltering: Bool {
@@ -117,14 +150,12 @@ final class ArchiveBrowserModel: ObservableObject {
         task?.cancel()
         editor = nil
         actionNotice = nil
-        previewTask?.cancel()
-        previewing = false
-        previewError = nil
-        clearPreview()
+        let retryQuickLook = previewNeedsPassword && quickLookRequested && password != nil ? selection : nil
+        resetPreview()
         self.password = password
         clearVerificationResult()
         clearExtractionError()
-        error = nil; needsPassword = false; loading = true
+        error = nil; archiveNeedsPassword = false; loading = true
         task = Task { [weak self] in
             guard let self else { return }
             do {
@@ -155,11 +186,12 @@ final class ArchiveBrowserModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
                 if let archiveError = error as? ArchiveError,
-                   [.passwordRequired, .incorrectPassword, .invalidPassword].contains(archiveError) { needsPassword = true }
+                   [.passwordRequired, .incorrectPassword, .invalidPassword].contains(archiveError) { archiveNeedsPassword = true }
             }
             loading = false
             selectedIDs = error == nil ? selectedIDs.filter { index.byID[$0] != nil } : []
-            if selectedEntry != nil { showPreview() }
+            if let retryQuickLook, retryQuickLook == selection { openQuickLook() }
+            else if selectedEntry != nil { showPreview() }
             if error == nil, verificationNeedsPassword, password != nil { verify() }
         }
     }
@@ -175,22 +207,22 @@ final class ArchiveBrowserModel: ObservableObject {
     }
 
     func showPreview() {
-        guard !closed, !loading, !editing, error == nil else { return }
-        previewTask?.cancel()
+        guard showsPreview || quickLookRequested, !closed, !loading, !editing, error == nil,
+              !previewing, !hasCurrentPreview else { return }
         previewError = nil
         guard let entry = selectedEntry, !entry.isDirectory else {
-            clearPreview(); previewing = false
+            clearPreview()
             return
         }
         guard entry.canPreview else {
-            clearPreview(); previewing = false
+            clearPreview()
             previewError = ArchiveReadError.entryUnavailable.localizedDescription
             return
         }
         // Keep the current content mounted until its replacement is ready.
         previewing = true
         previewTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             do {
                 let prepared = try await ArchivePreparedPreview.prepare(url, entry: entry, password: password, encoding: encoding)
                 guard !Task.isCancelled else {
@@ -204,6 +236,7 @@ final class ArchiveBrowserModel: ObservableObject {
                 previewName = entry.name
                 previewText = prepared.text
                 previewImage = prepared.image.map { NSImage(cgImage: $0, size: .zero) }
+                if quickLookRequested { quickLookURL = prepared.file }
                 if let previous { Task { await ArchivePreparedPreview.removeDirectory(previous) } }
             } catch is CancellationError { return }
             catch {
@@ -211,22 +244,33 @@ final class ArchiveBrowserModel: ObservableObject {
                 clearPreview()
                 previewError = error.localizedDescription
                 if let archiveError = error as? ArchiveError,
-                   archiveError == .passwordRequired || archiveError == .incorrectPassword { needsPassword = true }
+                   archiveError == .passwordRequired || archiveError == .incorrectPassword { previewNeedsPassword = true }
             }
+            if !previewNeedsPassword { quickLookRequested = false }
             previewing = false
         }
     }
 
-    private func clearPreview() {
-        previewEntryID = nil
-        previewURL = nil; previewName = nil; previewText = nil; previewImage = nil
-        if let directory = previewDirectory {
-            previewDirectory = nil
-            Task { await ArchivePreparedPreview.removeDirectory(directory) }
-        }
+    private func resetPreview(keepingContent: Bool = false) {
+        previewTask?.cancel()
+        previewTask = nil
+        quickLookRequested = false
+        if quickLookURL != nil { quickLookURL = nil }
+        if previewing { previewing = false }
+        if previewError != nil { previewError = nil }
+        if previewNeedsPassword { previewNeedsPassword = false }
+        if !keepingContent { clearPreview() }
     }
 
-    func navigate(to path: String) { selection = nil; folder = path; search = ""; showPreview() }
+    private func clearPreview() {
+        guard let directory = previewDirectory else { return }
+        previewDirectory = nil
+        previewEntryID = nil
+        previewURL = nil; previewName = nil; previewText = nil; previewImage = nil
+        Task { await ArchivePreparedPreview.removeDirectory(directory) }
+    }
+
+    func navigate(to path: String) { selection = nil; folder = path; search = "" }
 
     func extractSelected(into folder: URL) {
         let selected = selectedEntries
@@ -270,7 +314,7 @@ final class ArchiveBrowserModel: ObservableObject {
                 extractionError = error.localizedDescription
                 if let archiveError = error as? ArchiveError,
                    [.passwordRequired, .incorrectPassword, .invalidPassword].contains(archiveError) {
-                    needsPassword = true
+                    archiveNeedsPassword = true
                 }
             }
         }
@@ -299,7 +343,7 @@ final class ArchiveBrowserModel: ObservableObject {
                 verificationError = error.localizedDescription
                 if let archiveError = error as? ArchiveError,
                    [.passwordRequired, .incorrectPassword, .invalidPassword].contains(archiveError) {
-                    needsPassword = true
+                    archiveNeedsPassword = true
                     verificationNeedsPassword = true
                 }
             }
@@ -352,7 +396,7 @@ final class ArchiveBrowserModel: ObservableObject {
             if !closed, !(error is CancellationError) {
                 extractionError = error.localizedDescription
                 if let archiveError = error as? ArchiveError,
-                   [.passwordRequired, .incorrectPassword, .invalidPassword].contains(archiveError) { needsPassword = true }
+                   [.passwordRequired, .incorrectPassword, .invalidPassword].contains(archiveError) { archiveNeedsPassword = true }
             }
             throw error
         }
@@ -362,10 +406,10 @@ final class ArchiveBrowserModel: ObservableObject {
         guard !closed else { return }
         closed = true
         editTask?.cancel()
-        task?.cancel(); previewTask?.cancel(); searchTask?.cancel(); extractionTask?.cancel(); verificationTask?.cancel()
+        task?.cancel(); searchTask?.cancel(); extractionTask?.cancel(); verificationTask?.cancel()
         for drag in dragTasks.values { drag.cancel() }
         password = nil
-        if let previewDirectory { Task { await ArchivePreparedPreview.removeDirectory(previewDirectory) } }
+        resetPreview()
     }
 }
 
@@ -441,7 +485,7 @@ extension ArchiveBrowserModel {
                 guard !closed, !Task.isCancelled else { return }
                 extractionError = error.localizedDescription
                 if let problem = error as? ArchiveError, [.passwordRequired, .incorrectPassword].contains(problem) {
-                    needsPassword = true
+                    archiveNeedsPassword = true
                 }
             }
         }

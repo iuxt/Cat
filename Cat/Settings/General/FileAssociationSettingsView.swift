@@ -1,5 +1,6 @@
 import AppKit
 import CoreServices
+import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -53,24 +54,21 @@ struct FileAssociationSettingsView: View {
     let title: String
     let footer: String
     let formats: [FileAssociationFormat]
+    let state: FileAssociationState
     @Environment(\.isSettingsPageActive) private var isActive
     @Environment(\.controlActiveState) private var windowState
-    @State private var selected: Set<String> = []
-    @State private var associated: Set<String>?
-    @State private var associating = false
-    @State private var result: String?
 
     var body: some View {
         SettingsSection(title: title) {
-            if formats.count > 1, let associated, associated.count < formats.count {
+            if formats.count > 1, let associated = state.associated, associated.count < formats.count {
                 Button(AppLocalization.localized("Associate Selected Formats"), systemImage: "link") {
-                    associate(selected)
+                    state.associate(state.selected, in: formats)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(selected.isEmpty || associating)
+                .disabled(state.selected.isEmpty || state.associating)
             }
         } content: {
-            if let associated {
+            if let associated = state.associated {
                 ForEach(formats) { format in
                     SettingsRow {
                         Text(verbatim: format.id)
@@ -82,39 +80,39 @@ struct FileAssociationSettingsView: View {
                                 .accessibilityLabel(format.id + " · " + AppLocalization.localized("Associated"))
                         } else if formats.count == 1 {
                             Button(AppLocalization.localized("Set as Default"), systemImage: "link") {
-                                associate([format.id])
+                                state.associate([format.id], in: formats)
                             }
                             .buttonStyle(.borderedProminent)
                             .accessibilityLabel(format.id + " · " + AppLocalization.localized("Set as Default"))
-                            .disabled(associating)
+                            .disabled(state.associating)
                         } else {
                             Toggle(format.id, isOn: Binding(
-                                get: { selected.contains(format.id) },
-                                set: { if $0 { selected.insert(format.id) } else { selected.remove(format.id) } }
+                                get: { state.selected.contains(format.id) },
+                                set: { if $0 { state.selected.insert(format.id) } else { state.selected.remove(format.id) } }
                             ))
                             .labelsHidden()
                             .toggleStyle(.checkbox)
-                            .disabled(associating)
+                            .disabled(state.associating)
                         }
                     }
                 }
             }
-            if associating || associated == nil {
+            if state.associating || state.associated == nil {
                 SettingsRow {
                     ProgressView().controlSize(.small)
                     Text(appLocalized: "Working on settings…")
                 }
             }
-            if let result {
+            if let result = state.result {
                 SettingsRow { Text(result).font(.callout).textSelection(.enabled) }
             }
         }
         .task(id: isActive ? windowState : nil) {
-            if isActive && !associating { await refresh() }
+            if isActive && !state.associating { await state.refresh(formats) }
         }
         VStack(alignment: .leading, spacing: 5) {
             Text(appLocalized: footer)
-            if associated?.isEmpty == false {
+            if state.associated?.isEmpty == false {
                 Text(appLocalized: "To change the default app, select a file in Finder, open Get Info and choose Open With → Change All.")
             }
         }
@@ -122,8 +120,16 @@ struct FileAssociationSettingsView: View {
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
     }
+}
 
-    private func refresh() async {
+@MainActor @Observable
+final class FileAssociationState {
+    var selected: Set<String> = []
+    private(set) var associated: Set<String>?
+    private(set) var associating = false
+    private(set) var result: String?
+
+    func refresh(_ formats: [FileAssociationFormat]) async {
         let formats = await FileAssociationFormat.associatedFormats(formats, bundleID: Bundle.main.bundleIdentifier ?? "")
         guard !Task.isCancelled else { return }
         if associated != formats { result = nil }
@@ -131,7 +137,8 @@ struct FileAssociationSettingsView: View {
         selected.subtract(formats)
     }
 
-    private func associate(_ selection: Set<String>) {
+    func associate(_ selection: Set<String>, in formats: [FileAssociationFormat]) {
+        guard !associating else { return }
         associating = true
         result = nil
         Task {
@@ -151,7 +158,7 @@ struct FileAssociationSettingsView: View {
                 }
                 if !failed { updated.insert(format.id) }
             }
-            await refresh()
+            await refresh(formats)
             // An accepted request is not sufficient: verify the effective handler.
             failures += updated.subtracting(associated ?? []).sorted()
             associating = false

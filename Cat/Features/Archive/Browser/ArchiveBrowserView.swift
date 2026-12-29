@@ -10,18 +10,12 @@ struct ArchiveBrowserView: View {
     @State private var password = ""
     @FocusState private var passwordFocused: Bool
     @FocusState private var searchFocused: Bool
-    @State private var quickLookRequest: String?
-    @State private var quickLookURL: URL?
     @State private var previewProgressVisible = false
-    @State private var showsPreview = true
     @State private var expandAll = false
     @State private var expansionRequest = 0
     @State private var showsCreatedDate = false
 
     private var busy: Bool { model.busy }
-    private var canQuickLook: Bool {
-        model.hasCurrentPreview
-    }
 
     var body: some View {
         workspace
@@ -52,24 +46,9 @@ struct ArchiveBrowserView: View {
                 catch { return }
                 previewProgressVisible = true
             }
-            .onChange(of: model.selection) {
-                quickLookURL = nil
-                if quickLookRequest != model.selection { quickLookRequest = nil }
-                model.showPreview()
-            }
-            .onChange(of: model.hasCurrentPreview) {
-                if model.hasCurrentPreview, quickLookRequest == model.selection {
-                    quickLookRequest = nil
-                    quickLookURL = model.previewURL
-                }
-            }
-            .quickLookPreview($quickLookURL)
+            .quickLookPreview($model.quickLookURL)
             .onChange(of: model.loading) {
-                if model.loading {
-                    quickLookURL = nil
-                    quickLookRequest = nil
-                    showsErrorDetails = false
-                }
+                if model.loading { showsErrorDetails = false }
             }
     }
 
@@ -80,16 +59,16 @@ struct ArchiveBrowserView: View {
                 .help(AppLocalization.localized("Refresh"))
                 .disabled(busy || model.needsPassword)
             viewOptions
-            if !showsPreview {
-                Button(AppLocalization.localized("Quick Look"), systemImage: "eye", action: openQuickLook)
+            if !model.showsPreview {
+                Button(AppLocalization.localized("Quick Look"), systemImage: "eye", action: model.openQuickLook)
                     .help(AppLocalization.localized("Quick Look"))
-                    .disabled(!canQuickLook)
+                    .disabled(!model.canQuickLook)
             }
-            Button(AppLocalization.localized(showsPreview ? "Hide Preview" : "Show Preview"), systemImage: "sidebar.right") {
-                showsPreview.toggle()
+            Button(AppLocalization.localized(model.showsPreview ? "Hide Preview" : "Show Preview"), systemImage: "sidebar.right") {
+                model.showsPreview.toggle()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
-            .help(AppLocalization.localized(showsPreview ? "Hide Preview" : "Show Preview"))
+            .help(AppLocalization.localized(model.showsPreview ? "Hide Preview" : "Show Preview"))
             .disabled(model.error != nil)
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -270,7 +249,7 @@ struct ArchiveBrowserView: View {
             HSplitView {
                 contentsPanel
                     .frame(minWidth: 490, idealWidth: 620, maxWidth: .infinity, maxHeight: .infinity)
-                if showsPreview {
+                if model.showsPreview {
                     previewPanel
                         .frame(minWidth: 320, idealWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -347,7 +326,7 @@ struct ArchiveBrowserView: View {
             .padding(.vertical, 10)
             Divider()
             ArchiveOutlineView(model: model, expansionRequest: expansionRequest, expandAll: expandAll,
-                               showsCreatedDate: showsCreatedDate, quickLook: openQuickLook,
+                               showsCreatedDate: showsCreatedDate, quickLook: model.openQuickLook,
                                extractAll: { model.extract(closeWindow: close) }, chooseDestination: chooseDestination)
                 .disabled(model.loading || model.editing)
                 .overlay {
@@ -421,8 +400,8 @@ struct ArchiveBrowserView: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(AppLocalization.localized("Quick Look"), systemImage: "eye", action: openQuickLook)
-                    .disabled(!canQuickLook)
+                Button(AppLocalization.localized("Quick Look"), systemImage: "eye", action: model.openQuickLook)
+                    .disabled(!model.canQuickLook)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -496,15 +475,6 @@ struct ArchiveBrowserView: View {
         }
     }
 
-    private func openQuickLook() {
-        if canQuickLook {
-            quickLookURL = model.previewURL
-        } else if let entry = model.selectedEntry, entry.canPreview && !model.busy {
-            quickLookRequest = entry.id
-            if !model.previewing { model.showPreview() }
-        }
-    }
-
     private func fileSize(_ size: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
@@ -514,7 +484,6 @@ struct ArchiveBrowserView: View {
         let value = password
         password = ""
         model.load(password: value)
-        model.showPreview()
     }
 }
 

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Cat
@@ -395,6 +396,118 @@ struct ArchiveBrowserTests {
         #expect(defaultOrder.roots.map(\.name) == ["file2.txt", "file10.txt"])
     }
 
+    @Test @MainActor func hiddenPreviewSkipsSelectionAndRefreshUntilQuickLookIsRequested() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("notes.txt")
+        try Data("preview on demand".utf8).write(to: file)
+        let archive = try await ArchiveService.perform(.init(operation: .zip, urls: [file]))
+        let model = ArchiveBrowserModel(url: archive)
+        defer { model.close() }
+        model.load()
+        try await waitUntil { !model.loading }
+        model.selection = try #require(model.entries.first?.id)
+        #expect(model.previewing)
+        model.showsPreview = false
+        #expect(!model.previewing)
+        model.selection = nil
+        model.selection = file.lastPathComponent
+        #expect(!model.previewing)
+        model.reload()
+        try await waitUntil { !model.loading }
+        #expect(!model.previewing)
+        #expect(model.previewURL == nil)
+        #expect(model.previewError == nil)
+        #expect(model.canQuickLook)
+        model.openQuickLook()
+        #expect(model.previewing)
+        try await waitUntil { !model.previewing }
+        let preview = try #require(model.quickLookURL)
+        #expect(try String(contentsOf: preview, encoding: .utf8) == "preview on demand")
+        model.quickLookURL = nil
+        model.showsPreview = true
+        #expect(model.hasCurrentPreview)
+        #expect(model.previewURL == preview)
+        model.showsPreview = false
+        #expect(model.previewURL == nil)
+        model.showsPreview = true
+        try await waitUntil { !model.previewing }
+        #expect(model.previewText == "preview on demand")
+        #expect(model.quickLookURL == nil)
+    }
+
+    @Test @MainActor func doubleClickJoinsPendingPreviewAndSelectionChangeCancelsQuickLook() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = root.appendingPathComponent("a.txt")
+        let second = root.appendingPathComponent("b.txt")
+        try Data("a".utf8).write(to: first)
+        try Data("b".utf8).write(to: second)
+        let archive = try await ArchiveService.perform(.init(operation: .zip, urls: [first, second]))
+        let model = ArchiveBrowserModel(url: archive)
+        defer { model.close() }
+        model.load()
+        try await waitUntil { !model.loading }
+        let view = ArchiveOutlineView(model: model, expansionRequest: 0, expandAll: false,
+                                      showsCreatedDate: false, quickLook: model.openQuickLook)
+        let coordinator = view.makeCoordinator()
+        let outline = DoubleClickOutline()
+        outline.dataSource = coordinator
+        coordinator.snapshot = model.outline
+        outline.reloadData()
+        let entry = try #require((outline.item(atRow: 0) as? ArchiveOutlineView.Node)?.entry)
+        model.selection = entry.id
+        #expect(model.previewing)
+        coordinator.openItem(outline)
+        #expect(model.quickLookURL == nil)
+        try await waitUntil { !model.previewing }
+        let preview = try #require(model.quickLookURL)
+        #expect(preview == model.previewURL)
+        #expect(model.previewName == entry.name)
+
+        model.showsPreview = false
+        model.selection = nil
+        #expect(model.quickLookURL == nil)
+        model.selection = entry.id
+        coordinator.openItem(outline)
+        #expect(model.previewing)
+        model.selection = try #require(model.entries.first { $0.id != entry.id }?.id)
+        #expect(!model.previewing)
+        model.showsPreview = true
+        try await waitUntil { !model.previewing }
+        #expect(model.hasCurrentPreview)
+        #expect(model.quickLookURL == nil)
+    }
+
+    @Test @MainActor func hiddenPreviewPromptsForPasswordOnlyForExplicitQuickLook() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("secret.txt")
+        try Data("private".utf8).write(to: file)
+        let archive = try await ArchiveService.perform(.init(operation: .encryptedZip, urls: [file]), password: "test-password")
+        let model = ArchiveBrowserModel(url: archive)
+        defer { model.close() }
+        model.showsPreview = false
+        model.load()
+        try await waitUntil { !model.loading }
+        model.selection = try #require(model.entries.first?.id)
+        #expect(!model.previewing && !model.needsPassword)
+        model.openQuickLook()
+        try await waitUntil { !model.previewing }
+        #expect(model.needsPassword)
+        model.selection = nil
+        #expect(!model.needsPassword && model.previewError == nil)
+        model.selection = file.lastPathComponent
+        model.openQuickLook()
+        try await waitUntil { !model.previewing }
+        #expect(model.needsPassword)
+        model.load(password: "test-password")
+        try await waitUntil { !model.loading && !model.previewing }
+        #expect(!model.needsPassword && model.previewError == nil)
+        #expect(model.quickLookURL != nil)
+        #expect(model.previewText == "private")
+    }
+
     @Test @MainActor func rapidNavigationAndSelectionKeepLatestPreview() async throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -567,6 +680,10 @@ struct ArchiveBrowserTests {
         #expect(try await ArchiveBrowserService.preview(archive, entry: selected) == Data("safe".utf8))
         #expect(entries.first { $0.name == "link" }?.canPreview == false)
     }
+}
+
+private final class DoubleClickOutline: NSOutlineView {
+    override var clickedRow: Int { 0 }
 }
 
 // Browsing and preview tests do not invoke full-archive extraction. Tests of

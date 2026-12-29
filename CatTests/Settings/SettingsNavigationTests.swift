@@ -16,6 +16,37 @@ struct SettingsNavigationTests {
         #expect(!Tabs.about.matches("copy path"))
     }
 
+    @Test func submittingSearchPrioritizesExactTitlesAndMonitorAbbreviations() {
+        let results = SettingsSidebarSection.matching("CPU").flatMap(\.tabs)
+        #expect(results.contains(.archives))
+        #expect(results.contains(.monitorCPU))
+        for (query, tab) in [(" cpu ", Tabs.monitorCPU), ("Gpu", .monitorGPU), ("ram", .monitorMemory),
+                             ("SSD", .monitorDisk), ("NET", .monitorNetwork)] {
+            #expect(SettingsSidebarSection.preferredTab(for: query) == tab)
+        }
+        for tab in Tabs.allCases {
+            #expect(SettingsSidebarSection.preferredTab(for: tab.titleKey) == tab)
+            #expect(SettingsSidebarSection.preferredTab(for: AppLocalization.localized(tab.titleKey)) == tab)
+        }
+        #expect(SettingsSidebarSection.preferredTab(for: "Compression CPU Threads") == .archives)
+        #expect(SettingsSidebarSection.preferredTab(for: "File Associations") == .archiveAssociations)
+        #expect(SettingsSidebarSection.preferredTab(for: "  ") == nil)
+        #expect(SettingsSidebarSection.preferredTab(for: "no such setting") == nil)
+    }
+
+    @Test func searchFindsVisibleControlLabelsInEnglishAndTheAppLanguage() {
+        for (label, tab) in [("Automatically switch input methods", Tabs.inputMethods),
+                             ("Collapse actions menu", .actions), ("Collapse apps menu", .apps),
+                             ("Collapse new file menu", .newFile), ("Add File Type", .newFile),
+                             ("Collapse common folders menu", .cdirs),
+                             ("Collapse compression and extraction menu", .archiveMenu),
+                             ("Exclude matching files", .archives)] {
+            for query in [label, AppLocalization.localized(label)] {
+                #expect(SettingsSidebarSection.preferredTab(for: query) == tab)
+            }
+        }
+    }
+
     @Test func sidebarSearchPreservesOrderAndOmitsEmptySections() {
         let all = SettingsSidebarSection.matching("  ")
         #expect(all.map(\.module) == SettingsModule.allCases)
@@ -184,6 +215,95 @@ struct SettingsNavigationTests {
         #expect(model.appearances[.actions] == 1)
         #expect(model.appearances[.archives] == 1)
         #expect(model.states.count == 2)
+
+        var previous = Tabs.archives
+        for tab in Tabs.allCases where tab != .actions {
+            try await render(tab)
+            #expect(model.mounted == [previous, tab])
+            previous = tab
+        }
+        try await render(.actions)
+        #expect(model.mounted == [previous, .actions])
+        #expect(model.states[.actions] != actionState)
+        #expect(model.appearances[.actions] == 2)
+    }
+
+    @Test(arguments: [false, true])
+    func remountedSettingsScrollRestoresPositionAndCanRevealTopAgain(keyTable: Bool) async throws {
+        let state = SettingsPageState()
+        let position = KeyTablePosition()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.contentView = nil }
+        func mount() -> NSHostingView<ScrollProbe> {
+            let host = NSHostingView(rootView: ScrollProbe(state: state, table: keyTable ? position : nil))
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            return host
+        }
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            for subview in view.subviews {
+                if let scroll = scrollView(in: subview) { return scroll }
+            }
+            return nil
+        }
+        func waitFor(_ condition: () -> Bool) async throws {
+            for _ in 0..<80 {
+                window.contentView?.layoutSubtreeIfNeeded()
+                if condition() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            Issue.record("Settings scroll position did not settle")
+        }
+        let host = mount()
+        let first = try #require(scrollView(in: host))
+        try await waitFor { (first.documentView?.bounds.height ?? 0) >= 1200 }
+        first.contentView.scroll(to: CGPoint(x: 0, y: 780))
+        first.reflectScrolledClipView(first.contentView)
+        try await waitFor { abs(first.contentView.bounds.minY - 780) < 1 && (keyTable || abs(state.offset - 780) < 1) }
+        if keyTable {
+            position.save()
+        } else {
+            // Monitor controls detach while the page is inactive.
+            host.rootView.active = false
+            try await waitFor { (first.documentView?.bounds.height ?? 1200) <= 300 }
+            #expect(abs(state.offset - 780) < 1)
+            host.rootView.active = true
+            try await waitFor { abs(first.contentView.bounds.minY - 780) < 1 }
+        }
+        window.contentView = nil
+        let restored = try #require(scrollView(in: mount()))
+        #expect(restored !== first)
+        try await waitFor { abs(restored.contentView.bounds.minY - 780) < 1 }
+        if !keyTable {
+            state.reveal()
+            try await waitFor { abs(restored.contentView.bounds.minY) < 1 }
+        }
+    }
+}
+
+private struct ScrollProbe: View {
+    struct Row: Identifiable { let id: Int }
+    let state: SettingsPageState
+    let table: KeyTablePosition?
+    var active = true
+
+    var body: some View {
+        if let table {
+            Table((0..<100).map(Row.init)) {
+                TableColumn("Name") { row in
+                    Text(String(row.id)).background {
+                        if row.id == 0 { KeyTableAnchor(position: table) }
+                    }
+                }
+            }
+        } else {
+            SettingsPageScroll(state: state) {
+                if active { Color.clear.frame(width: 450, height: 1200) }
+            }
+            .environment(\.isSettingsPageActive, active)
+        }
     }
 }
 
@@ -193,6 +313,7 @@ private final class NavigationProbe: ObservableObject {
     var states: [Tabs: UUID] = [:]
     var active: [Tabs: Bool] = [:]
     var appearances: [Tabs: Int] = [:]
+    var mounted: Set<Tabs> = []
 }
 
 private struct NavigationHarness: View {
@@ -213,7 +334,11 @@ private struct NavigationProbePage: View {
 
     var body: some View {
         Form { Text(tab.rawValue) }
-            .onAppear { model.appearances[tab, default: 0] += 1 }
+            .onAppear {
+                model.appearances[tab, default: 0] += 1
+                model.mounted.insert(tab)
+            }
+            .onDisappear { model.mounted.remove(tab) }
             .onChange(of: isActive, initial: true) {
                 model.active[tab] = isActive
                 model.states[tab] = state

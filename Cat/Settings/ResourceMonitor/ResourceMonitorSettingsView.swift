@@ -14,24 +14,32 @@ extension ResourceMonitorKind {
         }
     }
 
-    // Search labels without constructing modules or starting their readers.
+    static let settingsAbbreviations: [String: Self] = [
+        "CPU": .cpu, "GPU": .gpu, "RAM": .memory, "SSD": .disk, "NET": .network
+    ]
+
+    // Index the labels once without constructing modules or starting their readers.
+    // Match menu and pane titles before individual controls, in display order.
+    @MainActor private static let searchLabels: [Self: [(pane: MonitorSettingsPane, text: String)]] =
+        Dictionary(uniqueKeysWithValues: allCases.map { kind in
+            func labels(_ key: String) -> String { key + "\n" + AppLocalization.localized(key) }
+            let panes = MonitorSettingsPane.allCases
+            var entries: [(MonitorSettingsPane, String)] = [(.module, "Stats\n" + labels(kind.menuBarTitle))]
+            entries += panes.map { ($0, labels($0.titleKey)) }
+            entries += panes.map { pane in
+                let keys = kind.settingsKeys(for: pane)
+                return (pane, keys.flatMap { [$0, Kit.localizedString($0)] }.joined(separator: "\n"))
+            }
+            return (kind, entries)
+        })
+
     @MainActor func settingsPane(matching search: String) -> MonitorSettingsPane? {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return nil }
-        let abbreviations: [String: Self] = ["CPU": .cpu, "GPU": .gpu, "RAM": .memory, "SSD": .disk, "NET": .network]
-        if let kind = abbreviations[query.uppercased()] {
+        if let kind = Self.settingsAbbreviations[query.uppercased()] {
             return self == kind ? .module : nil
         }
-        func matches(_ key: String) -> Bool {
-            key.localizedStandardContains(query) || AppLocalization.localized(key).localizedStandardContains(query)
-        }
-        if matches(menuBarTitle) || "Stats".localizedStandardContains(query) { return .module }
-        if let pane = MonitorSettingsPane.allCases.first(where: { matches($0.titleKey) }) { return pane }
-        return MonitorSettingsPane.allCases.first { pane in
-            settingsKeys(for: pane).contains {
-                $0.localizedStandardContains(query) || Kit.localizedString($0).localizedStandardContains(query)
-            }
-        }
+        return Self.searchLabels[self]?.first { $0.text.localizedStandardContains(query) }?.pane
     }
 
     private func settingsKeys(for pane: MonitorSettingsPane) -> [String] {
@@ -111,6 +119,7 @@ enum MonitorSettingsPane: Int, CaseIterable {
 struct ResourceMonitorSettingsView: View {
     let kind: ResourceMonitorKind
     @Binding var pane: MonitorSettingsPane
+    var revealRequest = 0
     @State private var showsDetails = false
     @EnvironmentObject private var monitors: ResourceMonitorService
     @Environment(\.isSettingsPageActive) private var isActive
@@ -120,8 +129,7 @@ struct ResourceMonitorSettingsView: View {
     }
 
     var body: some View {
-        // Visited pages remain in SettingsPageStack. Detach hidden native controls
-        // (including any shortcut recorder) and stop updating their thumbnails.
+        // Hidden pages must detach shortcut recorders and stop updating thumbnails.
         if isActive {
             let module = monitors.module(for: kind)
             SettingsSection(footer: isEnabled.wrappedValue
@@ -182,7 +190,9 @@ struct ResourceMonitorSettingsView: View {
                 module.setPreviewVisible(false)
                 showsDetails = false
             }
-            // A second ⌘ click on the current module should reveal its settings again.
+            // Searching again can target the same pane, so a pane change alone
+            // cannot reliably signal that the controls should come into view.
+            .onChange(of: revealRequest) { showsDetails = false }
             .onReceive(monitors.$requestedSettings) { destination in
                 if destination == kind { showsDetails = false }
             }
