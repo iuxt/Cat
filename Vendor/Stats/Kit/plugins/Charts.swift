@@ -205,34 +205,6 @@ public final class NetworkChartData {
     }
 }
 
-public final class GridChartData {
-    private let lock = NSLock()
-    private var values: [DoubleValue?]
-
-    public init(capacity: Int) {
-        self.values = Array(repeating: nil, count: max(capacity, 1))
-    }
-
-    public func snapshot() -> [DoubleValue?] {
-        self.lock.lock()
-        defer { self.lock.unlock() }
-        return self.values
-    }
-
-    public func reset() {
-        self.lock.lock()
-        defer { self.lock.unlock() }
-        self.values = Array(repeating: nil, count: self.values.count)
-    }
-
-    public func append(_ value: Bool, at date: Date = Date()) {
-        self.lock.lock()
-        defer { self.lock.unlock() }
-        self.values.removeFirst()
-        self.values.append(DoubleValue(value ? 1 : 0, at: date))
-    }
-}
-
 public func readingPercent(_ value: Double) -> String {
     value.isFinite ? String(format: "%.0f%%", value * 100) : "—"
 }

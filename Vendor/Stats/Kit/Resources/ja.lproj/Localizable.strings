@@ -204,7 +204,6 @@
 "The latest version of Stats installed" = "最新の Stats がインストールされています";
 "Downloading..." = "ダウンロード中...";
 "Installing..." = "インストール中..."; // qwen3.8:27b
-"Updating..." = "更新中..."; // qwen3.8:27b
 "Stats will restart automatically" = "Statsは自動的に再起動されます"; // qwen3.8:27b
 "Current version: " = "現在のバージョン: ";
 "Latest version: " = "最新のバージョン: ";
@@ -421,17 +420,13 @@
 "Sensor to show" = "表示するセンサー"; // gemma4:31b
 
 // Network
-"Allow access to Wi-Fi details" = "Wi-Fi 詳細へのアクセスを許可";
-"Open Location Settings" = "位置情報の設定を開く";
 "Uploading" = "送信";
 "Downloading" = "受信";
-"Public IP" = "パブリック IP";
 "Local IP" = "ローカル IP";
 "Interface" = "インターフェイス";
 "Up" = "有効";
 "Down" = "無効";
 "Physical address" = "MAC アドレス";
-"Refresh" = "更新";
 "Network interface" = "インターフェイス";
 "Total download" = "受信の合計";
 "Total upload" = "送信の合計";
@@ -446,28 +441,12 @@
 "Channel" = "チャンネル"; // translategemma:4b
 "Autodetection" = "自動検出"; // translategemma:4b
 "Widget activation threshold" = "ウィジェットの有効化しきい値"; // gemma4:31b
-"Internet connection" = "インターネット接続"; // translategemma:4b
 "Online" = "オンライン";
 "Offline" = "オフライン";
-"Connectivity host" = "接続ホスト"; // translategemma:4b
-"Leave empty to disable the check" = "空欄のままにするとチェックが無効になります"; // gemma4:31b
-"Connectivity history" = "接続履歴"; // translategemma:4b
-"Auto-refresh public IP address" = "パブリックIPアドレスの自動更新"; // gemma4:31b
-"Every hour" = "1時間ごと"; // gemma4:31b
-"Every 12 hours" = "12時間ごと"; // gemma4:31b
-"Every 24 hours" = "24時間ごと"; // gemma4:31b
 "Last reset" = "最終リセット %0 前"; // gemma4:31b
-"Latency" = "レイテンシ"; // gemma4:31b
-"Jitter" = "ジッター";
 "Address" = "アドレス";
 "WiFi network" = "WiFiネットワーク"; // gemma4:31b
 "Local IP changed" = "ローカルIPが変更されました"; // gemma4:31b
-"Public IP changed" = "パブリックIPが変更されました"; // gemma4:31b
-"Previous IP" = "前のIP: %0"; // gemma4:31b
-"New IP" = "新しいIP: %0"; // gemma4:31b
-"Internet connection lost" = "インターネット接続が切断されました"; // gemma4:31b
-"Internet connection established" = "インターネット接続が確立されました"; // translategemma:4b
-"Show country code instead of emoji" = "絵文字の代わりに国コードを表示"; // gemma4:31b
 "DNS Server" = "DNSサーバー"; // qwen3.8:27b
 "Noise" = "ノイズ"; // qwen3.8:27b
 "Signal" = "シグナル"; // qwen3.8:27b
@@ -584,7 +563,6 @@
 "It is not recommended to enable remote control unless you know what you are doing." = "操作に十分な知識がある場合を除き、リモートコントロールを有効にすることは推奨されません。"; // qwen3.8:27b
 "Live CPU, RAM, disk and network metrics" = "リアルタイム CPU、RAM、ディスク、ネットワークメトリクス"; // qwen3.8:27b
 "Login to System Stats to see your devices" = "System Stats にログインして、お使いのデバイスを確認"; // qwen3.8:27b
-"Monitor HTTP, ICMP and custom endpoints" = "HTTP、ICMPおよびカスタムエンドポイントの監視"; // qwen3.8:27b
 "Monitor and control your Macs from anywhere. Sign in to your System Stats account to see all your devices and hosts in one place." = "どこからでも Mac を監視・制御できます。System Stats アカウントにサインインすると、すべてのデバイスとホストを一箇所で確認できます。"; // qwen3.8:27b
 
 // Resource monitor settings
@@ -608,10 +586,6 @@
 "Traffic source" = "取得方法";
 "Measurement base" = "計測単位";
 "Speed units" = "速度の単位";
-"Connectivity checks" = "接続の確認";
-"Check method" = "確認方法";
-"Check address" = "確認先";
-"Check interval" = "確認間隔";
 "Widget visibility" = "ウィジェットの表示条件";
 "Show vertical label" = "縦書きのラベルを表示";
 "Show CPU usage" = "CPU 使用率を表示";
@@ -639,17 +613,11 @@
 "Used space" = "使用済み容量";
 "Disks to show" = "表示するディスク";
 "Swap upload and download" = "送受信の位置を入れ替える";
-"Address display" = "アドレスの表示";
 "Byte" = "バイト";
 "Bit" = "ビット";
 "Auto" = "自動";
 "Upload speed" = "アップロード";
 "Download speed" = "ダウンロード";
-"Network Access" = "ネットワークアクセス";
-"Look up public IP address" = "パブリック IP アドレスを取得";
-"Uses ip.mac-stats.com." = "ip.mac-stats.com に問い合わせます。";
-"Check Internet connectivity" = "インターネット接続を確認";
-"Contacts captive.apple.com every second by default." = "デフォルトでは毎秒 captive.apple.com にアクセスします。";
 
 // GPU and sensor readings
 "ANE utilization is estimated from power. FPS counts display swaps across all displays." = "ANE 使用率は消費電力から推定します。FPS は全ディスプレイの毎秒の画面更新回数の合計です。";

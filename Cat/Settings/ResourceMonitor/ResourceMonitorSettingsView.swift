@@ -61,10 +61,8 @@ extension ResourceMonitorKind {
                 keys += ["SSD", "Disk monitoring", "Disk to monitor", "Show removable disks", "Capacity update interval",
                          "Disk health", "Read SMART data", "Update interval", "ATA SMART"]
             case .network:
-                keys += ["Network Access", "Look up public IP address", "Check Internet connectivity",
-                         "Network traffic", "Traffic source", "Network interface", "Measurement base", "Speed units",
-                         "Reset data usage", "VPN mode", "Auto-refresh public IP address", "Check method", "Check address",
-                         "Check interval", "Widget visibility", "Widget activation threshold"]
+                keys += ["Network traffic", "Traffic source", "Network interface", "Measurement base", "Speed units",
+                         "Reset data usage", "VPN mode", "Widget visibility", "Widget activation threshold"]
             }
             return keys
         case .widgets:
@@ -96,7 +94,7 @@ extension ResourceMonitorKind {
                          "Efficiency cores color", "Performance cores color", "Super cores color"]
             case .memory: keys += ["Chart color", "App color", "Wired color", "Compressed color", "Free color"]
             case .disk: keys += ["Used space", "Disks to show"]
-            case .network: keys += ["Swap upload and download", "Address display", "Show country code instead of emoji"]
+            case .network: keys += ["Swap upload and download"]
             }
             return keys
         }
@@ -156,7 +154,7 @@ struct ResourceMonitorSettingsView: View {
                     } else {
                         ResourceMonitorPreview(kind: kind, module: module)
                             .padding(.horizontal, 16)
-                            .padding(.vertical, 18)
+                            .padding(.vertical, 12)
                     }
                 }
             }
@@ -214,7 +212,13 @@ struct ResourceMonitorSettingsView: View {
     @ViewBuilder private var menuBarPreview: some View {
         Group {
             if windowVisible, let chart = monitors.chartPreview(for: kind) {
-                chart.frame(maxWidth: 160).clipped()
+                chart
+                    .frame(maxWidth: 160)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .clipped()
+                    .padding(.horizontal, 9)
+                    .frame(minHeight: 28)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
             } else {
                 Image(systemName: kind.symbol).foregroundStyle(.secondary)
             }

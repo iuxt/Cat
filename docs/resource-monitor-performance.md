@@ -308,7 +308,7 @@ python3 scripts/test-resource-monitor.py "$products" --benchmark ram-list ram-li
 
 ## 复测完整基线场景
 
-在已登录的 Mac 桌面上，从仓库根目录执行。脚本会短暂显示独立的菜单栏项目，分别启动临时进程，不启动第二份 Cat。每轮退出时清理测试偏好。公网 IP 查询和连通性探测保持关闭。
+在已登录的 Mac 桌面上，从仓库根目录执行。脚本会短暂显示独立的菜单栏项目，分别启动临时进程，不启动第二份 Cat。每轮退出时清理测试偏好。
 
 ```bash
 xcodebuild build -project Cat.xcodeproj -scheme Cat -configuration Release \

@@ -132,7 +132,7 @@ struct SensorDetail: View {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 280)
+                .frame(maxWidth: 280, alignment: .leading)
                 chart(selection)
             }
         }

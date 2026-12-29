@@ -6,9 +6,7 @@ import SwiftUI
 /// a download, or lose the pending install and relaunch decision.
 @MainActor
 final class UpdateManager: ObservableObject {
-    @Published private var sparkleReady = false
-    @Published private(set) var isLoadingNotes = false
-    var canCheckForUpdates: Bool { sparkleReady && !isLoadingNotes }
+    @Published private(set) var canCheckForUpdates = false
 
     private let driver = UpdateDriver()
     private let updater: SPUUpdater?
@@ -17,7 +15,7 @@ final class UpdateManager: ObservableObject {
         let receipt = Bundle.main.bundleURL.appending(path: "Contents/_MASReceipt/receipt")
         if FileManager.default.fileExists(atPath: receipt.path) {
             updater = nil
-            sparkleReady = true
+            canCheckForUpdates = true
             return
         }
 
@@ -27,7 +25,7 @@ final class UpdateManager: ObservableObject {
         driver.updater = updater
         do {
             try updater.start()
-            updater.publisher(for: \.canCheckForUpdates).assign(to: &$sparkleReady)
+            updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheckForUpdates)
         } catch {
             driver.showUpdaterError(error, acknowledgement: {})
         }
@@ -39,15 +37,9 @@ final class UpdateManager: ObservableObject {
             if let url = URL(string: "macappstore://showUpdatesPage") { openURL(url) }
             return
         }
-        if updater.sessionInProgress {
-            updater.checkForUpdates() // Ask Sparkle to focus the current session.
-            return
+        if !updater.sessionInProgress {
+            driver.beginCheck()
         }
-        isLoadingNotes = true
-        Task {
-            driver.release = try? await GitHubRelease.latest()
-            isLoadingNotes = false
-            updater.checkForUpdates()
-        }
+        updater.checkForUpdates() // Sparkle refocuses an existing session.
     }
 }

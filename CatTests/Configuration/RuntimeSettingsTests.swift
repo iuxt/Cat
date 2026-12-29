@@ -22,19 +22,16 @@ struct RuntimeSettingsTests {
         }
         inputMethods.update { $0.remember = true }
         monitors.setEnabled(true, for: .gpu)
-        monitors.publicIPEnabled = true
         try await runtime.state.exportSettings(to: backup)
 
         try runtime.state.resetSettings()
         #expect(inputMethods.configuration == InputMethodConfiguration())
         #expect(!monitors.isEnabled(.gpu))
-        #expect(!monitors.publicIPEnabled)
         #expect(resets == 1)
 
         try await runtime.state.restoreSettings(from: backup)
         #expect(inputMethods.configuration.remember)
         #expect(monitors.isEnabled(.gpu))
-        #expect(!monitors.publicIPEnabled)
         #expect(resets == 1)
 
         // Make a spurious reload observable even though the invalid backup cannot be applied.

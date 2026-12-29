@@ -19,7 +19,6 @@ public final class Reachability {
     private var changes = RouteChanges()
 
     // NWPathMonitor may send multiple satisfied updates for the same route.
-    // A change of link quality alone doesn't warrant another address lookup.
     enum Route: Equatable {
         case offline
         case online(interfaces: [Int], gateways: Set<NWEndpoint>, ipv4: Bool, ipv6: Bool, dns: Bool)

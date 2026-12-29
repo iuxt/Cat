@@ -261,6 +261,10 @@ public struct PreviewHistoryControl: View {
     public static let ranges = [0, 1, 6, 12, 24]
     @Binding var hours: Int
 
+    public init(hours: Binding<Int>) {
+        _hours = hours
+    }
+
     public var body: some View {
         Picker(localizedString("Chart history"), selection: $hours) {
             ForEach(Self.ranges, id: \.self) { hours in

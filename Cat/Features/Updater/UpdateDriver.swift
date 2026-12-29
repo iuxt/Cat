@@ -75,7 +75,9 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     private(set) var expected: UInt64 = 0
     private(set) var progress: Double?
 
-    @ObservationIgnored var release: GitHubRelease?
+    private(set) var release: GitHubRelease?
+    @ObservationIgnored private var releaseTask: Task<Void, Never>?
+    @ObservationIgnored private var cancelledBeforeCheck = false
     @ObservationIgnored weak var updater: SPUUpdater?
     @ObservationIgnored private var reply: ((SPUUserUpdateChoice) -> Void)?
     @ObservationIgnored private var retryTermination: (() -> Void)?
@@ -88,6 +90,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
     }
 
     private func present(_ screen: Screen, reply: ((SPUUserUpdateChoice) -> Void)? = nil) {
+        if case .notice = screen { clearRelease() }
         self.reply = reply
         self.screen = screen
         guard windowID == nil else { return }
@@ -128,7 +131,14 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         }
     }
 
+    private func clearRelease() {
+        releaseTask?.cancel()
+        releaseTask = nil
+        release = nil
+    }
+
     private func closeWindow() {
+        clearRelease()
         reply = nil
         notes = nil
         screen = nil
@@ -142,7 +152,25 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         }
     }
 
+    func beginCheck(loadRelease: @escaping @MainActor () async throws -> GitHubRelease = { try await GitHubRelease.latest() }) {
+        // Sparkle probes the installer before supplying its cancellation handler.
+        cancelledBeforeCheck = false
+        present(.checking) { [weak self] _ in self?.cancelledBeforeCheck = true }
+        clearRelease()
+        releaseTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let release = try? await loadRelease()
+            guard !Task.isCancelled else { return }
+            self?.release = release
+        }
+    }
+
     func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
+        if cancelledBeforeCheck {
+            cancelledBeforeCheck = false
+            cancellation()
+            return
+        }
         present(.checking) { _ in cancellation() }
     }
 
@@ -150,7 +178,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
         let offer = UpdateOffer(version: item.displayVersionString, stage: state.stage, critical: item.isCriticalUpdate,
                                 major: item.isMajorUpgrade, informationOnly: item.isInformationOnlyUpdate, infoURL: item.infoURL,
                                 automaticChecks: updater?.automaticallyChecksForUpdates == true)
-        let notes: UpdateNotes? = item.releaseNotesURL != nil ? .loading : UpdateNotes.embedded(item, release: release)
+        let notes: UpdateNotes? = item.releaseNotesURL != nil ? .loading : UpdateNotes.embedded(item)
         presentOffer(offer, notes: notes, reply: reply)
     }
 
@@ -162,7 +190,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
 
     func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {
         guard case .offer = screen else { return }
-        notes = UpdateNotes.downloaded(downloadData, version: version ?? "", release: release)
+        notes = UpdateNotes.downloaded(downloadData, version: version ?? "")
     }
 
     func showUpdateReleaseNotesFailedToDownloadWithError(_ error: Error) {
@@ -239,7 +267,7 @@ final class UpdateDriver: NSObject, SPUUserDriver {
 
     func dismissUpdateInstallation() {
         closeWindow()
-        release = nil
+        cancelledBeforeCheck = false
         retryTermination = nil
         version = nil
     }

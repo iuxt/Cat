@@ -51,7 +51,7 @@ struct UpdateWindow: View {
             VStack(alignment: .leading, spacing: 18) {
                 header(offer.title, message: offer.summary)
                 if let notes = driver.notes {
-                    UpdateNotesView(notes: notes).frame(minHeight: 180, idealHeight: 260)
+                    UpdateNotesView(notes: notes, release: driver.release).frame(minHeight: 180, idealHeight: 260)
                 }
                 choices(offer)
             }

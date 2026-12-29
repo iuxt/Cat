@@ -12,7 +12,6 @@ final class MonitorSpy: ResourceMonitorModule {
         return AnyView(Text("Details"))
     }
     private(set) var previewVisible = false
-    var requests: [[Bool]] = []
     var events: [String] = []
     let chartPreview: AnyView? = AnyView(Color.blue.frame(width: 40, height: 22))
     private(set) var mounted: Set<Int> = []
@@ -28,7 +27,6 @@ final class MonitorSpy: ResourceMonitorModule {
     func enable() { events.append("enable") }
     func disable() { events.append("disable") }
     func terminate() { events.append("terminate") }
-    func configureNetwork(publicIP: Bool, connectivity: Bool) { requests.append([publicIP, connectivity]) }
 }
 
 @MainActor
@@ -45,7 +43,7 @@ struct ResourceMonitorServiceTests {
         try work(service, center, defaults, modules)
     }
 
-    @Test func lifecycleAndNetworkOptInAreIndependentOfTheFileToolsMenu() throws {
+    @Test func monitorLifecycleIsIndependentOfTheFileToolsMenu() throws {
         try withService { service, _, defaults, modules in
             #expect(modules.values.allSatisfy { $0.events.isEmpty })
             defaults.set(false, forKey: PreferenceKeys.showMenuBarExtra)
@@ -59,15 +57,10 @@ struct ResourceMonitorServiceTests {
                 #expect(modules[kind]?.events == [])
             }
             let network = try #require(modules[.network])
-            #expect(network.requests == [[false, false]])
-            service.publicIPEnabled = true
             service.setEnabled(false, for: .network)
-            service.connectivityEnabled = true
-            #expect(network.requests.last == [true, false])
             #expect(service.module(for: .network)?.settingsView(for: 0) == nil)
             #expect(service.chartPreview(for: .network) == nil)
             service.setEnabled(true, for: .network)
-            #expect(network.requests.last == [true, true])
             #expect(service.module(for: .network)?.settingsView(for: 0) != nil)
             #expect(service.chartPreview(for: .network) != nil)
             service.stop()
@@ -81,7 +74,6 @@ struct ResourceMonitorServiceTests {
     @Test func disabledModuleIsLazyAndSettingsSurviveRelaunch() throws {
         try withService { service, center, defaults, modules in
             service.setEnabled(false, for: .disk)
-            service.connectivityEnabled = true
             var created: [ResourceMonitorKind] = []
             let restored = ResourceMonitorService(defaults: defaults, center: center) { kind in
                 created.append(kind)
@@ -91,16 +83,13 @@ struct ResourceMonitorServiceTests {
             defer { restored.stop() }
             #expect(created == [.network, .memory, .cpu])
             #expect(!restored.isEnabled(.disk))
-            #expect(modules[.network]?.requests == [[false, true]])
             for key in ResourceMonitorService.backupKeys { defaults.removeObject(forKey: key) }
             restored.reloadConfiguration()
             #expect(restored.isEnabled(.disk))
-            #expect(restored.connectivityEnabled)
             var resets = 0
             restored.resetConfiguration { resets += 1 }
             #expect(resets == 1)
             #expect(modules[.network]?.events == ["enable", "terminate", "enable"])
-            #expect(modules[.network]?.requests.last == [false, false])
         }
     }
 
@@ -201,7 +190,11 @@ struct ResourceMonitorServiceTests {
         let kit = try #require(Bundle(url: frameworks.appendingPathComponent("Kit.framework")))
         for language in ["en", "es", "fr", "ja", "zh-Hans"] {
             #expect(kit.localizations.contains(language))
-            #expect(Bundle.main.url(forResource: "InfoPlist", withExtension: "strings", subdirectory: nil, localization: language) != nil)
+            let url = try #require(kit.url(forResource: "Localizable", withExtension: "strings", subdirectory: nil, localization: language))
+            let strings = try #require(NSDictionary(contentsOf: url))
+            for key in ["Network traffic", "Local IP", "Swap upload and download"] {
+                #expect((strings[key] as? String)?.isEmpty == false)
+            }
         }
         #expect(kit.url(forResource: "LICENSE", withExtension: nil) != nil)
     }

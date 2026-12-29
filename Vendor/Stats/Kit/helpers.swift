@@ -336,10 +336,3 @@ internal func restoreNSStatusItemPosition(id: String) {
         Store.shared.remove("NSStatusItem Restore Position \(id)")
     }
 }
-
-public func countryFlag(_ code: String) -> String? {
-    let uppercased = code.uppercased()
-    guard uppercased.count == 2 else { return nil }
-    let scalars = uppercased.unicodeScalars.compactMap { UnicodeScalar(127397 + $0.value) }
-    return scalars.count == 2 ? String(String.UnicodeScalarView(scalars)) : nil
-}

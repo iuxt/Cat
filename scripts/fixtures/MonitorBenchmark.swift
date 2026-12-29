@@ -61,7 +61,6 @@ final class MonitorBenchmark {
             }
             service.setEnabled(enabled, for: kind)
         }
-        precondition(!service.publicIPEnabled && !service.connectivityEnabled)
         service.start()
         precondition(modules().count == Kind.allCases.filter(service.isEnabled).count)
         for module in modules() {

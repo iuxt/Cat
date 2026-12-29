@@ -203,42 +203,15 @@ struct MonitorProbe {
         return host
     }
 
-    // Leave the module stopped so editing the target never starts a network check.
     static func checkNetworkPreferences() {
         let store = Kit.Store.shared
         let totals = Data(#"{"total":{"upload":55555,"download":99999},"lastReset":0}"#.utf8)
         store.set(key: "Network_usageTotals", value: totals)
         let network = ResourceMonitorKind.network.makeModule()
-        network.configureNetwork(publicIP: false, connectivity: true)
-        let controls = NSHostingView(rootView: ScrollView { network.settingsView(for: 0)!.padding(16) })
-        let host = settingsWindow(controls)
         let preferences = MonitorPreferences(.network)
         preferences.string("usageReset", default: "Never").wrappedValue = "At start"
         precondition(store.string(key: "Network_usageReset", defaultValue: "") == "At start")
         precondition(store.data(key: "Network_usageTotals") == totals)
-
-        let field = controls.descendants.compactMap { $0 as? NSTextField }.first {
-            $0.isEditable && $0.stringValue == "https://captive.apple.com"
-        }!
-        let original = field.stringValue
-        func edit(_ text: String) -> NSTextView {
-            precondition(host.makeFirstResponder(field))
-            let editor = field.currentEditor() as! NSTextView
-            editor.selectAll(nil)
-            editor.insertText(text, replacementRange: editor.selectedRange())
-            wait(0.05)
-            return editor
-        }
-        let draft = edit("partial.invalid")
-        precondition(!store.exist(key: "Network_HTTPHost"))
-        draft.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-        wait()
-        precondition(field.stringValue == original && !store.exist(key: "Network_HTTPHost"))
-        let final = edit("complete.invalid")
-        final.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        wait()
-        precondition(store.string(key: "Network_HTTPHost", defaultValue: "") == "complete.invalid")
-        host.close()
         network.terminate()
 
         let restarted = ResourceMonitorKind.network.makeModule()
@@ -248,7 +221,7 @@ struct MonitorProbe {
         restarted.terminate()
         store.resetPreferences()
         store.remove("Network_usageTotals")
-        print("PASS network reset on startup only and target editing, cancel and commit")
+        print("PASS network reset on startup only")
     }
 
     static func checkWidgetSelection(_ module: Kit.Module) {
@@ -339,6 +312,21 @@ struct MonitorProbe {
         let host = settingsWindow(view)
         defer { host.close() }
         precondition(navigation.size.width > 540 && navigation.size.height > 180)
+        func selectRanges(_ segments: [Int]) {
+            let ranges = view.descendants.compactMap { $0 as? NSSegmentedControl }
+                .first { $0.segmentCount == PreviewHistoryControl.ranges.count }!
+            for segment in segments {
+                ranges.selectedSegment = segment
+                ranges.sendAction(ranges.action, to: ranges.target)
+                wait(0.05)
+                let key = "\(kind.rawValue)_previewRange"
+                precondition(Store.shared.int(key: key, defaultValue: -1) == PreviewHistoryControl.ranges[segment])
+            }
+        }
+        if module.preview.summary(hours: 0, at: Date()) != nil {
+            selectRanges([2, 3, 0])
+            precondition(!module.preview.contentLoaded)
+        }
         checkDeviceOptions(module)
         func switches() -> [NSSwitch] {
             host.layoutIfNeeded()
@@ -391,14 +379,7 @@ struct MonitorProbe {
         wait()
         precondition(module.preview.contentLoaded)
         precondition(switchFrame() == disabledFrame)
-        let ranges = view.descendants.compactMap { $0 as? NSSegmentedControl }.first { $0.segmentCount == 5 }!
-        for segment in [1, 4, 0] {
-            ranges.selectedSegment = segment
-            ranges.sendAction(ranges.action, to: ranges.target)
-            wait(0.05)
-            let key = "\(kind.rawValue)_previewRange"
-            precondition(Store.shared.int(key: key, defaultValue: -1) == PreviewHistoryControl.ranges[segment])
-        }
+        selectRanges([1, 4, 0])
         service.requestSettings(for: kind)
         wait()
         service.requestedSettings = nil
@@ -484,7 +465,6 @@ struct MonitorProbe {
             .cpu: "CPU_line_chart", .memory: "RAM_mini", .network: "Network_speed", .disk: "Disk_network_chart",
             .gpu: "GPU_mini", .sensors: "Sensors_mini"
         ]
-        precondition(!service.publicIPEnabled && !service.connectivityEnabled)
         service.start()
         precondition(modules[.gpu] == nil && modules[.sensors] == nil)
         service.setEnabled(true, for: .gpu)
@@ -582,11 +562,11 @@ struct MonitorProbe {
             precondition(module.menuBar.activeWidgets.count == 1)
             checkChart(module, width: width)
         }
-        Store.shared.set(key: "Network_HTTPHost", value: "https://example.invalid")
+        Store.shared.set(key: "Network_VPNMode", value: true)
         // The host clears its backup keys before resetting module preferences.
         for key in ResourceMonitorService.backupKeys { UserDefaults.standard.removeObject(forKey: key) }
         service.resetConfiguration()
-        precondition(!Store.shared.exist(key: "Network_HTTPHost"))
+        precondition(!Store.shared.exist(key: "Network_VPNMode"))
         precondition(!service.isEnabled(.gpu) && !service.isEnabled(.sensors))
         precondition(!Store.shared.exist(key: "GPU_widget") && !Store.shared.exist(key: "Sensors_widget"))
         click(.network)

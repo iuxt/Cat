@@ -97,7 +97,7 @@ import SwiftUI
                 }
             }
             .labelsHidden()
-            .frame(maxWidth: 300)
+            .frame(maxWidth: 300, alignment: .trailing)
             .disabled(choices.isEmpty)
         }
     }

@@ -31,13 +31,10 @@ public struct Network_interface: Codable {
 public struct Network_addr: Codable {
     var v4: String? = nil
     var v6: String? = nil
-    var countryCode: String? = nil
 }
 
 public struct Network_wifi: Codable {
     var countryCode: String? = nil
-    var ssid: String? = nil
-    var bssid: String? = nil
     var RSSI: Int? = nil
     var noise: Int? = nil
 
@@ -52,8 +49,6 @@ public struct Network_wifi: Codable {
 
     mutating func reset() {
         self.countryCode = nil
-        self.ssid = nil
-        self.bssid = nil
         self.RSSI = nil
         self.noise = nil
         self.standard = nil
@@ -71,12 +66,8 @@ public struct Bandwidth: Codable {
     var download: Int64 = 0
 }
 
-enum WiFiLocationAuthorization: String, Codable {
-    case notDetermined, denied, authorized
-}
-
 public struct Network_Usage: Codable {
-    // Restore the traffic counters without persisting network addresses or Wi-Fi identifiers.
+    // Restore the traffic counters without persisting network addresses or interface details.
     private enum CodingKeys: CodingKey { case total, lastReset }
 
     var bandwidth: Bandwidth = Bandwidth()
@@ -84,7 +75,6 @@ public struct Network_Usage: Codable {
     var lastReset: Date? = Date()
 
     var laddr: Network_addr = Network_addr() // local ip
-    var raddr: Network_addr = Network_addr() // remote ip
 
     var dns: [String] = []
 
@@ -93,13 +83,11 @@ public struct Network_Usage: Codable {
     var status: Bool = false
 
     var wifiDetails: Network_wifi = Network_wifi()
-    var wifiLocationAuthorization: WiFiLocationAuthorization?
 
     mutating func reset() {
         self.bandwidth = Bandwidth()
 
         self.laddr = Network_addr()
-        self.raddr = Network_addr()
 
         self.dns = []
 
@@ -108,12 +96,6 @@ public struct Network_Usage: Codable {
 
         self.wifiDetails.reset()
     }
-}
-
-public struct Network_Connectivity: Codable {
-    var status: Bool = false
-    var latency: Double = 0
-    var jitter: Double = 0
 }
 
 public struct Network_Process: Codable, Process_p {
@@ -134,23 +116,12 @@ public struct Network_Process: Codable, Process_p {
 }
 
 public class Network: Module {
-    /// Both SwiftUI settings pages use the same host-owned opt-ins.
-    public var publicIPChanged: ((Bool) -> Void)? {
-        get { self.settingsView.publicIPChanged }
-        set { self.settingsView.publicIPChanged = newValue }
-    }
-    public var connectivityChanged: ((Bool) -> Void)? {
-        get { self.settingsView.connectivityChanged }
-        set { self.settingsView.connectivityChanged = newValue }
-    }
-
     private let previewView = Preview(.network)
     private let popupView: Popup
     private let settingsView: Settings
 
     private var usageReader: UsageReader? = nil
     private var processReader: ProcessReader? = nil
-    private var connectivityReader: ConnectivityReader? = nil
 
     private var widgetActivationThresholdState: Bool {
         Store.shared.bool(key: "\(self.config.name)_widgetActivationThresholdState", defaultValue: false)
@@ -171,17 +142,10 @@ public class Network: Module {
         self.usageReader = UsageReader(.network) { [weak self] value in
             self?.usageCallback(value)
         }
-        self.previewView.locationPermissionAction = { [weak self] onDenied in
-            self?.usageReader?.requestWiFiLocationAuthorization(onDenied: onDenied)
-        }
-        self.popupView.locationPermissionAction = self.previewView.locationPermissionAction
         self.processReader = ProcessReader(.network, popup: true) { [weak self] value in
             guard let self, self.processReader != nil, let list = value else { return }
             self.popupView.processCallback(list)
             self.previewView.processCallback(list)
-        }
-        self.connectivityReader = ConnectivityReader(.network) { [weak self] value in
-            self?.connectivityCallback(value)
         }
 
         self.settingsView.callbackWhenUpdateNumberOfProcesses = { [weak self] in
@@ -194,31 +158,8 @@ public class Network: Module {
         self.settingsView.callback = { [weak self] in
             self?.usageReader?.refresh()
         }
-        self.settingsView.connectivityHostCallback = { [weak self] in
-            self?.connectivityReader?.targetChanged()
-            self?.popupView.resetConnectivityView()
-            self?.previewView.resetConnectivityView()
-        }
-        self.settingsView.setInterval = { [weak self] value in
-            self?.connectivityReader?.setInterval(value)
-        }
-        self.settingsView.publicIPRefreshIntervalCallback = { [weak self] in
-            self?.usageReader?.setIPUpdater()
-        }
 
-        self.setReaders([self.usageReader, self.processReader, self.connectivityReader])
-    }
-
-    /// Cat owns the two independent opt-ins and applies them before mounting the module.
-    public func setNetworkOptions(publicIP: Bool, connectivity: Bool) {
-        guard let usageReader, let connectivityReader else { return }
-        self.settingsView.setNetworkOptions(publicIP: publicIP, connectivity: connectivity)
-        self.popupView.setNetworkOptions(publicIP: publicIP, connectivity: connectivity)
-        self.previewView.setNetworkOptions(publicIP: publicIP, connectivity: connectivity)
-        if publicIP != usageReader.publicIPEnabled {
-            usageReader.setPublicIPEnabled(publicIP)
-        }
-        connectivityReader.setChecksEnabled(connectivity, moduleActive: usageReader.active)
+        self.setReaders([self.usageReader, self.processReader])
     }
 
     public override func isAvailable() -> Bool {
@@ -232,12 +173,8 @@ public class Network: Module {
     }
 
     private func usageCallback(_ raw: Network_Usage?) {
-        guard var value = raw, self.enabled else { return }
+        guard let value = raw, self.enabled else { return }
 
-        // A queued bandwidth sample may predate a lookup being cancelled.
-        if value.raddr.v4 != nil || value.raddr.v6 != nil {
-            value.raddr = self.usageReader?.usage.raddr ?? Network_addr()
-        }
         self.popupView.usageCallback(value)
         self.previewView.usageCallback(value)
 
@@ -256,11 +193,5 @@ public class Network: Module {
         for widget in self.menuBar.widgets where widget.isActive {
             (widget.item as? SpeedWidget)?.setValue(input: download, output: upload)
         }
-    }
-
-    private func connectivityCallback(_ raw: Network_Connectivity?) {
-        guard let value = raw, self.enabled, self.connectivityReader?.checksEnabled == true else { return }
-        self.popupView.connectivityCallback(value)
-        self.previewView.connectivityCallback(value)
     }
 }

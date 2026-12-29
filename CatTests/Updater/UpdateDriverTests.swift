@@ -45,6 +45,17 @@ struct UpdateDriverTests {
         #expect(response?.automaticUpdateDownloading == nil)
     }
 
+    @Test func cancellingBeforeSparkleStartsDoesNotReopenTheWindow() throws {
+        let driver = UpdateDriver(windows: ToolWindowRequests())
+        var cancellations = 0
+        driver.beginCheck { throw URLError(.notConnectedToInternet) }
+        driver.respond(.dismiss)
+        driver.showUserInitiatedUpdateCheck { cancellations += 1 }
+        #expect(cancellations == 1)
+        #expect(driver.windowID == nil)
+        #expect(driver.screen == nil)
+    }
+
     @Test func updatesHandleUnknownLengthsCancellationAndLateCallbacks() throws {
         let driver = UpdateDriver(windows: ToolWindowRequests())
         var cancellations = 0
@@ -118,6 +129,35 @@ struct UpdateDriverTests {
 
     // Exercise the app's actual WindowGroup with local callbacks only. No request to
     // an appcast, installer or actual relaunch is involved.
+    @Test func checkingWindowAppearsBeforeSparkleAndReleaseNotesRespond() async throws {
+        let driver = UpdateDriver()
+        let title = sparkleText("Software Update")
+        func window() -> NSWindow? { NSApp.windows.first { $0.title == title && $0.isVisible } }
+        let (releases, response) = AsyncStream<GitHubRelease>.makeStream()
+        defer {
+            response.finish()
+            driver.dismissUpdateInstallation()
+            window()?.close()
+        }
+        driver.beginCheck {
+            for await release in releases { return release }
+            throw CancellationError()
+        }
+        let id = try #require(driver.windowID)
+        try await waitFor { window() != nil }
+        let current = try #require(window())
+        driver.showUserInitiatedUpdateCheck { Issue.record("Unexpected cancellation") }
+        #expect(driver.windowID == id)
+        driver.presentOffer(offer(), notes: .markdown("Fallback", version: "2.0.0")) { _ in }
+        #expect(driver.release == nil)
+        response.yield(GitHubRelease(tagName: "v2.0.0", body: "Latest", draft: false, prerelease: false))
+        try await waitFor { driver.release?.body == "Latest" }
+        #expect(driver.windowID == id)
+        driver.respond(.dismiss)
+        #expect(driver.release == nil)
+        try await waitFor { !current.isVisible }
+    }
+
     @Test func updateWindowDismissesWhenSparkleCompletes() async throws {
         let driver = UpdateDriver()
         let title = sparkleText("Software Update")

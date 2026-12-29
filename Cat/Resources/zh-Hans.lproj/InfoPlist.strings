@@ -1,2 +1,0 @@
-"NSLocationUsageDescription" = "仅当你在网络监视器中请求显示当前 Wi-Fi 名称时，Cat 才会请求定位权限。";
-"NSLocationWhenInUseUsageDescription" = "仅当你在网络监视器中请求显示当前 Wi-Fi 名称时，Cat 才会请求定位权限。";

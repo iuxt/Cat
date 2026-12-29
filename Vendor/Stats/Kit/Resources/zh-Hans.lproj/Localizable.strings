@@ -204,7 +204,6 @@
 "The latest version of Stats installed" = "已安装最新版Stats";
 "Downloading..." = "下载中...";
 "Installing..." = "正在安装..."; // qwen3.8:27b
-"Updating..." = "正在更新..."; // qwen3.8:27b
 "Stats will restart automatically" = "Stats 将自动重启"; // qwen3.8:27b
 "Current version: " = "当前版本：";
 "Latest version: " = "最新版本：";
@@ -421,17 +420,13 @@
 "Sensor to show" = "要显示的传感器";
 
 // Network
-"Allow access to Wi-Fi details" = "允许访问 Wi-Fi 详细信息";
-"Open Location Settings" = "打开位置设置";
 "Uploading" = "上传";
 "Downloading" = "下载";
-"Public IP" = "公网 IP";
 "Local IP" = "本地IP";
 "Interface" = "接口";
 "Up" = "已启用";
 "Down" = "已停用";
 "Physical address" = "物理地址";
-"Refresh" = "刷新";
 "Network interface" = "网络接口";
 "Total download" = "总下载";
 "Total upload" = "总上传";
@@ -446,28 +441,12 @@
 "Channel" = "频道";
 "Autodetection" = "自动检测";
 "Widget activation threshold" = "设置流量阈值";
-"Internet connection" = "网络连接状态";
 "Online" = "在线";
 "Offline" = "离线";
-"Connectivity host" = "连接 Host";
-"Leave empty to disable the check" = "不在该选项内输入以禁用检查";
-"Connectivity history" = "连接历史";
-"Auto-refresh public IP address" = "自动刷新公网 IP";
-"Every hour" = "每小时";
-"Every 12 hours" = "每12小时";
-"Every 24 hours" = "每24小时";
 "Last reset" = "上次重置于 %0 之前";
-"Latency" = "延迟";
-"Jitter" = "抖动";
 "Address" = "地址";
 "WiFi network" = "WiFi网络";
 "Local IP changed" = "本地IP已变更";
-"Public IP changed" = "公网IP已变更";
-"Previous IP" = "原IP：%0";
-"New IP" = "新IP：%0";
-"Internet connection lost" = "互联网连接丢失";
-"Internet connection established" = "互联网连接已建立";
-"Show country code instead of emoji" = "以国家或地区代码代替旗帜";
 "DNS Server" = "DNS 服务器"; // qwen3.8:27b
 "Noise" = "噪声"; // qwen3.8:27b
 "Signal" = "信号"; // qwen3.8:27b
@@ -584,7 +563,6 @@
 "It is not recommended to enable remote control unless you know what you are doing." = "不建议启用远程控制，除非您知道自己在做什么。"; // qwen3.8:27b
 "Live CPU, RAM, disk and network metrics" = "实时 CPU、RAM、磁盘和网络指标"; // qwen3.8:27b
 "Login to System Stats to see your devices" = "登录 System Stats 以查看您的设备"; // qwen3.8:27b
-"Monitor HTTP, ICMP and custom endpoints" = "监控 HTTP、ICMP 和自定义端点"; // qwen3.8:27b
 "Monitor and control your Macs from anywhere. Sign in to your System Stats account to see all your devices and hosts in one place." = "随时随地监控和控制你的 Mac。登录你的 System Stats 账户，即可在一个地方查看所有设备和主机。"; // qwen3.8:27b
 
 // Resource monitor settings
@@ -608,10 +586,6 @@
 "Traffic source" = "读取方式";
 "Measurement base" = "计量方式";
 "Speed units" = "速率单位";
-"Connectivity checks" = "网络连通性";
-"Check method" = "探测方式";
-"Check address" = "探测地址";
-"Check interval" = "探测间隔";
 "Widget visibility" = "小组件显示条件";
 "Show vertical label" = "显示竖排标签";
 "Show CPU usage" = "显示使用率";
@@ -639,17 +613,11 @@
 "Used space" = "已用空间";
 "Disks to show" = "显示磁盘";
 "Swap upload and download" = "交换上下行位置";
-"Address display" = "地址显示";
 "Byte" = "字节";
 "Bit" = "比特";
 "Auto" = "自动";
 "Upload speed" = "上传";
 "Download speed" = "下载";
-"Network Access" = "网络访问";
-"Look up public IP address" = "查询公网 IP 地址";
-"Uses ip.mac-stats.com." = "通过 ip.mac-stats.com 查询。";
-"Check Internet connectivity" = "探测网络连通性";
-"Contacts captive.apple.com every second by default." = "默认每秒访问一次 captive.apple.com。";
 
 // GPU and sensor readings
 "ANE utilization is estimated from power. FPS counts display swaps across all displays." = "ANE 利用率根据功耗估算。FPS 为所有显示器每秒交换的画面总数。";

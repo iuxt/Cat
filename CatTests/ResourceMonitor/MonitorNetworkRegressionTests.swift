@@ -1,20 +1,30 @@
-import SwiftUI
+import AppKit
 import Kit
 import Testing
 @testable import Net
 
-private final class OfflineConnectivityReader: ConnectivityReader {
-    var completions: [(Bool) -> Void] = []
-
-    override func setup() { self.setInterval(60) }
-    override var target: (mode: ConnectivityMode, host: String) { (.http, "test.invalid") }
-    override func sendHead(_ request: URLRequest, completion: @escaping (Bool) -> Void) {
-        completions.append(completion)
-    }
-}
-
 @MainActor
 struct MonitorNetworkRegressionTests {
+    @Test func popupShowsBothRatesAndLocalAddressAfterReopening() throws {
+        let popup = Net.Popup(.network)
+        var usage = Network_Usage()
+        usage.bandwidth = Bandwidth(upload: 1024, download: 2048)
+        func containsAddress(_ view: NSView, _ address: String) -> Bool {
+            if let field = view as? NSTextField, field.stringValue == address { return true }
+            return view.subviews.contains { containsAddress($0, address) }
+        }
+        for address in ["192.0.2.1", "192.0.2.2"] {
+            usage.laddr.v4 = address
+            popup.usageCallback(usage)
+            popup.prepareForDisplay()
+            let dashboard = try #require(popup.arrangedSubviews.first as? NSStackView)
+            #expect(dashboard.arrangedSubviews.count == 2)
+            #expect(dashboard.arrangedSubviews.allSatisfy { $0.frame.width > 0 && $0.frame.height > 0 })
+            #expect(containsAddress(popup, address))
+            popup.releaseContent()
+        }
+    }
+
     @Test func changingResetPolicyPreservesTotalsUntilStartup() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let past = now.addingTimeInterval(-60)
@@ -23,117 +33,6 @@ struct MonitorNetworkRegressionTests {
         #expect(NetworkUsageReset.action(for: .never, atStartup: true, next: past, now: now) == .preserve)
         #expect(NetworkUsageReset.action(for: .oncePerDay, atStartup: false, next: nil, now: now) == .schedule)
         #expect(NetworkUsageReset.action(for: .oncePerDay, atStartup: false, next: past, now: now) == .reset)
-    }
-
-    @Test func onlyCompletedProbesContributeToConnectivityHistory() throws {
-        var checks = ConnectivityChecks()
-        let time = DispatchTime(uptimeNanoseconds: 1_000_000_000)
-        func begin(at seconds: Int) throws -> UUID {
-            let id = checks.begin(at: time + .seconds(seconds))
-            return try #require(id)
-        }
-        let first = try begin(at: 0)
-        #expect(checks.begin(at: time + .milliseconds(1)) == nil)
-        let firstSample = checks.finish(first, online: true, at: time + .milliseconds(25))
-        #expect(firstSample?.status == true && firstSample?.latency == 25)
-        #expect(checks.finish(first, online: false, at: time + .seconds(5)) == nil)
-
-        let timeout = try begin(at: 60)
-        let failed = checks.finish(timeout, online: false, at: time + .seconds(65))
-        #expect(failed?.status == false)
-        let next = try begin(at: 120)
-        #expect(checks.finish(timeout, online: true, at: time + .seconds(120)) == nil)
-        let nextSample = checks.finish(next, online: true, at: time + .milliseconds(120_030))
-        #expect(nextSample?.latency == 30 && nextSample?.jitter == 5)
-
-        let oldTarget = try begin(at: 180)
-        checks = ConnectivityChecks()
-        let newTarget = try begin(at: 181)
-        #expect(checks.finish(oldTarget, online: true, at: time + .seconds(182)) == nil)
-        #expect(checks.finish(newTarget, online: true, at: time + .seconds(183))?.jitter == 0)
-    }
-
-    @Test func connectivityDeliversImmediatelyAndRejectsStaleCallbacks() async throws {
-        var statuses: [Bool] = []
-        let reader = OfflineConnectivityReader(.network) { sample in
-            if let sample { statuses.append(sample.status) }
-        }
-        defer { reader.stop() }
-        func drainCallbacks() async {
-            await withCheckedContinuation { continuation in
-                DispatchQueue.main.async { continuation.resume() }
-            }
-        }
-
-        reader.setChecksEnabled(true, moduleActive: true)
-        reader.read()
-        reader.read()
-        try #require(reader.completions.count == 1)
-        let first = reader.completions[0]
-        #expect(statuses.isEmpty)
-        first(true)
-        first(false)
-        await drainCallbacks()
-        #expect(statuses == [true])
-
-        reader.read()
-        try #require(reader.completions.count == 2)
-        let pending = reader.completions[1]
-        await drainCallbacks()
-        #expect(statuses == [true])
-        pending(true)
-        reader.targetChanged()
-        reader.read()
-        try #require(reader.completions.count == 3)
-        pending(true)
-        reader.completions[2](false)
-        await drainCallbacks()
-        #expect(statuses == [true, false])
-
-        reader.read()
-        let cancelled = try #require(reader.completions.last)
-        reader.setChecksEnabled(false, moduleActive: true)
-        cancelled(true)
-        await drainCallbacks()
-        #expect(statuses == [true, false])
-    }
-
-    @Test func hostDraftRevertsCancellationAndCommitsOnlyOnce() {
-        var draft = ConnectivityHostDraft("old.invalid")
-        draft.value = "partial.invalid"
-        draft.cancel()
-        #expect(draft.value == "old.invalid")
-        #expect(draft.commit() == nil)
-
-        draft.value = "new.invalid"
-        #expect(draft.commit() == "new.invalid")
-        #expect(draft.commit() == nil)
-        draft.value = "discard.invalid"
-        draft.cancel()
-        #expect(draft.value == "new.invalid")
-
-        draft.value = ""
-        #expect(draft.commit() == "")
-    }
-
-    @Test func networkTogglesOnlyReflectConfirmedOptIns() {
-        let settings = Net.Settings(.network)
-        settings.publicIPBinding.wrappedValue = true
-        settings.connectivityBinding.wrappedValue = true
-        #expect(!settings.publicIPBinding.wrappedValue)
-        #expect(!settings.connectivityBinding.wrappedValue)
-
-        var requests: [Bool] = []
-        settings.publicIPChanged = { requests.append($0) }
-        settings.publicIPBinding.wrappedValue = true
-        #expect(requests == [true])
-        #expect(!settings.publicIPBinding.wrappedValue)
-        settings.setNetworkOptions(publicIP: true, connectivity: false)
-        #expect(settings.publicIPBinding.wrappedValue)
-        #expect(!settings.connectivityBinding.wrappedValue)
-        settings.setNetworkOptions(publicIP: false, connectivity: true)
-        #expect(!settings.publicIPBinding.wrappedValue)
-        #expect(settings.connectivityBinding.wrappedValue)
     }
 
     @Test func eachInterfaceScanReplacesBothAddressFamilies() {

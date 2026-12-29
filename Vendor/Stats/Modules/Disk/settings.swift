@@ -59,7 +59,7 @@ import SwiftUI
                     }
                     .labelsHidden()
                     .disabled(devices.isEmpty)
-                    .frame(maxWidth: 245)
+                    .frame(maxWidth: 245, alignment: .trailing)
                 }
                 MonitorToggle("Show removable disks", isOn: preferences.bool("removable") { _ in self.callback() })
                 MonitorPicker("Capacity update interval", items: ReaderUpdateIntervals,

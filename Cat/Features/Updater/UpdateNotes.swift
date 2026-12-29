@@ -5,39 +5,37 @@ import WebKit
 enum UpdateNotes {
     case loading
     case text(AttributedString)
+    case markdown(String, version: String)
     case html(String, URL?)
 
-    static func embedded(_ item: SUAppcastItem, release: GitHubRelease?) -> Self? {
+    static func embedded(_ item: SUAppcastItem) -> Self? {
         guard let body = item.itemDescription, !body.isEmpty else { return nil }
         switch item.itemDescriptionFormat {
-        case "markdown": return markdown(body, version: item.versionString, release: release)
+        case "markdown": return .markdown(body, version: item.versionString)
         case "plain-text": return .text(AttributedString(body))
         default: return .html(body, nil)
         }
     }
 
-    static func downloaded(_ download: SPUDownloadData, version: String, release: GitHubRelease?) -> Self {
+    static func downloaded(_ download: SPUDownloadData, version: String) -> Self {
         let encoding = download.textEncodingName.map {
             String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringConvertIANACharSetNameToEncoding($0 as CFString)))
         } ?? .utf8
         let body = String(data: download.data, encoding: encoding) ?? String(decoding: download.data, as: UTF8.self)
         let ext = download.url.pathExtension.lowercased()
         switch download.mimeType?.lowercased() {
-        case "text/markdown", "text/x-markdown": return markdown(body, version: version, release: release)
-        case _ where ext == "md" || ext == "markdown": return markdown(body, version: version, release: release)
+        case "text/markdown", "text/x-markdown": return .markdown(body, version: version)
+        case _ where ext == "md" || ext == "markdown": return .markdown(body, version: version)
         case "text/plain": return .text(AttributedString(body))
         case _ where ext == "txt": return .text(AttributedString(body))
         default: return .html(body, download.url.deletingLastPathComponent())
         }
     }
-
-    private static func markdown(_ body: String, version: String, release: GitHubRelease?) -> Self {
-        .text(ReleaseNotes.render(release: release, version: version, embedded: body) ?? AttributedString(body))
-    }
 }
 
 struct UpdateNotesView: View {
     let notes: UpdateNotes
+    let release: GitHubRelease?
 
     var body: some View {
         Group {
@@ -45,13 +43,9 @@ struct UpdateNotesView: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .text(let text):
-                ScrollView {
-                    Text(text)
-                        .textSelection(.enabled)
-                        .lineSpacing(4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                }
+                textView(text)
+            case .markdown(let body, let version):
+                textView(ReleaseNotes.render(release: release, version: version, embedded: body) ?? AttributedString(body))
             case .html(let body, let baseURL):
                 LegacyHTMLNotes(html: body, baseURL: baseURL)
             }
@@ -60,6 +54,16 @@ struct UpdateNotesView: View {
         .background(.background, in: RoundedRectangle(cornerRadius: 8))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator) }
+    }
+
+    private func textView(_ text: AttributedString) -> some View {
+        ScrollView {
+            Text(text)
+                .textSelection(.enabled)
+                .lineSpacing(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+        }
     }
 }
 

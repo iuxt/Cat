@@ -104,7 +104,7 @@ public extension MonitorPreferences {
                            in: 1...100, step: 1)
                         .accessibilityLabel(localizedString("Scale value"))
                         .frame(width: 160)
-                    Text("\(fixed.wrappedValue) %").monospacedDigit().frame(width: 50)
+                    Text("\(fixed.wrappedValue) %").monospacedDigit().frame(width: 50, alignment: .trailing)
                 }
             }
         }

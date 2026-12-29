@@ -3,7 +3,7 @@
 
 Pass the Xcode products directory after building Cat. The probe briefly displays
 its own six status items and panels. It uses the frameworks embedded in Cat.app,
-a disposable bundle identifier and fresh preferences, with external probes off.
+a disposable bundle identifier and fresh preferences.
 
 Use --benchmark after the products path for isolated, optimized performance runs.
 Use idle or idle-sensors to measure wakeups without the main queue latency timer.

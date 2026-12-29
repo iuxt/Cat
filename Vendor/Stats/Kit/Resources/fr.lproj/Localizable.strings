@@ -204,7 +204,6 @@
 "The latest version of Stats installed" = "La dernière version de Stats est installée";
 "Downloading..." = "Téléchargement en cours...";
 "Installing..." = "Installation en cours..."; // qwen3.8:27b
-"Updating..." = "Mise à jour..."; // qwen3.8:27b
 "Stats will restart automatically" = "Stats redémarrera automatiquement"; // qwen3.8:27b
 "Current version: " = "Version actuelle : ";
 "Latest version: " = "Dernière version : ";
@@ -421,17 +420,13 @@
 "Sensor to show" = "Capteur à afficher"; // gemma4:31b
 
 // Network
-"Allow access to Wi-Fi details" = "Autoriser l'accès aux détails Wi-Fi";
-"Open Location Settings" = "Ouvrir les paramètres de localisation";
 "Uploading" = "Envoi";
 "Downloading" = "Téléchargement";
-"Public IP" = "IP publique";
 "Local IP" = "IP locale";
 "Interface" = "Interface";
 "Up" = "Activée";
 "Down" = "Désactivée";
 "Physical address" = "Adresse physique";
-"Refresh" = "Actualiser";
 "Network interface" = "Interface réseau";
 "Total download" = "Total des téléchargements";
 "Total upload" = "Total des envois";
@@ -446,28 +441,12 @@
 "Channel" = "Canal";
 "Autodetection" = "Détection automatique";
 "Widget activation threshold" = "Seuil d'activation du widget";
-"Internet connection" = "Connexion Internet";
 "Online" = "En ligne";
 "Offline" = "Hors ligne";
-"Connectivity host" = "Hôte de connectivité";
-"Leave empty to disable the check" = "Laisser vide pour désactiver la vérification";
-"Connectivity history" = "Historique de la connectivité";
-"Auto-refresh public IP address" = "Actualiser automatiquement l'adresse IP publique";
-"Every hour" = "Toutes les heures";
-"Every 12 hours" = "Toutes les 12 heures";
-"Every 24 hours" = "Toutes les 24 heures";
 "Last reset" = "Dernière réinitialisation il y a %0";
-"Latency" = "Latence";
-"Jitter" = "Gigue";
 "Address" = "Adresse"; // translategemma:4b
 "WiFi network" = "Réseau Wi-Fi";
 "Local IP changed" = "Adresse IP locale modifiée";
-"Public IP changed" = "Adresse IP publique modifiée";
-"Previous IP" = "IP précédente : %0"; // gemma4:31b
-"New IP" = "Nouvelle adresse IP : %0"; // translategemma:4b
-"Internet connection lost" = "Connexion Internet perdue";
-"Internet connection established" = "Connexion Internet établie"; // translategemma:4b
-"Show country code instead of emoji" = "Afficher le code du pays à la place des emojis";
 "DNS Server" = "Serveur DNS"; // qwen3.8:27b
 "Noise" = "Bruit"; // qwen3.8:27b
 "Signal" = "Signal";
@@ -584,7 +563,6 @@
 "It is not recommended to enable remote control unless you know what you are doing." = "Il n'est pas recommandé d'activer le contrôle à distance à moins de savoir ce que vous faites."; // qwen3.8:27b
 "Live CPU, RAM, disk and network metrics" = "Métriques en direct du CPU, de la RAM, du disque et du réseau"; // qwen3.8:27b
 "Login to System Stats to see your devices" = "Connectez-vous à System Stats pour voir vos appareils"; // qwen3.8:27b
-"Monitor HTTP, ICMP and custom endpoints" = "Surveiller les points de terminaison HTTP, ICMP et personnalisés"; // qwen3.8:27b
 "Monitor and control your Macs from anywhere. Sign in to your System Stats account to see all your devices and hosts in one place." = "Surveillez et contrôlez vos Macs où que vous soyez. Connectez-vous à votre compte System Stats pour voir tous vos appareils et hôtes en un seul endroit."; // qwen3.8:27b
 
 // Resource monitor settings
@@ -608,10 +586,6 @@
 "Traffic source" = "Source des données";
 "Measurement base" = "Unité de mesure";
 "Speed units" = "Unité de débit";
-"Connectivity checks" = "Tests de connexion";
-"Check method" = "Méthode de test";
-"Check address" = "Adresse de test";
-"Check interval" = "Intervalle de test";
 "Widget visibility" = "Visibilité du widget";
 "Show vertical label" = "Afficher le libellé vertical";
 "Show CPU usage" = "Afficher l’utilisation du CPU";
@@ -639,17 +613,11 @@
 "Used space" = "Espace utilisé";
 "Disks to show" = "Disques à afficher";
 "Swap upload and download" = "Inverser l’envoi et la réception";
-"Address display" = "Affichage des adresses";
 "Byte" = "Octet";
 "Bit" = "Bit";
 "Auto" = "Automatique";
 "Upload speed" = "Envoi";
 "Download speed" = "Réception";
-"Network Access" = "Accès au réseau";
-"Look up public IP address" = "Rechercher l’adresse IP publique";
-"Uses ip.mac-stats.com." = "Utilise ip.mac-stats.com.";
-"Check Internet connectivity" = "Vérifier la connexion Internet";
-"Contacts captive.apple.com every second by default." = "Par défaut, le test interroge captive.apple.com chaque seconde.";
 
 // GPU and sensor readings
 "ANE utilization is estimated from power. FPS counts display swaps across all displays." = "L’utilisation de l’ANE est estimée à partir de la puissance. Les FPS cumulent les échanges d’images de tous les écrans.";

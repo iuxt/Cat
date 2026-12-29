@@ -81,7 +81,7 @@ struct SettingsNavigationTests {
             #expect(tab.matches(AppLocalization.localized(tab.titleKey)))
             #expect(tab.monitorKind?.settingsTab == tab)
         }
-        for key in ["Look up public IP address", "Check Internet connectivity"] {
+        for key in ["Traffic source", "Network interface"] {
             #expect(monitors.filter { $0.matches(Kit.localizedString(key)) } == [.monitorNetwork])
         }
         #expect(monitors.allSatisfy { $0.matches("Stats") && $0.matches(AppLocalization.localized("Resource Monitor")) })
@@ -97,7 +97,7 @@ struct SettingsNavigationTests {
         #expect(ResourceMonitorKind.cpu.settingsPane(matching: "Line chart widget") == .widgets)
         #expect(ResourceMonitorKind.memory.settingsPane(matching: Kit.localizedString("Show RAM label")) == .widgets)
         #expect(ResourceMonitorKind.disk.settingsPane(matching: "SMART") == .module)
-        #expect(ResourceMonitorKind.network.settingsPane(matching: Kit.localizedString("Address display")) == .popup)
+        #expect(ResourceMonitorKind.network.settingsPane(matching: Kit.localizedString("Swap upload and download")) == .popup)
     }
 
     @Test func monitorSettingsMountOnlyTheRequestedSwiftUIPane() async throws {

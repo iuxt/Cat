@@ -14,12 +14,7 @@ import Kit
 
 final class Preview: PreviewWrapper {
     let chartHistory = NetworkChartData(capacity: 600)
-    let connectivityHistory = GridChartData(capacity: 300)
     var latestUsage: Network_Usage?
-    var latestConnectivity: Network_Connectivity?
-    var locationPermissionAction: ((@escaping () -> Void) -> Void)?
-    var connectivityEnabled = false
-    var publicIPEnabled = false
     var base: DataSizeBase {
         DataSizeBase(rawValue: Store.shared.string(key: "\(self.module.stringValue)_base", defaultValue: "byte")) ?? .byte
     }
@@ -54,30 +49,8 @@ final class Preview: PreviewWrapper {
     func usageCallback(_ value: Network_Usage) {
         let date = Date()
         latestUsage = value
-        if !publicIPEnabled { latestUsage?.raddr = Network_addr() }
         chartHistory.append(upload: Double(value.bandwidth.upload), download: Double(value.bandwidth.download), at: date)
         minutes.append(["upload": Double(value.bandwidth.upload), "download": Double(value.bandwidth.download)], at: date)
-        readingsChanged()
-    }
-
-    func setNetworkOptions(publicIP: Bool, connectivity: Bool) {
-        publicIPEnabled = publicIP
-        connectivityEnabled = connectivity
-        if !publicIP { latestUsage?.raddr = Network_addr() }
-        if !connectivity { resetConnectivityView() }
-        readingsChanged()
-    }
-
-    func resetConnectivityView() {
-        latestConnectivity = nil
-        connectivityHistory.reset()
-        readingsChanged()
-    }
-
-    func connectivityCallback(_ value: Network_Connectivity) {
-        guard connectivityEnabled else { return }
-        latestConnectivity = value
-        connectivityHistory.append(value.status)
         readingsChanged()
     }
 

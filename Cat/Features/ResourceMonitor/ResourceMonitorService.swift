@@ -55,7 +55,6 @@ protocol ResourceMonitorModule: AnyObject {
     func terminate()
     var chartPreview: AnyView? { get }
     func settingsView(for index: Int) -> AnyView?
-    func configureNetwork(publicIP: Bool, connectivity: Bool)
 }
 
 extension Kit.Module: ResourceMonitorModule {
@@ -65,19 +64,12 @@ extension Kit.Module: ResourceMonitorModule {
     func settingsView(for index: Int) -> AnyView? {
         ensureSettingsWindow()?.content(for: index)
     }
-
-    func configureNetwork(publicIP: Bool, connectivity: Bool) {
-        (self as? Network)?.setNetworkOptions(publicIP: publicIP, connectivity: connectivity)
-    }
 }
 
 /// Owns the independent status items for the lifetime of Cat, including when
 /// the user hides Cat's file tools menu or closes the settings window.
 @MainActor
 final class ResourceMonitorService: ObservableObject {
-    private static let publicIPKey = "resourceMonitor.publicIP"
-    private static let connectivityKey = "resourceMonitor.connectivity"
-    // An imported settings file must never silently opt a Mac into external requests.
     static let backupKeys = ResourceMonitorKind.allCases.map(\.preferenceKey)
 
     private let defaults: UserDefaults
@@ -88,27 +80,12 @@ final class ResourceMonitorService: ObservableObject {
     @Published private var enabledKinds: Set<ResourceMonitorKind>
     @Published var requestedSettings: ResourceMonitorKind?
 
-    @Published var publicIPEnabled: Bool {
-        didSet {
-            defaults.set(publicIPEnabled, forKey: Self.publicIPKey)
-            applyNetworkOptions()
-        }
-    }
-    @Published var connectivityEnabled: Bool {
-        didSet {
-            defaults.set(connectivityEnabled, forKey: Self.connectivityKey)
-            applyNetworkOptions()
-        }
-    }
-
     init(defaults: UserDefaults = .group, center: NotificationCenter = .default,
          makeModule: @escaping @MainActor (ResourceMonitorKind) -> any ResourceMonitorModule = { $0.makeModule() }) {
         self.defaults = defaults
         self.center = center
         self.makeModule = makeModule
         enabledKinds = Set(ResourceMonitorKind.allCases.filter { $0.isEnabled(in: defaults) })
-        publicIPEnabled = defaults.bool(forKey: Self.publicIPKey)
-        connectivityEnabled = defaults.bool(forKey: Self.connectivityKey)
     }
 
     func start() {
@@ -148,19 +125,7 @@ final class ResourceMonitorService: ObservableObject {
     private func enable(_ kind: ResourceMonitorKind) {
         let module = modules[kind] ?? makeModule(kind)
         modules[kind] = module
-        if kind == .network {
-            if let network = module as? Network {
-                network.publicIPChanged = { [weak self] enabled in self?.publicIPEnabled = enabled }
-                network.connectivityChanged = { [weak self] enabled in self?.connectivityEnabled = enabled }
-            }
-            applyNetworkOptions()
-        }
         module.enable()
-    }
-
-    private func applyNetworkOptions() {
-        guard isEnabled(.network) else { return }
-        modules[.network]?.configureNetwork(publicIP: publicIPEnabled, connectivity: connectivityEnabled)
     }
 
     func chartPreview(for kind: ResourceMonitorKind) -> AnyView? {
@@ -192,12 +157,10 @@ final class ResourceMonitorService: ObservableObject {
     }
 
     func resetConfiguration(resetModulePreferences: () -> Void = { Kit.Store.shared.resetPreferences() }) {
-        // Stats reads per-module options, including the connectivity host, at construction.
+        // Stats reads per-module options at construction.
         let running = settingsRequests != nil
         stop()
         resetModulePreferences()
-        publicIPEnabled = false
-        connectivityEnabled = false
         reloadConfiguration()
         if running { start() }
     }

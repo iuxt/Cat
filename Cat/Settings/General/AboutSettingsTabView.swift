@@ -23,7 +23,7 @@ struct AboutSettingsTabView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Button { updateManager.checkForUpdates(openURL: openURL) } label: {
-                        Text(appLocalized: updateManager.isLoadingNotes ? "Checking for updates..." : "Check for Updates")
+                        Text(appLocalized: "Check for Updates")
                     }
                     .disabled(!updateManager.canCheckForUpdates)
                 }

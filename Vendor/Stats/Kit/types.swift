@@ -66,14 +66,6 @@ public let TemperatureUnits: [KeyValue_t] = [
     KeyValue_t(key: "fahrenheit", value: "Fahrenheit", additional: UnitTemperature.fahrenheit)
 ]
 
-public let PublicIPAddressRefreshIntervals: [KeyValue_t] = [
-    KeyValue_t(key: "never", value: "Never"),
-    KeyValue_t(key: "separator", value: "separator"),
-    KeyValue_t(key: "hour", value: "Every hour"),
-    KeyValue_t(key: "12", value: "Every 12 hours"),
-    KeyValue_t(key: "24", value: "Every 24 hours")
-]
-
 public enum DataSizeBase: String {
     case bit
     case byte
@@ -278,7 +270,6 @@ public extension Notification.Name {
     static let toggleSettings = Notification.Name("Cat.Monitor.toggleSettings")
     static let togglePopup = Notification.Name("Cat.Monitor.togglePopup")
     static let popupVisibilityChanged = Notification.Name("Cat.Monitor.popupVisibilityChanged")
-    static let refreshPublicIP = Notification.Name("Cat.Monitor.refreshPublicIP")
     static let resetTotalNetworkUsage = Notification.Name("Cat.Monitor.resetTotalNetworkUsage")
 }
 

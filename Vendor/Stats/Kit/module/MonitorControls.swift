@@ -48,49 +48,39 @@ public struct MonitorSection<Content: View>: View {
 
 public struct MonitorRow<Content: View>: View {
     private let title: String
-    private let detail: String?
     private let content: Content
 
-    public init(_ title: String, detail: String? = nil, @ViewBuilder content: () -> Content) {
+    public init(_ title: String, @ViewBuilder content: () -> Content) {
         self.title = title
-        self.detail = detail
         self.content = content()
     }
 
     public var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(localizedString(title))
-                if let detail {
-                    Text(localizedString(detail)).font(.callout).foregroundStyle(.secondary)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            Text(localizedString(title))
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             content
         }
         .frame(minHeight: 32)
         .padding(.horizontal, 16)
-        .padding(.vertical, detail == nil ? 6 : 10)
+        .padding(.vertical, 6)
     }
 }
 
 public struct MonitorToggle: View {
     private let title: String
-    private let detail: String?
     @Binding private var isOn: Bool
 
-    public init(_ title: String, detail: String? = nil, isOn: Binding<Bool>) {
+    public init(_ title: String, isOn: Binding<Bool>) {
         self.title = title
-        self.detail = detail
         self._isOn = isOn
     }
 
     public var body: some View {
-        MonitorRow(title, detail: detail) {
+        MonitorRow(title) {
             Toggle(localizedString(title), isOn: $isOn)
                 .labelsHidden().toggleStyle(.switch)
-                .accessibilityHint(detail.map { localizedString($0) } ?? "")
         }
     }
 }

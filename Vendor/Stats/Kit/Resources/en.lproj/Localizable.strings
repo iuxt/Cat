@@ -204,7 +204,6 @@
 "The latest version of Stats installed" = "The latest version of Stats is installed";
 "Downloading..." = "Downloading...";
 "Installing..." = "Installing...";
-"Updating..." = "Updating...";
 "Stats will restart automatically" = "Stats will restart automatically";
 "Current version: " = "Current version:  ";
 "Latest version: " = "Latest version:    ";
@@ -421,17 +420,13 @@
 "Sensor to show" = "Sensor to show";
 
 // Network
-"Allow access to Wi-Fi details" = "Allow access to Wi-Fi details";
-"Open Location Settings" = "Open Location Settings";
 "Uploading" = "Upload";
 "Downloading" = "Download";
-"Public IP" = "Public IP";
 "Local IP" = "Local IP";
 "Interface" = "Interface";
 "Up" = "Up";
 "Down" = "Down";
 "Physical address" = "Physical address";
-"Refresh" = "Refresh";
 "Network interface" = "Network interface";
 "Total download" = "Total download";
 "Total upload" = "Total upload";
@@ -446,28 +441,12 @@
 "Channel" = "Channel";
 "Autodetection" = "Autodetection";
 "Widget activation threshold" = "Widget activation threshold";
-"Internet connection" = "Internet connection";
 "Online" = "Online";
 "Offline" = "Offline";
-"Connectivity host" = "Connectivity host";
-"Leave empty to disable the check" = "Leave empty to disable the check";
-"Connectivity history" = "Connectivity history";
-"Auto-refresh public IP address" = "Auto-refresh public IP address";
-"Every hour" = "Every hour";
-"Every 12 hours" = "Every 12 hours";
-"Every 24 hours" = "Every 24 hours";
 "Last reset" = "Last reset %0 ago";
-"Latency" = "Latency";
-"Jitter" = "Jitter";
 "Address" = "Address";
 "WiFi network" = "WiFi network";
 "Local IP changed" = "Local IP has changed";
-"Public IP changed" = "Public IP has changed";
-"Previous IP" = "Previous IP: %0";
-"New IP" = "New IP: %0";
-"Internet connection lost" = "Internet connection lost";
-"Internet connection established" = "Internet connection established";
-"Show country code instead of emoji" = "Show country code instead of emoji";
 "DNS Server" = "DNS Server";
 "Noise" = "Noise";
 "Signal" = "Signal";
@@ -584,7 +563,6 @@
 "It is not recommended to enable remote control unless you know what you are doing." = "It is not recommended to enable remote control unless you know what you are doing.";
 "Live CPU, RAM, disk and network metrics" = "Live CPU, RAM, disk and network metrics";
 "Login to System Stats to see your devices" = "Login to System Stats to see your devices";
-"Monitor HTTP, ICMP and custom endpoints" = "Monitor HTTP, ICMP and custom endpoints";
 "Monitor and control your Macs from anywhere. Sign in to your System Stats account to see all your devices and hosts in one place." = "Monitor and control your Macs from anywhere. Sign in to your System Stats account to see all your devices and hosts in one place.";
 
 // Resource monitor settings
@@ -608,10 +586,6 @@
 "Traffic source" = "Traffic source";
 "Measurement base" = "Measurement base";
 "Speed units" = "Speed units";
-"Connectivity checks" = "Connectivity checks";
-"Check method" = "Check method";
-"Check address" = "Check address";
-"Check interval" = "Check interval";
 "Widget visibility" = "Widget visibility";
 "Show vertical label" = "Show vertical label";
 "Show CPU usage" = "Show CPU usage";
@@ -639,17 +613,11 @@
 "Used space" = "Used space";
 "Disks to show" = "Disks to show";
 "Swap upload and download" = "Swap upload and download";
-"Address display" = "Address display";
 "Byte" = "Byte";
 "Bit" = "Bit";
 "Auto" = "Auto";
 "Upload speed" = "Upload speed";
 "Download speed" = "Download speed";
-"Network Access" = "Network Access";
-"Look up public IP address" = "Look up public IP address";
-"Uses ip.mac-stats.com." = "Uses ip.mac-stats.com.";
-"Check Internet connectivity" = "Check Internet connectivity";
-"Contacts captive.apple.com every second by default." = "Contacts captive.apple.com every second by default.";
 
 // GPU and sensor readings
 "ANE utilization is estimated from power. FPS counts display swaps across all displays." = "ANE utilization is estimated from power. FPS counts display swaps across all displays.";

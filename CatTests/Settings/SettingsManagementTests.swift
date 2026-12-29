@@ -135,15 +135,13 @@ struct SettingsManagementTests {
         }
     }
 
-    @Test func monitorBackupRestoresChartsWithoutEnablingExternalRequests() async throws {
+    @Test func monitorBackupRestoresModuleVisibility() async throws {
         try await withFixture { root, _, defaults, manager in
             let backup = root.appendingPathComponent("monitor.plist")
             let monitors = ResourceMonitorService(defaults: defaults, center: NotificationCenter()) { _ in MonitorSpy() }
             monitors.setEnabled(false, for: .memory)
             monitors.setEnabled(true, for: .gpu)
             monitors.setEnabled(true, for: .sensors)
-            monitors.publicIPEnabled = true
-            monitors.connectivityEnabled = true
             try await manager.export(AppConfigData(), to: backup)
 
             _ = try manager.reset()
@@ -158,8 +156,6 @@ struct SettingsManagementTests {
                 #expect(!service.isEnabled(.memory))
                 #expect(service.isEnabled(.gpu))
                 #expect(service.isEnabled(.sensors))
-                #expect(!service.publicIPEnabled)
-                #expect(!service.connectivityEnabled)
             }
         }
     }

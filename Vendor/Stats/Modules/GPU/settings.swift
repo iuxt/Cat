@@ -76,7 +76,7 @@ import SwiftUI
                         }
                     }
                     .labelsHidden()
-                    .frame(maxWidth: 245)
+                    .frame(maxWidth: 245, alignment: .trailing)
                 }
                 MonitorPicker("Update interval", items: ReaderUpdateIntervals,
                               selection: preferences.int("updateInterval", default: 1, onChange: setInterval))

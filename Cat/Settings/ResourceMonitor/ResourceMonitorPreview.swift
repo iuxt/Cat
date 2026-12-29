@@ -9,6 +9,7 @@ struct ResourceMonitorPreview: View {
     @Environment(\.isSettingsWindowVisible) private var windowVisible
 
     private var rangeKey: String { "\(kind.rawValue)_previewRange" }
+    private let previewHeight: CGFloat = 124
 
     private func title(for summary: PreviewSummary) -> String {
         switch kind {
@@ -42,8 +43,8 @@ struct ResourceMonitorPreview: View {
                     TimelineView(.periodic(from: .now, by: 1)) { tick in
                         if let summary = source.summary(hours: hours, at: tick.date) {
                             HStack(spacing: min(22, width * 0.03)) {
-                                reading(summary, diameter: min(108, width * 0.16))
-                                    .frame(width: max(218, width * 0.36))
+                                reading(summary)
+                                    .frame(width: min(188, max(150, width * 0.25)))
                                 Divider()
                                 history(summary, date: tick.date)
                             }
@@ -56,7 +57,7 @@ struct ResourceMonitorPreview: View {
                     }
                 }
             }
-            .frame(height: 138)
+            .frame(height: previewHeight)
             .onAppear {
                 let saved = Kit.Store.shared.int(key: rangeKey, defaultValue: 0)
                 hours = PreviewHistoryControl.ranges.contains(saved) ? saved : 0
@@ -70,111 +71,172 @@ struct ResourceMonitorPreview: View {
     private var unavailable: some View {
         Text(appLocalized: "Unavailable")
             .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, minHeight: 138)
+            .frame(maxWidth: .infinity, minHeight: previewHeight)
     }
 
-    @ViewBuilder private func reading(_ summary: PreviewSummary, diameter: CGFloat) -> some View {
+    @ViewBuilder private func reading(_ summary: PreviewSummary) -> some View {
         switch summary.reading {
         case let .usage(fraction, portions):
-            HStack(spacing: 12) {
-                ZStack {
-                    ForEach(portions.indices, id: \.self) { index in
-                        let start = portions.prefix(index).reduce(0) { $0 + $1.fraction }
-                        Circle()
-                            .trim(from: start, to: start + portions[index].fraction)
-                            .stroke(portions[index].color, lineWidth: diameter * 0.095)
-                            .rotationEffect(.degrees(-90))
-                            .padding(diameter * 0.048)
+            VStack(spacing: 0) {
+                metric(caption, value: percent(fraction)) {
+                    usageRing(portions)
+                }
+                Divider()
+                if portions.count == 2, kind == .disk || kind == .gpu {
+                    // The first portion is already shown as the main reading.
+                    let remaining = portions[1]
+                    metric(remaining.label, value: percent(remaining.fraction)) {
+                        badge(kind == .gpu ? "moon.fill" : "circle.dashed", color: .secondary)
                     }
+                } else {
                     VStack(spacing: 0) {
-                        Text(fraction, format: .percent.precision(.fractionLength(0)))
-                            .font(.system(size: min(25, diameter * 0.24), weight: .semibold))
-                        Text(caption).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .frame(width: diameter * 0.74)
-                    .minimumScaleFactor(0.75)
-                    .lineLimit(1)
-                }
-                .frame(width: diameter, height: diameter)
-                .accessibilityElement(children: .combine)
-
-                Grid(horizontalSpacing: 7, verticalSpacing: 8) {
-                    ForEach(portions.indices, id: \.self) { index in
-                        let part = portions[index]
-                        GridRow {
-                            Circle().fill(part.color).frame(width: 8, height: 8)
-                            Text(part.label).foregroundStyle(.secondary).gridColumnAlignment(.leading)
-                                .lineLimit(2)
-                            Text(part.fraction, format: .percent.precision(.fractionLength(0)))
-                                .fontWeight(.medium)
-                                .gridColumnAlignment(.trailing)
-                                .fixedSize()
+                        ForEach(portions.indices, id: \.self) { index in
+                            let part = portions[index]
+                            detail(part.label, value: percent(part.fraction), color: part.color)
                         }
-                        .accessibilityElement(children: .combine)
                     }
+                    .frame(minHeight: CGFloat(portions.count) * 17)
+                    .padding(.top, 4)
                 }
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
             }
         case let .traffic(upload, download):
-            VStack(spacing: 12) {
-                rate(upload, name: "Uploading", icon: "arrow.up", color: summary.primary.color)
-                rate(download, name: "Downloading", icon: "arrow.down", color: summary.secondary?.color ?? .blue)
+            let up = metric(Kit.localizedString("Uploading"), value: upload.value, unit: upload.unit) {
+                badge("arrow.up", color: summary.primary.color)
+            }
+            let down = metric(Kit.localizedString("Downloading"), value: download.value, unit: download.unit) {
+                badge("arrow.down", color: summary.secondary?.color ?? .blue)
+            }
+            VStack(spacing: 0) {
+                summary.reversed ? down : up
+                Divider()
+                summary.reversed ? up : down
             }
         case let .sensors(readings):
-            VStack(spacing: 9) {
-                ForEach(readings.indices, id: \.self) { index in
-                    HStack(spacing: 7) {
-                        if index == 0 {
-                            Circle().fill(summary.primary.color).frame(width: 8, height: 8)
-                        }
-                        Text(readings[index].label).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                        Text(readings[index].value)
-                            .font(index == 0 ? .title2.weight(.semibold) : .body.weight(.medium))
-                            .layoutPriority(1)
+            if let first = readings.first {
+                VStack(spacing: 0) {
+                    metric(first.label, value: first.value) {
+                        badge("gauge.with.dots.needle.67percent", color: summary.primary.color)
                     }
-                    .accessibilityElement(children: .combine)
+                    if readings.count > 1 {
+                        Divider()
+                        VStack(spacing: 0) {
+                            ForEach(readings.indices.dropFirst(), id: \.self) { index in
+                                detail(readings[index].label, value: readings[index].value)
+                            }
+                        }
+                        .padding(.top, 4)
+                    }
                 }
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
         case nil:
             Text(appLocalized: "Waiting…").foregroundStyle(.secondary)
         }
     }
 
-    private func rate(_ rate: PreviewSummary.Rate, name: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon).foregroundStyle(color).font(.headline)
-                .accessibilityHidden(true)
-            Text(Kit.localizedString(name)).foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-            Text(rate.value).font(.title2.weight(.semibold))
-            Text(rate.unit).font(.caption)
+    private func percent(_ value: Double) -> String {
+        value.formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    private func usageRing(_ portions: [PreviewSummary.Portion]) -> some View {
+        ZStack {
+            ForEach(portions.indices, id: \.self) { index in
+                let start = portions.prefix(index).reduce(0) { $0 + $1.fraction }
+                Circle()
+                    .trim(from: start, to: start + portions[index].fraction)
+                    .stroke(portions[index].color, lineWidth: 4)
+                    .rotationEffect(.degrees(-90))
+                    .padding(2)
+            }
+            Image(systemName: kind.symbol).font(.system(size: 14, weight: .medium))
         }
+        .frame(width: 34, height: 34)
+    }
+
+    private func badge(_ icon: String, color: Color) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(color)
+            .frame(width: 34, height: 34)
+            .background(color.opacity(0.12), in: Circle())
+    }
+
+    private func metric(_ label: String, value: String, unit: String? = nil, @ViewBuilder icon: () -> some View) -> some View {
+        HStack(spacing: 11) {
+            icon().accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .help(label)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(value).font(.system(size: 23, weight: .semibold, design: .rounded))
+                    if let unit {
+                        Text(unit).foregroundStyle(.secondary).fixedSize()
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .minimumScaleFactor(0.6)
         .accessibilityElement(children: .combine)
+    }
+
+    private func detail(_ label: String, value: String, color: Color? = nil) -> some View {
+        HStack(spacing: 6) {
+            if let color {
+                Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
+            }
+            Text(label).foregroundStyle(.secondary)
+                .lineLimit(kind == .sensors ? 2 : 1)
+                .help(label)
+            Spacer(minLength: 0)
+            Text(value).fontWeight(.medium).layoutPriority(1)
+        }
+        .frame(maxHeight: .infinity)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var rangeMenu: some View {
+        Picker(Kit.localizedString("Chart history"), selection: $hours) {
+            ForEach(PreviewHistoryControl.ranges, id: \.self) { range in
+                let label = range == 0 ? Kit.localizedString("Live")
+                    : Duration.seconds(range * 3600).formatted(.units(allowed: [.hours], width: .wide))
+                Text(label).tag(range)
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .controlSize(.small)
+        .fixedSize()
+    }
+
+    private var midpoint: DateComponents {
+        switch hours {
+        case 0: DateComponents(second: -30)
+        case 1: DateComponents(minute: -30)
+        default: DateComponents(hour: -hours / 2)
+        }
+    }
+
+    private func historyHeader(_ title: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack(spacing: 8) {
+            Text(title).fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.8).help(title)
+            Spacer(minLength: 0)
+            control()
+        }
     }
 
     private func history(_ summary: PreviewSummary, date: Date) -> some View {
         let elapsed = hours == 0 ? DateComponents(second: -60) : DateComponents(hour: -hours)
+        let formatter = RelativeDateTimeFormatter()
+        let heading = title(for: summary)
         return VStack(spacing: 5) {
-            HStack {
-                Text(title(for: summary)).fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-                Picker(Kit.localizedString("Chart history"), selection: $hours) {
-                    ForEach(PreviewHistoryControl.ranges, id: \.self) { range in
-                        let label = range == 0 ? Kit.localizedString("Live")
-                            : Duration.seconds(range * 3600).formatted(.units(allowed: [.hours], width: .wide))
-                        Text(label).tag(range)
-                    }
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .controlSize(.small)
-                .fixedSize()
+            ViewThatFits(in: .horizontal) {
+                historyHeader(heading) { PreviewHistoryControl(hours: $hours).fixedSize() }
+                historyHeader(heading) { rangeMenu }
             }
             if summary.hasHistory(at: date, live: hours == 0) {
                 MonitorHistoryChart(summary: summary, date: date, live: hours == 0)
@@ -183,9 +245,12 @@ struct ResourceMonitorPreview: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             HStack {
-                Text(RelativeDateTimeFormatter().localizedString(from: elapsed))
+                Text(formatter.localizedString(from: elapsed))
                 Spacer()
                 Text(appLocalized: "Now")
+            }
+            .overlay {
+                Text(formatter.localizedString(from: midpoint))
             }
             .font(.caption)
             .foregroundStyle(.secondary)
