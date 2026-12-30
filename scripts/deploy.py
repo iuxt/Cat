@@ -26,7 +26,7 @@ first launch, follow [Apple's instructions](https://support.apple.com/en-gb/1024
 to allow it in System Settings → Privacy & Security → Open Anyway.
 Then enable Cat's Finder extension in System Settings.
 
-This edition stores settings separately from Developer ID builds.
+The Apple Development and Developer ID builds share the same configuration database at `~/Library/Application Support/Cat/CatDatabase.sqlite` as of Cat 4.0.2.
 """
 
 
