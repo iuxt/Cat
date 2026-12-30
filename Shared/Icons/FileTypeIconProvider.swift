@@ -20,14 +20,14 @@ enum FileTypeIcon {
     static func symbolName(for name: String) -> String { legacyNames[name] ?? name }
 }
 
-/// The main queue owns the caches in each process. Worker queues only query
-/// LaunchServices, returning unmodified images for the main queue to merge.
+/// Each instance belongs to one queue. The host uses the main queue, while
+/// the Finder extension resolves file icons on its serial icon loader.
 final class FileTypeIconProvider: @unchecked Sendable {
     static let shared = FileTypeIconProvider()
     private var cache: [String: NSImage] = [:]
     private var resolvedWorkspaceIcons: Set<String> = []
 
-    private init() {}
+    init() {}
 
     func clearCache() {
         cache.removeAll()
@@ -73,12 +73,6 @@ final class FileTypeIconProvider: @unchecked Sendable {
     @concurrent
     nonisolated private static func loadWorkspaceIcon(for ext: String) async -> NSImage? {
         workspaceIcon(for: ext)
-    }
-
-    func computeWorkspaceIcons(forExts exts: [String]) -> [String: NSImage] {
-        var icons: [String: NSImage] = [:]
-        for ext in exts { icons[ext] = Self.workspaceIcon(for: ext) }
-        return icons
     }
 
     func mergeWarmedIcons(_ icons: [String: NSImage]) {

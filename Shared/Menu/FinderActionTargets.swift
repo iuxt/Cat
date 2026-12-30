@@ -1,20 +1,38 @@
 import Foundation
 
 nonisolated enum FinderActionTargets {
+    /// One instance per menu. Only actions that depend on the selection ask
+    /// Finder for URLs, and all extraction actions share the same suffix scan.
+    final class Visibility {
+        private let trigger: MenuTrigger
+        private let selection: () -> [URL]
+        private lazy var selected = trigger == .contextualItems || trigger == .toolbar ? selection() : []
+        private lazy var filesOnly = !selected.contains(where: \.hasDirectoryPath)
+        private lazy var archivesOnly = filesOnly && selected.allSatisfy { ArchiveFormat.suffix(for: $0) != nil }
+
+        init(trigger: MenuTrigger, selection: @escaping () -> [URL]) {
+            self.trigger = trigger
+            self.selection = selection
+        }
+
+        func visible(_ id: String) -> Bool {
+            var hasItems: Bool { trigger == .contextualItems && !selected.isEmpty }
+            if RCAction.archiveIDs.contains(id) {
+                return hasItems && (!RCAction.archiveExtractionIDs.contains(id) || archivesOnly)
+            }
+            switch id {
+            case RCAction.moveToID, RCAction.copyToID, RCAction.checksumID: return hasItems
+            case RCAction.pgpEncryptID: return hasItems && filesOnly
+            case RCAction.airDropID: return !selected.isEmpty && filesOnly
+            case RCAction.deleteDirectID: return canDelete(trigger: trigger, hasSelection: !selected.isEmpty)
+            case RCAction.hideID, RCAction.unhideID: return canSetHidden(trigger: trigger)
+            default: return true
+            }
+        }
+    }
+
     static func visible(_ id: String, trigger: MenuTrigger, selected: [URL]) -> Bool {
-        let hasItems = trigger == .contextualItems && !selected.isEmpty
-        if RCAction.archiveIDs.contains(id) {
-            return hasItems && (!RCAction.archiveExtractionIDs.contains(id)
-                || selected.allSatisfy { !$0.hasDirectoryPath && ArchiveFormat.suffix(for: $0) != nil })
-        }
-        switch id {
-        case RCAction.moveToID, RCAction.copyToID, RCAction.checksumID: return hasItems
-        case RCAction.pgpEncryptID: return hasItems && !selected.contains(where: \.hasDirectoryPath)
-        case RCAction.airDropID: return !selected.isEmpty && (trigger == .contextualItems || trigger == .toolbar) && !selected.contains(where: \.hasDirectoryPath)
-        case RCAction.deleteDirectID: return canDelete(trigger: trigger, hasSelection: !selected.isEmpty)
-        case RCAction.hideID, RCAction.unhideID: return canSetHidden(trigger: trigger)
-        default: return true
-        }
+        Visibility(trigger: trigger) { selected }.visible(id)
     }
 
     static func clipboardText(_ paths: [String], namesOnly: Bool = false, shellQuoted: Bool = false) -> String? {

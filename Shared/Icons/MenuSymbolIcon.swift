@@ -26,9 +26,8 @@ nonisolated enum MenuSymbolIcon {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cache: [Key: NSImage] = [:]
 
-    static func image(named name: String, style: Style = .finderMenu) -> NSImage? {
-        let isDark = (CFPreferencesCopyAppValue("AppleInterfaceStyle" as CFString, kCFPreferencesAnyApplication) as? String) == "Dark"
-        return image(named: name, style: style, isDark: isDark)
+    static var isDark: Bool {
+        (CFPreferencesCopyAppValue("AppleInterfaceStyle" as CFString, kCFPreferencesAnyApplication) as? String) == "Dark"
     }
 
     static func image(named name: String, style: Style = .finderMenu, isDark: Bool) -> NSImage? {

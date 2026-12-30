@@ -16,7 +16,22 @@ struct FinderMenuBuilder {
         }
     }
 
-    private var isHostAppRunning: Bool { target.connection.isHostAppRunning }
+    private let isHostAppRunning: Bool
+    private let config: MenuConfigPayload?
+    private let isDark = MenuSymbolIcon.isDark
+    private let appIconStyle: RCAppIconStyle
+
+    init(target: FinderSyncExt, menuKind: FIMenuKind) {
+        self.target = target
+        self.menuKind = menuKind
+        self.isHostAppRunning = target.connection.isHostAppRunning
+        self.config = target.connection.cachedMenuConfig
+        self.appIconStyle = config.flatMap { RCAppIconStyle(rawValue: $0.iconStyle) } ?? .original
+    }
+
+    private func symbol(_ name: String) -> NSImage? {
+        target.icons.symbol(name, isDark: isDark)
+    }
 
     func buildMenu() -> NSMenu {
 
@@ -42,7 +57,7 @@ struct FinderMenuBuilder {
         let offline = !isHostAppRunning
 
         // 如果缓存为空，触发请求并返回加载中的菜单
-        guard let config = target.connection.cachedMenuConfig else {
+        guard let config else {
             if offline {
                 appendOfflineHint(menu, offline: true)
             } else {
@@ -53,8 +68,10 @@ struct FinderMenuBuilder {
             return menu
         }
 
-        let selected = FIFinderSyncController.default().selectedItemURLs() ?? []
-        let visible = config.actions.filter { FinderActionTargets.visible($0.id, trigger: trigger, selected: selected) }
+        let visibility = FinderActionTargets.Visibility(trigger: trigger) {
+            FIFinderSyncController.default().selectedItemURLs() ?? []
+        }
+        let visible = config.actions.filter { visibility.visible($0.id) }
         let archiveActions = visible.filter { RCAction.archiveIDs.contains($0.id) }
         let regularActions = visible.filter { !RCAction.archiveIDs.contains($0.id) }
         // 构建动作菜单
@@ -70,7 +87,7 @@ struct FinderMenuBuilder {
                 }
                 let actionsItem = NSMenuItem(title: actionsTitle, action: nil, keyEquivalent: "")
                 actionsItem.submenu = actionsSubMenu
-                actionsItem.image = MenuSymbolIcon.image(named: "ellipsis.circle")
+                actionsItem.image = symbol("ellipsis.circle")
                 menu.addItem(actionsItem)
             } else {
                 // 不折叠：直接显示菜单项
@@ -89,7 +106,7 @@ struct FinderMenuBuilder {
                 addArchiveItems(archiveActions, to: submenu)
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
                 item.submenu = submenu
-                item.image = MenuSymbolIcon.image(named: "archivebox")
+                item.image = symbol("archivebox")
                 menu.addItem(item)
             } else {
                 addArchiveItems(archiveActions, to: menu)
@@ -109,7 +126,7 @@ struct FinderMenuBuilder {
                 }
                 let appsItem = NSMenuItem(title: appsTitle, action: nil, keyEquivalent: "")
                 appsItem.submenu = appsSubMenu
-                appsItem.image = MenuSymbolIcon.image(named: "arrow.up.forward.app")
+                appsItem.image = symbol("arrow.up.forward.app")
                 menu.addItem(appsItem)
             } else {
                 // 不折叠：直接显示菜单项
@@ -131,7 +148,7 @@ struct FinderMenuBuilder {
             }
             let newFilesItem = NSMenuItem(title: newFilesTitle, action: nil, keyEquivalent: "")
             newFilesItem.submenu = newFilesSubMenu
-            newFilesItem.image = MenuSymbolIcon.image(named: "doc.badge.plus")
+            newFilesItem.image = symbol("doc.badge.plus")
             menu.addItem(newFilesItem)
         } else {
             // 不折叠：直接显示菜单项
@@ -153,7 +170,7 @@ struct FinderMenuBuilder {
                 }
                 let commonDirsItem = NSMenuItem(title: commonDirsTitle, action: nil, keyEquivalent: "")
                 commonDirsItem.submenu = commonDirsSubMenu
-                commonDirsItem.image = MenuSymbolIcon.image(named: "folder")
+                commonDirsItem.image = symbol("folder")
                 menu.addItem(commonDirsItem)
             } else {
                 // 不折叠：直接显示菜单项
@@ -191,46 +208,38 @@ struct FinderMenuBuilder {
         for action in actions {
             let destructive = RCAction.destructiveArchiveIDs.contains(action.id)
             if let previous, previous != destructive { menu.addItem(.separator()) }
-            let item = makeActionItem(action)
-            if destructive { item.title += "…" }
-            menu.addItem(item)
+            menu.addItem(makeActionItem(action, destructive: destructive))
             previous = destructive
         }
     }
 
-    private func makeActionItem(_ action: ActionMenuItem) -> NSMenuItem {
-        let item = NSMenuItem(title: action.name, action: #selector(FinderSyncExt.handleActionClick(_:)), keyEquivalent: "")
+    private func makeActionItem(_ action: ActionMenuItem, destructive: Bool = false) -> NSMenuItem {
+        let transfer = action.id == RCAction.copyToID || action.id == RCAction.moveToID
+        let folders = config?.commonDirs ?? []
+        let title = destructive || (transfer && folders.isEmpty) ? action.name + "…" : action.name
+        let item = NSMenuItem(title: title, action: #selector(FinderSyncExt.handleActionClick(_:)), keyEquivalent: "")
         item.target = target
         item.tag = target.connection.actionTag(action.id, trigger: trigger)
-        // Replace the built-in copy icon for existing configurations too.
-        let symbolName = action.id == RCAction.copyPathID && action.icon == "doc.on.doc"
-            ? "rectangle.portrait.on.rectangle.portrait"
-            : action.icon
-        item.image = MenuSymbolIcon.image(named: symbolName)
+        item.image = symbol(action.menuSymbol)
         // 主程序离线时只有复制路径是快链路，其余动作需要主程序的授权与执行，置灰
         if !isHostAppRunning && action.id != RCAction.copyPathID {
             item.isEnabled = false
         }
-        if action.id == RCAction.copyToID || action.id == RCAction.moveToID {
+        if transfer && !folders.isEmpty {
             let enabled = item.isEnabled
-            let folders = target.connection.cachedMenuConfig?.commonDirs ?? []
-            if folders.isEmpty {
-                item.title += "…"
-            } else {
-                let menu = NSMenu(title: action.name)
-                menu.autoenablesItems = false
-                func add(_ title: String, id: String? = nil) {
-                    let child = menu.addItem(withTitle: title, action: item.action, keyEquivalent: "")
-                    child.target = target
-                    child.tag = target.connection.actionTag(action.id, trigger: trigger, destinationID: id)
-                    child.isEnabled = enabled
-                }
-                for folder in folders { add(folder.name, id: folder.id) }
-                menu.addItem(.separator())
-                add(AppLocalization.localized("Choose Folder…"))
-                item.action = nil
-                item.submenu = menu
+            let menu = NSMenu(title: action.name)
+            menu.autoenablesItems = false
+            func add(_ title: String, id: String? = nil) {
+                let child = menu.addItem(withTitle: title, action: item.action, keyEquivalent: "")
+                child.target = target
+                child.tag = target.connection.actionTag(action.id, trigger: trigger, destinationID: id)
+                child.isEnabled = enabled
             }
+            for folder in folders { add(folder.name, id: folder.id) }
+            menu.addItem(.separator())
+            add(AppLocalization.localized("Choose Folder…"))
+            item.action = nil
+            item.submenu = menu
         }
         return item
     }
@@ -239,7 +248,7 @@ struct FinderMenuBuilder {
         let item = NSMenuItem(title: app.name, action: #selector(FinderSyncExt.handleAppClick(_:)), keyEquivalent: "")
         item.tag = target.connection.actionTag(app.id, trigger: trigger, type: .app)
         item.target = target
-        item.image = target.icons.cachedAppIcon(app: app, iconStyle: target.connection.cachedMenuConfig?.iconStyle)
+        item.image = target.icons.appIcon(app, style: appIconStyle, isDark: isDark)
         // 沙盒限制：扩展内 NSWorkspace.open 传递文件 URL 必触发 TCC 弹窗，
         // 离线快开不可行，维持与主程序一致的离线置灰
         if !isHostAppRunning {
@@ -252,13 +261,7 @@ struct FinderMenuBuilder {
         let item = NSMenuItem(title: newFile.name, action: #selector(FinderSyncExt.handleNewFileClick(_:)), keyEquivalent: "")
         item.tag = target.connection.actionTag(newFile.id, trigger: trigger, type: .newFile)
         item.target = target
-        if let appURL = newFile.appURL {
-            item.image = target.icons.cachedOriginalAppIcon(app: AppMenuItem(id: newFile.id, name: newFile.name,
-                                                               icon: newFile.icon, tag: 0, appURL: appURL))
-        } else {
-            item.image = target.icons.fileIcon(for: newFile.ext, fallback: newFile.icon)
-        }
-        item.image?.accessibilityDescription = newFile.name
+        item.image = target.icons.newFileIcon(newFile, isDark: isDark)
         // 新建文件需要往目标目录写入，必须由主程序执行，离线置灰
         if !isHostAppRunning {
             item.isEnabled = false
@@ -270,7 +273,7 @@ struct FinderMenuBuilder {
         let item = NSMenuItem(title: commonDir.name, action: #selector(FinderSyncExt.handleCommonDirectorySelection(_:)), keyEquivalent: "")
         item.tag = target.connection.actionTag(commonDir.id, trigger: trigger, type: .commonDir)
         item.target = target
-        item.image = target.icons.loadIcon(named: commonDir.icon)
+        item.image = target.icons.loadIcon(named: commonDir.icon, isDark: isDark)
         // 打开目录需要主程序执行，离线置灰
         if !isHostAppRunning {
             item.isEnabled = false

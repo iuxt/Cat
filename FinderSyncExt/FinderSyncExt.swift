@@ -37,7 +37,14 @@ final class FinderSyncExt: FIFinderSync, @unchecked Sendable {
         // 设置监听目录（全盘监听）
         setupObservingDirectories()
 
-        connection.start { [weak self] config in self?.icons.preload(config) }
+        connection.start { [weak self] config in
+            self?.icons.preload(config)
+            // The first AppKit separator can take tens of milliseconds. Prime
+            // it before opening a transfer submenu or showing destructive actions.
+            if !config.commonDirs.isEmpty || config.actions.contains(where: { RCAction.destructiveArchiveIDs.contains($0.id) }) {
+                DispatchQueue.main.async { _ = NSMenuItem.separator() }
+            }
+        }
     }
 
     // MARK: - Directory Observing

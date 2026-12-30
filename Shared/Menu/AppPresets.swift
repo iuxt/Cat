@@ -79,30 +79,16 @@ enum AppPresets {
         Dictionary(all.map { ($0.bundleID, $0.nameKey) }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// 「简单图标」的 symbol 名缓存：只缓存 bundleID→symbol 查表结果（要打开 Info.plist，
-    /// 菜单构建在主线程上，不能每次都读盘）。
+    /// 简单图标按应用路径缓存，包括未收录的应用，避免重复读取 Info.plist。
     private static let symbolNameCache = LockedSymbolNameCache()
 
-    /// 查表（带缓存）：bundleID 读取要打开 Info.plist，预热与菜单构建共用同一份缓存
+    /// 查表（带缓存）：bundleID 读取要打开 Info.plist，仅在图标加载队列和主程序设置页调用
     static func symbolName(forAppPath appPath: String) -> String? {
         if let cached = symbolNameCache.get(appPath) { return cached }
         let bundleID = Bundle(url: URL(fileURLWithPath: appPath))?.bundleIdentifier
         let name = bundleID.flatMap { symbolByBundleID[$0] }
         symbolNameCache.set(appPath, name)
         return name
-    }
-
-    static func simpleIcon(
-        forAppPath appPath: String?,
-        style: MenuSymbolIcon.Style = .finderMenu
-    ) -> NSImage? {
-        guard let appPath, !appPath.isEmpty, let symbolName = symbolName(forAppPath: appPath) else { return nil }
-        return MenuSymbolIcon.image(named: symbolName, style: style)
-    }
-
-    /// Metadata I/O can run in the background; image rendering stays on main.
-    static func prewarm(forAppPaths paths: [String]) {
-        for path in paths { _ = symbolName(forAppPath: path) }
     }
 
     /// 主程序 ActionService 使用的「用指定应用打开」目标解析：
