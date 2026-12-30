@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import SwiftData
 import Testing
 import Kit
@@ -163,6 +163,8 @@ struct StorageUpgradeTests {
         defer { try? FileManager.default.removeItem(at: root) }
         try seed(invalid: true)
         #expect(throws: DecodingError.self) { try open() }
+        // Trigger SwiftData's autosave after the failed migration has discarded its scratch store.
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
         let original = try V1.open(url)
         let context = ModelContext(original)
         #expect(try context.fetchCount(FetchDescriptor<V1.PreferenceEntity>()) == 12)

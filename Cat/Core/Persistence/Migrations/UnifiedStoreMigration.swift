@@ -118,10 +118,14 @@ enum UnifiedStoreMigration {
             }
         }
         let prepared = try container(at: working)
-        // Release SQLite sidecars through SwiftData before removing the scratch
-        // directory, including when decoding throws midway through the import.
-        defer { try? prepared.erase() }
         let context = ModelContext(prepared)
+        // Only explicit saves may commit staged data. A failed import can leave
+        // pending edits that SwiftData would otherwise autosave after erase().
+        context.autosaveEnabled = false
+        defer {
+            if context.hasChanges { context.rollback() }
+            try? prepared.erase()
+        }
         try SharedDataManager.initializeDefaultData(context: context, isExistingStore: legacy.database != nil)
         let templates = directory.appending(path: "Templates", directoryHint: .isDirectory)
         for file in try context.fetch(FetchDescriptor<NewFileTypeEntity>()) {
