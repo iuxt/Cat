@@ -24,12 +24,10 @@ struct ArchiveViewModelTests {
         #expect(form.canCompress && !form.encrypted)
     }
 
-    @Test func storeOnlyIsCustomCompressionLevel() {
+    @Test func storeOnlyIsCustomCompressionLevel() throws {
         #expect(ArchiveCompressionLevel.allCases.first == .store)
         #expect(!ArchiveCompressionLevel.defaultCases.contains(.store))
-        let suite = "ArchiveViewModelTests.storeOnly.\(UUID())"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         #expect(ArchiveCompressionLevel.loadDefault(from: defaults) == .normal)
         defaults.set(ArchiveCompressionLevel.fast.rawValue, forKey: "archiveCompressionLevel")
         #expect(ArchiveCompressionLevel.loadDefault(from: defaults) == .fast)

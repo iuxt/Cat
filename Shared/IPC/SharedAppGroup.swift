@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// Shared by both targets so launch markers and the host settings use one ID.
+/// Both targets use this directory for launch markers and IPC.
 nonisolated enum SharedAppGroup {
     static let hostBundleIdentifier = "iuxt.cat"
     static let identifier = "group.\(hostBundleIdentifier)"

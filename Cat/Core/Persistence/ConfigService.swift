@@ -32,8 +32,7 @@ final class ConfigService {
     private var lastSaved: AppConfigData?
 
     init(modelContext: ModelContext? = nil, reader: (any ConfigFetching)? = nil, templateDirectory: URL? = nil) {
-        self.templateDirectory = templateDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(FileCreationPolicy.templatesPath, isDirectory: true)
+        self.templateDirectory = templateDirectory ?? CatPaths.templates
         let context = modelContext ?? ModelContext(SharedDataManager.sharedModelContainer)
         self.modelContext = context
         self.reader = reader ?? context
@@ -149,7 +148,7 @@ final class ConfigService {
     }
 
     /// Reconcile stable IDs in place. Unchanged rows never become database writes.
-    func save(_ data: AppConfigData) throws {
+    func save(_ data: AppConfigData, additionalChanges: ((ModelContext) throws -> Void)? = nil) throws {
         if let loadFailure { throw loadFailure }
         if modelContext.hasChanges { lastSaved = nil }
         var oldTemplates = Set<String>()
@@ -215,6 +214,7 @@ final class ConfigService {
                     self.assign(entity, \.sortOrder, index, changed: &changed)
                     if changed { entity.updatedAt = Date() }
                 }
+                try additionalChanges?(modelContext)
                 if modelContext.hasChanges { try modelContext.save() }
             }
             lastSaved = data

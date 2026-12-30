@@ -110,7 +110,7 @@ python3 scripts/deploy.py assets --ed-key-file "/path/to/sparkle.key"
 
 GitHub Release 使用 Apple Development 签名，未经 Apple 公证。从旧的 ad-hoc 版本升级后可能需要重新授予隐私权限。首次启动若被 Gatekeeper 拦截，将应用拖到 Applications 并尝试启动后，按照 Apple 的说明在「系统设置 → 隐私与安全性」中允许打开。随后在系统设置中启用 Cat 的 Finder 扩展。[Apple 安装说明](https://support.apple.com/en-gb/102445)
 
-发布包沿用本地模式的权限配置，包括 `com.apple.security.cs.disable-library-validation`。主程序与归档工具关闭 App Sandbox，Finder 扩展保留系统要求的沙盒。此版本将设置存储在 `~/Library/Application Support/CatLocal/`，与 Developer ID 签名版本的 App Group 数据各自独立。
+发布包沿用本地模式的权限配置，包括 `com.apple.security.cs.disable-library-validation`。主程序与归档工具关闭 App Sandbox，Finder 扩展保留系统要求的沙盒。两种构建共用 `~/Library/Application Support/Cat/CatDatabase.sqlite`，首次启动会[迁移旧配置](configuration-storage.md)。本地构建的 IPC 仍使用 `CatLocal/`，开发者签名构建的 IPC 仍使用 App Group。
 
 从旧名称的版本切换到 Cat 时，请手动安装。Cat 使用新的应用标识 `iuxt.cat` 和独立数据库 `CatDatabase.sqlite`。此前从 v3.0.1 或更早版本升级到 v3.0.2 时也曾切换应用标识和数据库。
 

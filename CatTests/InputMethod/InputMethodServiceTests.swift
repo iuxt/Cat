@@ -27,9 +27,7 @@ private final class FakeInputMethods: InputMethodProviding {
 @MainActor
 struct InputMethodServiceTests {
     @Test func togglingAutomaticSwitchingPersistsWithoutChangingRules() throws {
-        let name = "cat-input-test-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let service = InputMethodService(defaults: defaults, provider: FakeInputMethods())
         let rule = InputMethodRule(bundleID: "editor", name: "Editor", sourceID: "chinese")
         service.update { $0.setRule(rule) }
@@ -69,9 +67,7 @@ struct InputMethodServiceTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func cancelledSwitchDoesNotApplyToNextApplication() async throws {
-        let name = "cat-input-test-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let provider = FakeInputMethods()
         let service = InputMethodService(defaults: defaults, provider: provider, secureInputEnabled: { false })
         service.update { $0.enabled = true; $0.rules = [InputMethodRule(bundleID: "editor", name: "Editor", sourceID: "chinese")] }
@@ -90,9 +86,7 @@ struct InputMethodServiceTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
     func completedSwitchDoesNotOverwriteManualChoice(delayed: Bool) async throws {
-        let name = "cat-input-manual-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let provider = FakeInputMethods()
         provider.delayed = delayed
         let service = InputMethodService(defaults: defaults, provider: provider, secureInputEnabled: { false })
@@ -114,9 +108,7 @@ struct InputMethodServiceTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func delayedSelectionIsNotRememberedByNextAppWithoutATarget() async throws {
-        let name = "cat-input-late-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let provider = FakeInputMethods()
         provider.delayed = true
         let service = InputMethodService(defaults: defaults, provider: provider, secureInputEnabled: { false })
@@ -138,9 +130,7 @@ struct InputMethodServiceTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func manualSelectionDuringRetryWinsAndIsRemembered() async throws {
-        let name = "cat-input-interrupt-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let provider = FakeInputMethods()
         provider.delayed = true
         let service = InputMethodService(defaults: defaults, provider: provider, secureInputEnabled: { false })
@@ -158,9 +148,7 @@ struct InputMethodServiceTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func cancelledRetryCannotClearNextAppsSwitchState() async throws {
-        let name = "cat-input-retry-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let provider = FakeInputMethods()
         provider.delayed = true
         let service = InputMethodService(defaults: defaults, provider: provider, secureInputEnabled: { false })
@@ -176,9 +164,7 @@ struct InputMethodServiceTests {
     }
 
     @Test func disabledServiceNeverSwitches() async throws {
-        let name = "cat-input-disabled-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let provider = FakeInputMethods()
         let service = InputMethodService(defaults: defaults, provider: provider, secureInputEnabled: { false })
         service.update { $0.defaultSourceID = "chinese" }
@@ -189,9 +175,7 @@ struct InputMethodServiceTests {
     }
 
     @Test func secureInputPreventsSwitching() async throws {
-        let name = "cat-input-secure-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let provider = FakeInputMethods()
         let service = InputMethodService(defaults: defaults, provider: provider, secureInputEnabled: { true })
         service.update { $0.enabled = true; $0.defaultSourceID = "chinese" }

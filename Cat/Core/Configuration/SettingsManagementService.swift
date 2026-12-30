@@ -18,10 +18,12 @@ final class SettingsManagementService {
     ]
     static let dataKeys = [InputMethodService.storageKey]
 
-    private let config: ConfigService
-    private let defaults: UserDefaults
+    static let preferenceKeys = booleanKeys + integerKeys + stringKeys + dataKeys
 
-    init(config: ConfigService, defaults: UserDefaults = .group) {
+    private let config: ConfigService
+    private let defaults: AppPreferences
+
+    init(config: ConfigService, defaults: AppPreferences = .shared) {
         self.config = config
         self.defaults = defaults
     }
@@ -55,29 +57,22 @@ final class SettingsManagementService {
         do {
             let restored = try await SettingsBackupIO.restoreTemplates(backup.templates, in: staging)
             for index in snapshot.newFiles.indices { snapshot.newFiles[index].template = restored[snapshot.newFiles[index].id] }
-            try config.save(snapshot)
+            var values: [String: Any] = backup.booleans
+            for (key, value) in backup.integers { values[key] = value }
+            for (key, value) in backup.strings { values[key] = value }
+            for (key, value) in backup.data { values[key] = value }
+            try defaults.replace(values, snapshot: snapshot, config: config)
         } catch {
             await SettingsBackupIO.remove(staging)
             throw error
         }
-        // Publish preferences only after the database write has succeeded.
-        clearPreferences()
-        for (key, value) in backup.booleans { defaults.set(value, forKey: key) }
-        for (key, value) in backup.integers { defaults.set(value, forKey: key) }
-        for (key, value) in backup.strings { defaults.set(value, forKey: key) }
-        for (key, value) in backup.data { defaults.set(value, forKey: key) }
         return snapshot
     }
 
     func reset() throws -> AppConfigData {
         let snapshot = AppConfigData.defaults
-        try config.save(snapshot)
-        clearPreferences()
+        try defaults.replace([:], snapshot: snapshot, config: config)
         return snapshot
-    }
-
-    private func clearPreferences() {
-        for key in Self.booleanKeys + Self.integerKeys + Self.stringKeys + Self.dataKeys { defaults.removeObject(forKey: key) }
     }
 
     private func validate(_ snapshot: AppConfigData, backup: SettingsBackup) throws {

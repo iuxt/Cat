@@ -9,11 +9,11 @@ struct ArchiveSettingsTabView: View {
     @Environment(\.isSettingsPageActive) private var isActive
     @EnvironmentObject private var appState: AppState
     @State private var confirmingReset = false
-    @AppStorage(PreferenceKeys.archiveCompressionFormat, store: .group) private var format: ArchiveCompressionFormat = .zip
-    @AppStorage(PreferenceKeys.archiveCompressionLevel, store: .group) private var level: ArchiveCompressionLevel = .normal
-    @AppStorage(PreferenceKeys.archiveCompressionThreads, store: .group) private var threadCount = 0
-    @AppStorage(PreferenceKeys.archiveExcludeFiles, store: .group) private var excludeFiles = false
-    @AppStorage(PreferenceKeys.archiveExclusionList, store: .group) private var exclusionList = ArchiveCompressionSettings.defaultExclusionList
+    @CatStorage(PreferenceKeys.archiveCompressionFormat) private var format: ArchiveCompressionFormat = .zip
+    @CatStorage(PreferenceKeys.archiveCompressionLevel) private var level: ArchiveCompressionLevel = .normal
+    @CatStorage(PreferenceKeys.archiveCompressionThreads) private var threadCount = 0
+    @CatStorage(PreferenceKeys.archiveExcludeFiles) private var excludeFiles = false
+    @CatStorage(PreferenceKeys.archiveExclusionList) private var exclusionList = ArchiveCompressionSettings.defaultExclusionList
 
     var body: some View {
         switch section {

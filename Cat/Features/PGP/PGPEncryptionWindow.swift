@@ -53,8 +53,8 @@ private struct PGPEncryptionView: View {
 
     let files: [URL]
     let close: () -> Void
-    @AppStorage(PGPOutputFormat.preferenceKey, store: .group) private var format: PGPOutputFormat = .defaultFormat
-    @AppStorage(PGPOutputFormat.separateFilesKey, store: .group) private var defaultSeparately = PGPOutputFormat.defaultSeparately
+    @CatStorage(PGPOutputFormat.preferenceKey) private var format: PGPOutputFormat = .defaultFormat
+    @CatStorage(PGPOutputFormat.separateFilesKey) private var defaultSeparately = PGPOutputFormat.defaultSeparately
 
     @State private var keys: [PGPKey] = []
     @State private var sign = false

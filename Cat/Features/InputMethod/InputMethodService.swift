@@ -105,7 +105,7 @@ final class InputMethodService: ObservableObject {
     @Published private(set) var currentSourceID: String?
     @Published private(set) var activeAppName = ""
     @Published private(set) var error: String?
-    private let defaults: UserDefaults
+    private let defaults: AppPreferences
     private let provider: any InputMethodProviding
     private let secureInputEnabled: () -> Bool
     private var activeBundleID: String?
@@ -120,7 +120,7 @@ final class InputMethodService: ObservableObject {
     }
     private var submitted: [String: SubmittedSelection] = [:]
 
-    init(defaults: UserDefaults = .group, provider: any InputMethodProviding = SystemInputMethodProvider(),
+    init(defaults: AppPreferences = .shared, provider: any InputMethodProviding = SystemInputMethodProvider(),
          secureInputEnabled: @escaping () -> Bool = { IsSecureEventInputEnabled() }) {
         self.defaults = defaults
         self.provider = provider

@@ -76,7 +76,7 @@ final class ArchiveViewModel: ObservableObject {
         }
     }
 
-    init(requests: [ArchiveRequest], compressionSettings: ArchiveCompressionSettings = .load(from: .group),
+    init(requests: [ArchiveRequest], compressionSettings: ArchiveCompressionSettings = .load(from: AppPreferences.shared),
          performArchive: @escaping @Sendable (ArchiveRequest, String?, ArchiveCompressionSettings, ArchiveProgress) async throws -> URL = {
              try await ArchiveService.perform($0, password: $1, settings: $2, progress: $3)
          }) {

@@ -91,9 +91,7 @@ nonisolated enum PGPError: LocalizedError {
 }
 
 nonisolated enum PGPService {
-    static var keyringHome: URL {
-        URL.applicationSupportDirectory.appendingPathComponent("Cat/OpenPGP", isDirectory: true)
-    }
+    static let keyringHome = CatPaths.keyring
 
     @concurrent
     static func recipients(home: URL = keyringHome) async throws -> [PGPRecipient] {

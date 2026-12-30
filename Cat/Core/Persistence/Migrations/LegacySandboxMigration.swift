@@ -2,6 +2,7 @@ import Foundation
 
 /// Import preferences and templates from the sandbox for the current bundle ID.
 nonisolated enum LegacySandboxMigration {
+    static let templatesPath = "Cat/Templates"
     static let marker = "Cat.didLeaveAppSandbox.v1"
     static var legacyDataDirectory: URL {
         guard let identifier = Bundle.main.bundleIdentifier else { return SharedAppGroup.realHomeDirectory }
@@ -9,20 +10,22 @@ nonisolated enum LegacySandboxMigration {
             .appendingPathComponent("Library/Containers/\(identifier)/Data", isDirectory: true)
     }
 
-    static func prepare() throws {
-        guard ProcessInfo.processInfo.environment["CAT_TESTING"] != "1",
-              let identifier = Bundle.main.bundleIdentifier else { return }
-        let home = SharedAppGroup.realHomeDirectory
-        try migrate(
-            defaults: .standard,
-            identifier: identifier,
-            legacyData: legacyDataDirectory,
-            support: home.appendingPathComponent("Library/Application Support", isDirectory: true)
-        )
+    /// Only redirect a sandbox template after its copy is present. User paths
+    /// outside the old template root must keep their original meaning.
+    static func relocatedTemplate(_ path: String, legacyData: URL = legacyDataDirectory,
+                                  templates: URL = CatPaths.templates) -> String {
+        let root = legacyData.appending(path: "Library/Application Support/\(templatesPath)").standardizedFileURL
+        let file = URL(fileURLWithPath: path).standardizedFileURL
+        guard file.pathComponents.starts(with: root.pathComponents),
+              file.pathComponents.count > root.pathComponents.count else { return path }
+        let target = file.pathComponents.dropFirst(root.pathComponents.count)
+            .reduce(templates) { $0.appending(component: $1) }
+        return FileManager.default.fileExists(atPath: target.path) ? target.path : path
     }
 
-    static func migrate(defaults: UserDefaults, identifier: String, legacyData: URL, support: URL) throws {
-        guard !defaults.bool(forKey: marker) else { return }
+    /// Collect the active sandbox preferences without changing either legacy domain.
+    static func load(standard: [String: Any], identifier: String, legacyData: URL, support: URL) throws -> [String: Any] {
+        guard standard[marker] as? Bool != true else { return standard }
         let manager = FileManager.default
         let source = legacyData.appendingPathComponent("Library/Preferences/\(identifier).plist")
         var values: [String: Any] = [:]
@@ -34,8 +37,8 @@ nonisolated enum LegacySandboxMigration {
             values = dictionary
         }
 
-        let old = legacyData.appendingPathComponent("Library/Application Support/\(FileCreationPolicy.templatesPath)", isDirectory: true)
-        let new = support.appendingPathComponent(FileCreationPolicy.templatesPath, isDirectory: true)
+        let old = legacyData.appendingPathComponent("Library/Application Support/\(templatesPath)", isDirectory: true)
+        let new = support.appendingPathComponent(templatesPath, isDirectory: true)
         if manager.fileExists(atPath: old.path), !manager.fileExists(atPath: new.path) {
             try manager.createDirectory(at: new.deletingLastPathComponent(), withIntermediateDirectories: true)
             do { try manager.copyItem(at: old, to: new) }
@@ -46,20 +49,6 @@ nonisolated enum LegacySandboxMigration {
             }
         }
 
-        // The active sandbox container is authoritative on the first transition.
-        // Preserve the previous non-sandboxed preferences before replacing keys.
-        if !values.isEmpty {
-            let backup = support.appendingPathComponent("\(identifier)/PreferencesBeforeUnsandbox.plist")
-            if !manager.fileExists(atPath: backup.path) {
-                var previous: [String: Any] = [:]
-                for key in values.keys { previous[key] = defaults.object(forKey: key) }
-                let data = try PropertyListSerialization.data(fromPropertyList: previous, format: .binary, options: 0)
-                try manager.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: backup, options: .atomic)
-            }
-            for (key, value) in values where key != marker { defaults.set(value, forKey: key) }
-        }
-        defaults.set(true, forKey: marker)
-        defaults.synchronize()
+        return standard.merging(values) { _, sandbox in sandbox }
     }
 }

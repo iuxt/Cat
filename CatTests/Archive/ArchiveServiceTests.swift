@@ -403,10 +403,8 @@ struct ArchiveServiceTests {
         #expect(!enabled || !FileManager.default.fileExists(atPath: output.appendingPathComponent("project/nested/node_modules").path))
     }
 
-    @Test func compressionSettingsUseSavedValuesAndBoundThreadCounts() throws {
-        let name = "cat-compression-settings-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+    @Test @MainActor func compressionSettingsUseSavedValuesAndBoundThreadCounts() throws {
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let initial = ArchiveCompressionSettings.load(from: defaults)
         #expect(!initial.excludeFiles)
         #expect(initial.exclusionList == ArchiveCompressionSettings.defaultExclusionList)

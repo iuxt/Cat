@@ -12,8 +12,6 @@ import OSLog
 ///
 /// 这类失败原先一律 `fatalError`：用户看到的是进程毫无征兆地消失，日志里只有一条
 /// SIGTRAP 崩溃报告，而真正的原因（哪个文件、为什么打不开）只存在于被丢弃的异常里。
-/// 典型的触发场景是构建产物没有有效签名 —— App Group 容器读不到，`ModelContainer`
-/// 打开失败 —— 排查时只能靠崩溃报告里的签名指纹反推。
 @MainActor
 enum StartupFailure {
     @AppLog(category: "StartupFailure")
@@ -36,31 +34,8 @@ enum StartupFailure {
         exit(EXIT_FAILURE)
     }
 
-    /// 拼给用户看的原因：一句人话 + 已知成因的下一步 + 原始错误。
-    ///
-    /// 原始错误始终附上：定向提示只是启发式，不能替代事实。
     private static func describe(_ error: Error) -> String {
-#if RC_LOCAL_BUILD
-        return AppLocalization.localized("Unable to open the configuration database")
-            + "\n\n" + String(describing: error)
-#else
-        var lines = [
-            AppLocalization.localized(
-                "Cat could not access its shared App Group container, so it cannot read its settings."
-            )
-        ]
-
-        if let storeError = error as? SharedStoreError, storeError.looksLikeAuthorizationDenial {
-            lines.append(
-                AppLocalization.localized(
-                    "The most likely cause is that this build is not properly signed. Rebuild it with a valid signing identity — a build signed to run locally cannot reach the App Group container."
-                )
-            )
-        }
-
-        lines.append("")
-        lines.append(String(describing: error))
-        return lines.joined(separator: "\n")
-#endif
+        CatPaths.database.path + "\n\n" + error.localizedDescription
+            + "\n" + String(describing: error)
     }
 }

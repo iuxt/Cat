@@ -31,11 +31,9 @@ final class MonitorSpy: ResourceMonitorModule {
 
 @MainActor
 struct ResourceMonitorServiceTests {
-    private func withService(_ work: (ResourceMonitorService, NotificationCenter, UserDefaults,
+    private func withService(_ work: (ResourceMonitorService, NotificationCenter, AppPreferences,
                                        [ResourceMonitorKind: MonitorSpy]) throws -> Void) throws {
-        let suite = "cat-monitor-test-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let center = NotificationCenter()
         let modules = Dictionary(uniqueKeysWithValues: ResourceMonitorKind.allCases.map { ($0, MonitorSpy()) })
         let service = ResourceMonitorService(defaults: defaults, center: center) { modules[$0]! }
@@ -83,7 +81,7 @@ struct ResourceMonitorServiceTests {
             defer { restored.stop() }
             #expect(created == [.network, .memory, .cpu])
             #expect(!restored.isEnabled(.disk))
-            for key in ResourceMonitorService.backupKeys { defaults.removeObject(forKey: key) }
+            for key in ResourceMonitorService.backupKeys { defaults.set(nil, forKey: key) }
             restored.reloadConfiguration()
             #expect(restored.isEnabled(.disk))
             var resets = 0

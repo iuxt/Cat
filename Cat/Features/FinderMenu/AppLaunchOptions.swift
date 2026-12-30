@@ -6,7 +6,7 @@ struct AppLaunchOptions {
     let environment: [String: String]
     let opensNewInstance: Bool
 
-    init(app: OpenWithApp, defaults: UserDefaults = .group) {
+    init(app: OpenWithApp, defaults: AppPreferences = .shared) {
         let globalArguments = (defaults.string(forKey: PreferenceKeys.globalApplicationArgumentsString) ?? "")
             .components(separatedBy: ";").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         arguments = (app.inheritFromGlobalArguments ? globalArguments : []) + app.arguments

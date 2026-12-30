@@ -16,7 +16,7 @@ nonisolated enum ResourceMonitorKind: String, CaseIterable, Identifiable, Sendab
     static let sidebarOrder: [Self] = [.cpu, .gpu, .memory, .disk, .network, .sensors]
 
     // Match Stats' opt-in defaults without changing existing Cat installations.
-    func isEnabled(in defaults: UserDefaults) -> Bool {
+    @MainActor func isEnabled(in defaults: AppPreferences) -> Bool {
         defaults.object(forKey: preferenceKey) as? Bool ?? (self != .gpu && self != .sensors)
     }
 
@@ -72,7 +72,7 @@ extension Kit.Module: ResourceMonitorModule {
 final class ResourceMonitorService: ObservableObject {
     static let backupKeys = ResourceMonitorKind.allCases.map(\.preferenceKey)
 
-    private let defaults: UserDefaults
+    private let defaults: AppPreferences
     private let center: NotificationCenter
     private let makeModule: @MainActor (ResourceMonitorKind) -> any ResourceMonitorModule
     @Published private var modules: [ResourceMonitorKind: any ResourceMonitorModule] = [:]
@@ -80,7 +80,7 @@ final class ResourceMonitorService: ObservableObject {
     @Published private var enabledKinds: Set<ResourceMonitorKind>
     @Published var requestedSettings: ResourceMonitorKind?
 
-    init(defaults: UserDefaults = .group, center: NotificationCenter = .default,
+    init(defaults: AppPreferences = .shared, center: NotificationCenter = .default,
          makeModule: @escaping @MainActor (ResourceMonitorKind) -> any ResourceMonitorModule = { $0.makeModule() }) {
         self.defaults = defaults
         self.center = center

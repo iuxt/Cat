@@ -40,9 +40,6 @@ struct EditFileTypeSheetView: View {
         (symbol: "doc.zipper", title: "Archive Icon"),
     ]
 
-    let templatesDir: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-        .appendingPathComponent(FileCreationPolicy.templatesPath, isDirectory: true)
-
     init(file: NewFile, appState: AppState) {
         self.file = file
         self.appState = appState
@@ -186,8 +183,7 @@ struct EditFileTypeSheetView: View {
             let previousTemplate = existing?.template ?? file.template
             let savedTemplate: URL?
             if let template {
-                guard let templatesDir else { throw CocoaError(.fileNoSuchFile) }
-                savedTemplate = try await FileActionWorker.importTemplate(from: template, into: templatesDir, existing: previousTemplate)
+                savedTemplate = try await FileActionWorker.importTemplate(from: template, into: CatPaths.templates, existing: previousTemplate)
             } else {
                 savedTemplate = nil
             }

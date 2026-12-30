@@ -4,8 +4,8 @@ import Foundation
 struct ArchiveFormState {
     static let volumeSizePresets = ["5 MB", "100 MB", "700 MiB", "4.7 GB", "4095 MiB"]
 
-    var format = ArchiveCompressionFormat(rawValue: UserDefaults.group.string(forKey: PreferenceKeys.archiveCompressionFormat) ?? "") ?? .zip
-    var level = ArchiveCompressionLevel.loadDefault(from: .group)
+    var format = ArchiveCompressionFormat(rawValue: AppPreferences.shared.string(forKey: PreferenceKeys.archiveCompressionFormat) ?? "") ?? .zip
+    var level = ArchiveCompressionLevel.loadDefault(from: AppPreferences.shared)
     var encrypted: Bool { !password.isEmpty || !confirmation.isEmpty }
     var password = ""
     var confirmation = ""

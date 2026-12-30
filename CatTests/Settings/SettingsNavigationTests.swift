@@ -106,9 +106,7 @@ struct SettingsNavigationTests {
     }
 
     @Test func monitorSettingsMountOnlyTheRequestedSwiftUIPane() async throws {
-        let suite = "cat-monitor-navigation-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         let modules = Dictionary(uniqueKeysWithValues: ResourceMonitorKind.allCases.map { ($0, MonitorSpy()) })
         let center = NotificationCenter()
         let monitors = ResourceMonitorService(defaults: defaults, center: center) { modules[$0]! }

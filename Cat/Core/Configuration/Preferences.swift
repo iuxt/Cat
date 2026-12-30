@@ -20,16 +20,9 @@ nonisolated enum PreferenceKeys {
     static let archiveExclusionList = "archiveExclusionList"
 }
 
-extension UserDefaults {
-    static let group: UserDefaults = {
-#if RC_LOCAL_BUILD
-        // 配置只由主程序持久化，扩展通过 IPC 接收，无需访问受保护的 suite。
-        return .standard
-#else
-        if let suite = UserDefaults(suiteName: SharedAppGroup.identifier) {
-            return suite
-        }
-        return .standard
-#endif
-    }()
+extension AppPreferences {
+    func bool(forKey key: String) -> Bool { object(forKey: key) as? Bool ?? false }
+    func integer(forKey key: String) -> Int { object(forKey: key) as? Int ?? 0 }
+    func string(forKey key: String) -> String? { object(forKey: key) as? String }
+    func data(forKey key: String) -> Data? { object(forKey: key) as? Data }
 }

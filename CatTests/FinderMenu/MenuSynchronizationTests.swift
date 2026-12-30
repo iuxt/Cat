@@ -30,7 +30,7 @@ struct MenuSynchronizationTests {
     private func makeState() throws -> AppState {
         let container = try SharedDataManager.makeInMemoryContainer()
         let config = ConfigService(modelContext: ModelContext(container))
-        let defaults = try #require(UserDefaults(suiteName: "cat-test-\(UUID())"))
+        let defaults = try AppPreferences(container: container)
         return AppState(configService: config, menuDefaults: defaults)
     }
 

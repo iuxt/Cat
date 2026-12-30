@@ -11,9 +11,7 @@ struct ConfigurationDefaultsTests {
         try SharedDataManager.initializeDefaultData(context: context)
         let config = ConfigService(modelContext: context)
         let initial = try config.load()
-        let suite = "cat-menu-defaults-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try AppPreferences(container: container)
 
         try config.save(AppConfigData(newFiles: [NewFile(ext: ".custom", name: "Custom", idx: 0)]))
         let reset = try SettingsManagementService(config: config, defaults: defaults).reset()

@@ -6,8 +6,9 @@ import Sensors
 import SwiftUI
 
 // Stand-ins for the Cat host. The monitor service and framework code are real.
+typealias AppPreferences = UserDefaults
 extension UserDefaults {
-    static var group: UserDefaults { .standard }
+    static var shared: UserDefaults { .standard }
 }
 
 extension Notification.Name {

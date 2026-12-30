@@ -5,18 +5,14 @@ import Testing
 
 @MainActor
 struct SettingsManagementTests {
-    private func withFixture(_ work: (URL, ConfigService, UserDefaults, SettingsManagementService) async throws -> Void) async throws {
+    private func withFixture(_ work: (URL, ConfigService, AppPreferences, SettingsManagementService) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("cat-settings-test-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
-        let suite = "cat-settings-test-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: root)
-        }
+        defer { try? FileManager.default.removeItem(at: root) }
         let configuration = ModelConfiguration(url: root.appendingPathComponent("store.sqlite"), cloudKitDatabase: .none)
         let container = try SharedDataManager.makeContainer(configuration: configuration)
         let config = ConfigService(modelContext: ModelContext(container), templateDirectory: root.appendingPathComponent("templates"))
+        let defaults = try AppPreferences(container: container)
         let service = SettingsManagementService(config: config, defaults: defaults)
         try await work(root, config, defaults, service)
     }

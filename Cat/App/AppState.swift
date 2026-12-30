@@ -27,7 +27,8 @@ final class AppState: ObservableObject, ActionStateProviding {
 
     private let configService: ConfigService
     private let management: SettingsManagementService
-    private let menuDefaults: UserDefaults
+    private var preferenceErrors: AnyCancellable?
+    private let menuDefaults: AppPreferences
 
     /// Called after a complete snapshot or preference change is visible to MenuService.
     var onMenuChange: (() -> Void)?
@@ -37,10 +38,11 @@ final class AppState: ObservableObject, ActionStateProviding {
     /// Notify other services only after both the store and the menu have been updated.
     var onSettingsReplaced: ((SettingsReplacement) -> Void)?
 
-    init(configService: ConfigService? = nil, menuDefaults: UserDefaults = .group) {
+    init(configService: ConfigService? = nil, menuDefaults: AppPreferences = .shared) {
         self.configService = configService ?? ConfigService()
         self.menuDefaults = menuDefaults
         self.management = SettingsManagementService(config: self.configService, defaults: self.menuDefaults)
+        preferenceErrors = menuDefaults.$saveError.compactMap { $0 }.sink { [weak self] in self?.lastSaveError = $0 }
         // SharedDataManager commits defaults before exposing its container.
         refresh()
     }

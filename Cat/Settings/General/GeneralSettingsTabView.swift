@@ -14,7 +14,7 @@ import UniformTypeIdentifiers
 @available(macOS 27, *)
 struct GeneralSettingsTabView: View {
     let finderExtensionStatus: FinderExtensionStatus
-    @AppStorage(PreferenceKeys.showMenuBarExtra, store: .group) private var showMenuBarExtra = true
+    @CatStorage(PreferenceKeys.showMenuBarExtra) private var showMenuBarExtra = true
 
     var body: some View {
         SettingsSection(

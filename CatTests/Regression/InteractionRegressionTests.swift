@@ -56,9 +56,7 @@ struct InteractionRegressionTests {
     }
 
     @Test func launchOptionsKeepArgumentsEnvironmentAndRetryConfiguration() throws {
-        let name = "cat-launch-test-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer())
         defaults.set("--global; value with spaces", forKey: PreferenceKeys.globalApplicationArgumentsString)
         defaults.set("GLOBAL=one\nOVERRIDE=global", forKey: PreferenceKeys.globalApplicationEnvironmentString)
         var app = OpenWithApp(appURL: URL(fileURLWithPath: "/Applications/Example.app"))

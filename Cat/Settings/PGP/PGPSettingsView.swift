@@ -4,8 +4,8 @@ struct PGPSettingsView: View {
     let decryption: PGPDecryptionWindowPresenter
     @State private var notice: CatDialog?
     @EnvironmentObject private var appState: AppState
-    @AppStorage(PGPOutputFormat.preferenceKey, store: .group) private var format: PGPOutputFormat = .defaultFormat
-    @AppStorage(PGPOutputFormat.separateFilesKey, store: .group) private var separately = PGPOutputFormat.defaultSeparately
+    @CatStorage(PGPOutputFormat.preferenceKey) private var format: PGPOutputFormat = .defaultFormat
+    @CatStorage(PGPOutputFormat.separateFilesKey) private var separately = PGPOutputFormat.defaultSeparately
 
     var body: some View {
         SettingsSection("Context Menu") {

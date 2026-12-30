@@ -40,13 +40,13 @@ The main app and extension communicate over a UNIX-domain stream (`LocalIPCTrans
 - Implementation: [Messager.swift](Shared/IPC/Messager.swift)
 
 ### 4. State Management
-- **AppState**: `@MainActor ObservableObject` that publishes a single [AppConfigData](Cat/Core/Configuration/AppConfigData.swift) snapshot and reads menu preferences from UserDefaults.
+- **AppState**: `@MainActor ObservableObject` that publishes a single [AppConfigData](Cat/Core/Configuration/AppConfigData.swift) snapshot and reads menu preferences from `AppPreferences`.
 - **[ConfigService](Cat/Core/Persistence/ConfigService.swift)** owns SwiftData reads, incremental writes and rollback. First launch and reset both use `AppConfigData.defaults`.
 - **[SettingsManagementService](Cat/Core/Configuration/SettingsManagementService.swift)** validates backups and coordinates restore and reset. [SettingsBackupIO](Cat/Core/Configuration/SettingsBackupIO.swift) reads and writes backup files and templates.
 - [RCRuntime](Cat/App/RCRuntime.swift) is the application dependency container owned by AppDelegate. It creates the menu connection, action service and presenters after SwiftData bootstrap.
 - **File access**: the main app and archive tools are non-sandboxed. `PermissionService` uses direct file access; filesystem/TCC errors are reported by the operation. Only Finder Sync retains the system-required sandbox. Legacy `BookmarkEntity` records remain for database compatibility.
 - Data categories: Apps (external apps), Actions (context menu actions), NewFiles (file templates), CommonDirs (quick access folders), BookmarkEntity (authorized folder credentials)
-- Persistence: the host owns the SwiftData store in the App Group and sends menu snapshots to Finder.
+- Persistence: the host owns the SwiftData store in `~/Library/Application Support/Cat/` and sends menu snapshots to Finder.
 - Location: [AppState.swift](Cat/App/AppState.swift) / [Cat/Core/Configuration/](Cat/Core/Configuration/)
 
 ### 5. Data Models
@@ -133,7 +133,7 @@ When adding new message types:
 
 ### Data Persistence
 - SwiftData models use `@Model` macro
-- Shared container via app group: `.group` `UserDefaults`
+- [Configuration storage](docs/configuration-storage.md) uses `PreferenceEntity` for app and monitor settings in the same SQLite file as the menu entities.
 - Shared model container: `SharedDataManager.sharedModelContainer`
 - Only the host opens the database. The extension caches the latest menu snapshot.
 

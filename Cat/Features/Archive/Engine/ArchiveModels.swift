@@ -85,7 +85,7 @@ nonisolated enum ArchiveCompressionLevel: Int, CaseIterable, Sendable {
     /// level so their existing size/speed behaviour does not change.
     static let defaultCases: [Self] = [.fastest, .fast, .normal, .maximum]
 
-    static func loadDefault(from defaults: UserDefaults) -> Self {
+    @MainActor static func loadDefault(from defaults: AppPreferences) -> Self {
         guard defaults.object(forKey: PreferenceKeys.archiveCompressionLevel) != nil,
               let level = Self(rawValue: defaults.integer(forKey: PreferenceKeys.archiveCompressionLevel)),
               defaultCases.contains(level) else { return .normal }
@@ -133,7 +133,7 @@ nonisolated struct ArchiveCompressionSettings: Sendable {
         }
     }
 
-    static func load(from defaults: UserDefaults) -> Self {
+    @MainActor static func load(from defaults: AppPreferences) -> Self {
         Self(excludeFiles: defaults.bool(forKey: PreferenceKeys.archiveExcludeFiles),
              exclusionList: defaults.string(forKey: PreferenceKeys.archiveExclusionList) ?? defaultExclusionList,
              threadCount: defaults.integer(forKey: PreferenceKeys.archiveCompressionThreads))

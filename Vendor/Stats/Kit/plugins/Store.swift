@@ -10,20 +10,28 @@
 //
 
 import Foundation
+import OSLog
 
 public class Store {
     public static let shared = Store()
-    private static let suiteName = (Bundle.main.bundleIdentifier ?? "Cat") + ".resource-monitor"
-    private let defaults = UserDefaults(suiteName: Store.suiteName)
+    public enum Change {
+        case set(String, Any?)
+        case reset([String: Any])
+    }
+
+    private var persist: (@Sendable (Change) throws -> Void)?
     private var cache: [String: Any] = [:]
     private let cacheQueue = DispatchQueue(label: "eu.exelban.Stats.Store.cache", attributes: .concurrent)
 
-    public init() {
-        self.loadCache()
-    }
+    public init() {}
 
-    private func loadCache() {
-        self.cache = self.defaults?.persistentDomain(forName: Store.suiteName) ?? [:]
+    /// The host attaches its database before constructing any modules.
+    /// Standalone previews and tests have independent in-memory stores.
+    public func configure(values: [String: Any], persist: @escaping @Sendable (Change) throws -> Void) {
+        cacheQueue.sync(flags: .barrier) {
+            self.cache = values
+            self.persist = persist
+        }
     }
 
     private func getValue<T>(for key: String, type: T.Type) -> T? {
@@ -34,11 +42,11 @@ public class Store {
 
     private func setValue(_ value: Any?, for key: String) {
         self.cacheQueue.sync(flags: .barrier) {
-            self.cache[key] = value
-            if let value {
-                self.defaults?.set(value, forKey: key)
-            } else {
-                self.defaults?.removeObject(forKey: key)
+            do {
+                try self.persist?(.set(key, value))
+                self.cache[key] = value
+            } catch {
+                Logger().error("Could not save monitor setting: \(error.localizedDescription)")
             }
         }
     }
@@ -46,16 +54,19 @@ public class Store {
     /// Traffic totals have a separate reset action in the network popup.
     public func resetPreferences() {
         self.cacheQueue.sync(flags: .barrier) {
-            let totals = self.cache["Network_usageTotals"]
-            self.cache.removeAll()
-            self.cache["Network_usageTotals"] = totals
-            self.defaults?.setPersistentDomain(self.cache, forName: Store.suiteName)
+            let retained = self.cache.filter { $0.key == "Network_usageTotals" }
+            do {
+                try self.persist?(.reset(retained))
+                self.cache = retained
+            } catch {
+                Logger().error("Could not reset monitor settings: \(error.localizedDescription)")
+            }
         }
     }
 
     public func exist(key: String) -> Bool {
         return self.cacheQueue.sync {
-            self.cache.keys.contains(key) || self.defaults?.object(forKey: key) != nil
+            self.cache.keys.contains(key)
         }
     }
 

@@ -48,8 +48,10 @@ Cat uses a dual-process architecture:
 | **FinderSync Extension** (`FinderSyncExt/`) | Sandboxed extension that renders custom context menu items in Finder |
 
 The main app sends menu settings to the extension over an [authenticated Unix domain socket](docs/ipc-security.md).
-It stores menu items in SwiftData. Local builds use `~/Library/Application Support/CatLocal/`
-and provisioned builds use their App Group container.
+Both build modes store menus, preferences and monitor settings in
+`~/Library/Application Support/Cat/CatDatabase.sqlite`. The first launch imports the
+previous database and preferences automatically and keeps the originals.
+See the [storage schema and migration notes](docs/configuration-storage.md).
 
 
 ## 📦 Installation
@@ -114,11 +116,10 @@ requires no notarization. These local settings do not change the GitHub release 
 
 In `local` mode, the main app and archive tools run without App Sandbox. The Finder Sync
 extension retains the sandbox required by macOS, with access to
-`~/Library/Application Support/CatLocal/` for the database, launch markers, and IPC.
-Local preferences use the main app's standard defaults, and the extension
-receives menu settings through IPC.
+`~/Library/Application Support/CatLocal/` for launch markers and IPC.
+The extension receives menu settings through IPC.
 
-For Xcode-managed signing with separate App Group storage, use `BUILD_MODE=developer ./build.sh`.
+For Xcode-managed signing with App Group IPC, use `BUILD_MODE=developer ./build.sh`.
 Both targets then need a valid developer certificate and profiles authorizing
 `group.iuxt.cat`. A different team must configure its own bundle and App
 Group identifiers consistently in both targets and the shared code. This mode
@@ -176,7 +177,7 @@ xcodebuild -project Cat.xcodeproj -scheme Cat -configuration Release
 - **Swift 6.2** with full concurrency checking
 - **SwiftUI** for all UI components
 - **AppKit** for system integration only (NSWorkspace, NSPasteboard)
-- **SwiftData** for menu configuration
+- **SwiftData** for menus and preferences
 - **FinderSync** framework for Finder extension
 - **Sparkle** for user-initiated updates from signed GitHub Release feeds
 - **Unix domain sockets** for authenticated IPC

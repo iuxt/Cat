@@ -7,11 +7,10 @@ import Testing
 struct RuntimeSettingsTests {
     @Test func settingsReplacementRefreshesServicesOnlyAfterSuccess() async throws {
         let suite = "cat-runtime-settings-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
         let backup = FileManager.default.temporaryDirectory.appendingPathComponent("\(suite).plist")
         defer { try? FileManager.default.removeItem(at: backup) }
         let container = try SharedDataManager.makeInMemoryContainer()
+        let defaults = try AppPreferences(container: container)
         let state = AppState(configService: ConfigService(modelContext: ModelContext(container)), menuDefaults: defaults)
         let inputMethods = InputMethodService(defaults: defaults)
         let monitors = ResourceMonitorService(defaults: defaults, center: NotificationCenter())
@@ -35,8 +34,8 @@ struct RuntimeSettingsTests {
         #expect(resets == 1)
 
         // Make a spurious reload observable even though the invalid backup cannot be applied.
-        defaults.removeObject(forKey: InputMethodService.storageKey)
-        defaults.removeObject(forKey: ResourceMonitorKind.gpu.preferenceKey)
+        defaults.set(nil, forKey: InputMethodService.storageKey)
+        defaults.set(nil, forKey: ResourceMonitorKind.gpu.preferenceKey)
         let unsupported = SettingsBackup(version: 2, configuration: Data())
         try PropertyListEncoder().encode(unsupported).write(to: backup)
         await #expect(throws: SettingsBackupError.self) { try await runtime.state.restoreSettings(from: backup) }

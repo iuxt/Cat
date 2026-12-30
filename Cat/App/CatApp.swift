@@ -21,14 +21,13 @@ extension NSNotification.Name {
 struct CatApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
 
-    @AppStorage(PreferenceKeys.showMenuBarExtra, store: .group) private var showMenuBarExtra = true
+    @CatStorage(PreferenceKeys.showMenuBarExtra) private var showMenuBarExtra = true
 
     @StateObject private var updateManager = UpdateManager()
 
     var body: some Scene {
         SettingsWindow(appState: appDelegate.runtime.state, inputMethods: appDelegate.runtime.inputMethods,
                        decryption: appDelegate.runtime.decryption, monitors: appDelegate.runtime.monitors)
-            .defaultAppStorage(.group)
             .environmentObject(updateManager)
             .modelContainer(SharedDataManager.sharedModelContainer)
 
@@ -42,7 +41,6 @@ struct CatApp: App {
         } label: {
             CatMenuBarLabel()
         }
-        .defaultAppStorage(.group)
         .menuBarExtraStyle(.menu)
     }
 }
@@ -159,10 +157,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// 若检测到旧值为开启，则补齐注册，并清除旧标记避免重复迁移。
     private func migrateLegacyLaunchAtLoginSetting() {
         let legacyKey = "launchAtLogin"
-        let defaults = UserDefaults.standard
+        let defaults = AppPreferences.shared
         guard defaults.bool(forKey: legacyKey) else { return }
 
-        defaults.removeObject(forKey: legacyKey)
+        defaults.set(nil, forKey: legacyKey)
 
         if !LaunchAtLogin.isEnabled {
             LaunchAtLogin.isEnabled = true

@@ -8,11 +8,9 @@ nonisolated enum MenuLayoutMigration {
         PreferenceKeys.foldCommonDirMenu, PreferenceKeys.showCommonDirs,
     ]
 
-    static func migrate(from old: UserDefaults, to new: UserDefaults) {
-        for key in keys {
-            guard new.object(forKey: key) == nil, let existing = old.object(forKey: key) else { continue }
-            new.set(existing, forKey: key)
-            old.removeObject(forKey: key)
-        }
+    static func merged(standard: [String: Any], group: [String: Any]) -> [String: Any] {
+        var result = group
+        for key in keys where result[key] == nil { result[key] = standard[key] }
+        return result
     }
 }
