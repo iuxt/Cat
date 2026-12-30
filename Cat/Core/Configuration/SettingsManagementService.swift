@@ -43,7 +43,9 @@ final class SettingsManagementService {
         for key in Self.booleanKeys where defaults.object(forKey: key) != nil { backup.booleans[key] = defaults.bool(forKey: key) }
         for key in Self.integerKeys where defaults.object(forKey: key) != nil { backup.integers[key] = defaults.integer(forKey: key) }
         for key in Self.stringKeys { backup.strings[key] = defaults.string(forKey: key) }
-        for key in Self.dataKeys { backup.data[key] = defaults.data(forKey: key) }
+        if let input = defaults.inputMethod {
+            backup.data[InputMethodService.storageKey] = try JSONEncoder().encode(input)
+        }
         let templates = snapshot.newFiles.compactMap { file in file.template.map { (file.id, $0) } }
         return (backup, templates)
     }
@@ -51,7 +53,7 @@ final class SettingsManagementService {
     func restore(from url: URL) async throws -> AppConfigData {
         let backup = try await SettingsBackupIO.read(url)
         var snapshot = try JSONDecoder().decode(AppConfigData.self, from: backup.configuration)
-        try validate(snapshot, backup: backup)
+        let input = try validate(snapshot, backup: backup)
         snapshot.actions = RCAction.migrated(snapshot.actions)
         let staging = config.templateDirectory.appendingPathComponent("import-\(UUID())", isDirectory: true)
         do {
@@ -60,8 +62,7 @@ final class SettingsManagementService {
             var values: [String: Any] = backup.booleans
             for (key, value) in backup.integers { values[key] = value }
             for (key, value) in backup.strings { values[key] = value }
-            for (key, value) in backup.data { values[key] = value }
-            try defaults.replace(values, snapshot: snapshot, config: config)
+            try defaults.replace(values, inputMethod: input, snapshot: snapshot, config: config)
         } catch {
             await SettingsBackupIO.remove(staging)
             throw error
@@ -71,11 +72,11 @@ final class SettingsManagementService {
 
     func reset() throws -> AppConfigData {
         let snapshot = AppConfigData.defaults
-        try defaults.replace([:], snapshot: snapshot, config: config)
+        try defaults.replace([:], inputMethod: nil, snapshot: snapshot, config: config)
         return snapshot
     }
 
-    private func validate(_ snapshot: AppConfigData, backup: SettingsBackup) throws {
+    private func validate(_ snapshot: AppConfigData, backup: SettingsBackup) throws -> InputMethodConfiguration? {
         let groups = [snapshot.apps.map(\.id), snapshot.actions.map(\.id), snapshot.newFiles.map(\.id), snapshot.commonDirs.map(\.id)]
         guard groups.allSatisfy({ $0.count <= 10_000 && Set($0).count == $0.count && !$0.contains("") }),
               snapshot.apps.allSatisfy({ $0.url.isFileURL }), snapshot.commonDirs.allSatisfy({ $0.url.isFileURL }),
@@ -85,9 +86,6 @@ final class SettingsManagementService {
               Set(backup.integers.keys).isSubset(of: Set(Self.integerKeys)),
               Set(backup.strings.keys).isSubset(of: Set(Self.stringKeys)),
               Set(backup.data.keys).isSubset(of: Set(Self.dataKeys)) else { throw SettingsBackupError.invalidBackup }
-        if let data = backup.data[InputMethodService.storageKey] {
-            _ = try JSONDecoder().decode(InputMethodConfiguration.self, from: data)
-        }
         if let value = backup.integers[PreferenceKeys.appIconStyle], RCAppIconStyle(rawValue: value) == nil { throw SettingsBackupError.invalidBackup }
         if let value = backup.integers[PreferenceKeys.archiveCompressionLevel],
            !ArchiveCompressionLevel.defaultCases.contains(where: { $0.rawValue == value }) {
@@ -97,6 +95,9 @@ final class SettingsManagementService {
         if let value = backup.strings[PreferenceKeys.archiveCompressionFormat], ArchiveCompressionFormat(rawValue: value) == nil { throw SettingsBackupError.invalidBackup }
         if let value = backup.strings[PGPOutputFormat.preferenceKey], PGPOutputFormat(rawValue: value) == nil {
             throw SettingsBackupError.invalidBackup
+        }
+        return try backup.data[InputMethodService.storageKey].map {
+            try JSONDecoder().decode(InputMethodConfiguration.self, from: $0)
         }
     }
 }

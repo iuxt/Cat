@@ -17,7 +17,6 @@ final class CommonDirEntity {
     var pathEncodingVersion: Int = 0
     var icon: String
     var sortOrder: Int
-    var isEnabled: Bool
     var createdAt: Date
     var updatedAt: Date
 
@@ -25,15 +24,13 @@ final class CommonDirEntity {
          name: String,
          path: URL,
          icon: String = "folder",
-         sortOrder: Int = 0,
-         isEnabled: Bool = true) {
+         sortOrder: Int = 0) {
         self.id = id
         self.name = name
         self.pathString = path.path
         self.pathEncodingVersion = 1
         self.icon = icon
         self.sortOrder = sortOrder
-        self.isEnabled = isEnabled
         self.createdAt = Date()
         self.updatedAt = Date()
     }

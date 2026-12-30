@@ -24,5 +24,4 @@ extension AppPreferences {
     func bool(forKey key: String) -> Bool { object(forKey: key) as? Bool ?? false }
     func integer(forKey key: String) -> Int { object(forKey: key) as? Int ?? 0 }
     func string(forKey key: String) -> String? { object(forKey: key) as? String }
-    func data(forKey key: String) -> Data? { object(forKey: key) as? Data }
 }

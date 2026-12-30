@@ -61,6 +61,7 @@ struct UnifiedStoreMigrationTests {
                  BookmarkEntity.self, DataVersion.self,
             configurations: ModelConfiguration(url: url, cloudKitDatabase: .none)
         )
+        defer { try? old.erase() }
         let context = ModelContext(old)
         context.insert(AppEntity(id: "custom", url: URL(fileURLWithPath: "/Applications/test.app"),
                                  arguments: ["--custom"], environment: ["test": "value"]))
@@ -68,7 +69,10 @@ struct UnifiedStoreMigrationTests {
         try context.save()
         #expect(FileManager.default.fileExists(atPath: url.path + "-wal"))
         let key = PreferenceKeys.showMenuBarExtra
-        let rules = try JSONEncoder().encode(InputMethodConfiguration())
+        let input = InputMethodConfiguration(enabled: true, remember: true,
+                                             rules: [InputMethodRule(bundleID: "editor", name: "Edit", sourceID: "ABC")],
+                                             rememberedSources: ["editor": "Pinyin"])
+        let rules = try JSONEncoder().encode(input)
         let store = try UnifiedStoreMigration.open(at: destination) {
             .init(database: url, app: [key: false, PreferenceKeys.archiveCompressionThreads: 0,
                                         InputMethodService.storageKey: rules, "unrelated": "ignore"],
@@ -85,7 +89,8 @@ struct UnifiedStoreMigrationTests {
         let preferences = try AppPreferences(container: store)
         #expect(preferences.object(forKey: key) as? Bool == false)
         #expect(preferences.object(forKey: PreferenceKeys.archiveCompressionThreads) as? Int == 0)
-        #expect(preferences.data(forKey: InputMethodService.storageKey) == rules)
+        #expect(preferences.inputMethod == input)
+        #expect(try ModelContext(store).fetchCount(FetchDescriptor<InputMethodRuleEntity>()) == 2)
         #expect(preferences.object(forKey: "unrelated") == nil)
         let monitor = Kit.Store()
         try SharedDataManager.attachMonitorStore(monitor, to: store)
@@ -126,7 +131,7 @@ struct UnifiedStoreMigrationTests {
         let context = ModelContext(container)
         #expect(try context.fetchCount(FetchDescriptor<ActionEntity>()) == RCAction.all.count)
         let versions = try context.fetch(FetchDescriptor<DataVersion>())
-        #expect(versions.contains { $0.key == UnifiedStoreMigration.marker && $0.version == 1 })
+        #expect(versions.contains { $0.key == UnifiedStoreMigration.marker && $0.version == 2 })
     }
 
     @Test func restoreAndResetPersistInTheSameStore() async throws {

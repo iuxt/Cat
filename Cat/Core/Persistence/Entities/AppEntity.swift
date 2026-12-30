@@ -19,7 +19,6 @@ final class AppEntity {
     var argumentsData: Data?  // 编码后的数组
     var environmentData: Data? // 编码后的字典
     var sortOrder: Int
-    var isEnabled: Bool
     /// 注意：必须带默认值，否则 SwiftData 迁移旧库（已有数据）时无法为旧行赋值而失败
     var opensNewInstance: Bool = false
     /// 是否在 Finder 自定义工具栏菜单中显示（带默认值，原因同上）
@@ -40,7 +39,6 @@ final class AppEntity {
          arguments: [String] = [],
          environment: [String: String] = [:],
          sortOrder: Int = 0,
-         isEnabled: Bool = true,
          opensNewInstance: Bool = false,
          showInToolbar: Bool = true,
          showInContextMenu: Bool = true,
@@ -51,7 +49,6 @@ final class AppEntity {
         self.inheritFromGlobalArguments = inheritFromGlobalArguments
         self.inheritFromGlobalEnvironment = inheritFromGlobalEnvironment
         self.sortOrder = sortOrder
-        self.isEnabled = isEnabled
         self.opensNewInstance = opensNewInstance
         self.showInToolbar = showInToolbar
         self.showInContextMenu = showInContextMenu

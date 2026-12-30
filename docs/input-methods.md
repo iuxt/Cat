@@ -9,7 +9,9 @@ Rules use the application's bundle identifier and survive moving the app.
 Priority is an explicit application rule, a remembered input source (when
 enabled), then the default. **Keep Current Input Method** leaves unconfigured
 apps alone. Manual changes remain in effect until the next app activation.
-Settings and remembered choices persist in shared preferences.
+Cat stores input settings in its [configuration database](configuration-storage.md).
+Each application can have both a manual rule and a remembered choice.
+Removing a manual rule leaves the remembered choice available.
 
 The service starts with Cat even when its settings window is closed. It
 watches workspace activations and system input-source notifications, cancels

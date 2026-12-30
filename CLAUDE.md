@@ -133,7 +133,7 @@ When adding new message types:
 
 ### Data Persistence
 - SwiftData models use `@Model` macro
-- [Configuration storage](docs/configuration-storage.md) uses `PreferenceEntity` for app and monitor settings in the same SQLite file as the menu entities.
+- [Configuration storage](docs/configuration-storage.md) keeps typed preferences, `InputMethodRuleEntity` rules and `RuntimeState` in the same SQLite file as the menu entities.
 - Shared model container: `SharedDataManager.sharedModelContainer`
 - Only the host opens the database. The extension caches the latest menu snapshot.
 

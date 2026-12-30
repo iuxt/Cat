@@ -52,6 +52,7 @@ enum SharedDataManager {
         try ModelContainer(
             for: AppEntity.self, ActionEntity.self, NewFileTypeEntity.self,
                  CommonDirEntity.self, BookmarkEntity.self, DataVersion.self, PreferenceEntity.self,
+                 InputMethodRuleEntity.self, RuntimeState.self,
             configurations: configuration
         )
     }

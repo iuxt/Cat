@@ -125,13 +125,7 @@ final class InputMethodService: ObservableObject {
         self.defaults = defaults
         self.provider = provider
         self.secureInputEnabled = secureInputEnabled
-        if let data = defaults.data(forKey: Self.storageKey) {
-            do { configuration = try JSONDecoder().decode(InputMethodConfiguration.self, from: data) }
-            catch {
-                configuration = InputMethodConfiguration()
-                self.error = AppLocalization.localized("Input method settings could not be loaded.")
-            }
-        } else { configuration = InputMethodConfiguration() }
+        configuration = defaults.inputMethod ?? InputMethodConfiguration()
         refresh()
     }
 
@@ -166,10 +160,8 @@ final class InputMethodService: ObservableObject {
     }
 
     func reloadConfiguration() {
-        if let data = defaults.data(forKey: Self.storageKey) {
-            do { configuration = try JSONDecoder().decode(InputMethodConfiguration.self, from: data); error = nil }
-            catch { self.error = error.localizedDescription; return }
-        } else { configuration = InputMethodConfiguration(); error = nil }
+        configuration = defaults.inputMethod ?? InputMethodConfiguration()
+        error = nil
         activateCurrentApp()
     }
 
@@ -187,8 +179,7 @@ final class InputMethodService: ObservableObject {
         var updated = configuration
         change(&updated)
         do {
-            let data = try JSONEncoder().encode(updated)
-            defaults.set(data, forKey: Self.storageKey)
+            try defaults.saveInputMethod(updated)
             configuration = updated
             error = nil
             activateCurrentApp()
@@ -224,12 +215,10 @@ final class InputMethodService: ObservableObject {
               !configuration.rules.contains(where: { $0.bundleID == id }),
               configuration.rememberedSources[id] != source else { return }
         // Do not reapply a rule when the user manually changes the input source.
-        var updated = configuration
-        updated.rememberedSources[id] = source
-        if let data = try? JSONEncoder().encode(updated) {
-            defaults.set(data, forKey: Self.storageKey)
-            configuration = updated
-        }
+        do {
+            try defaults.rememberSource(source, for: id)
+            configuration.rememberedSources[id] = source
+        } catch { self.error = error.localizedDescription }
     }
 
     private func activateCurrentApp() {

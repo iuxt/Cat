@@ -43,7 +43,7 @@ final class NewFileTypeEntity {
     }
 
     /// 从 NewFile 转换
-    convenience init(from newFile: NewFile) {
+    convenience init(from newFile: NewFile, templateDirectory: URL = CatPaths.templates) {
         self.init(
             id: newFile.id,
             fileExtension: newFile.ext,
@@ -51,7 +51,7 @@ final class NewFileTypeEntity {
             icon: newFile.icon,
             isEnabled: newFile.enabled,
             sortOrder: newFile.idx,
-            templatePath: newFile.template?.path,
+            templatePath: newFile.template.map { TemplatePath.stored($0, under: templateDirectory) },
             openAppPath: newFile.openApp?.path
         )
     }

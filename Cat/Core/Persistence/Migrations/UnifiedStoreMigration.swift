@@ -1,3 +1,5 @@
+import CoreData
+import Darwin
 import Foundation
 import SQLite3
 import SwiftData
@@ -7,6 +9,7 @@ import SwiftData
 enum UnifiedStoreMigration {
     static let filename = CatPaths.database.lastPathComponent
     static let marker = "unified-settings"
+    static let version = 2
 
     struct Legacy {
         var database: URL?
@@ -69,39 +72,119 @@ enum UnifiedStoreMigration {
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true,
                                     attributes: [.posixPermissions: 0o700])
-        if try !exists(url) {
-            let legacy = try source()
-            let staging = directory.appending(path: ".migration-\(UUID())", directoryHint: .isDirectory)
-            try manager.createDirectory(at: staging, withIntermediateDirectories: false,
-                                        attributes: [.posixPermissions: 0o700])
-            defer { try? manager.removeItem(at: staging) }
-            let working = staging.appending(path: "working.sqlite")
-            if let old = legacy.database { try snapshot(old, to: working) }
-            let prepared = try container(at: working)
-            let context = ModelContext(prepared)
-            try SharedDataManager.initializeDefaultData(context: context, isExistingStore: legacy.database != nil)
-            if legacy.database != nil {
-                for file in try context.fetch(FetchDescriptor<NewFileTypeEntity>()) {
-                    guard let path = file.templatePath else { continue }
-                    let relocated = LegacySandboxMigration.relocatedTemplate(path)
-                    if relocated != path { file.templatePath = relocated }
-                }
+        // Serialize first launch across signing modes. A second app must inspect
+        // the published schema before deciding whether to migrate again.
+        let lock = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_EXLOCK | O_CLOEXEC)
+        guard lock >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { Darwin.close(lock) }
+        let existing = try exists(url)
+        if existing {
+            // Inspect the model before opening it with SwiftData. A v1 store must
+            // stay untouched until its schema and all of its values have upgraded.
+            let metadata = try NSPersistentStoreCoordinator.metadataForPersistentStore(
+                ofType: NSSQLiteStoreType, at: url, options: [NSReadOnlyPersistentStoreOption: true])
+            guard let hashes = metadata[NSStoreModelVersionHashesKey] as? [String: Data] else {
+                throw CocoaError(.fileReadCorruptFile)
             }
-            let keys = Set(SettingsManagementService.preferenceKeys + ["launchAtLogin"])
-            try PreferenceScope.app.replace(legacy.app.filter { keys.contains($0.key) }, in: context)
-            try PreferenceScope.monitor.replace(legacy.monitor, in: context)
-            context.insert(DataVersion(key: marker, version: 1))
-            try context.save()
+            if hashes["RuntimeState"] != nil { return try container(at: url) }
+        }
 
-            // Consolidate WAL while the staging container is still open. Publish
-            // atomically, without replacing a concurrent launch's completed file.
+        let legacy = existing ? Legacy(database: url, app: [:], monitor: [:]) : try source()
+        let staging = directory.appending(path: ".migration-\(UUID())", directoryHint: .isDirectory)
+        try manager.createDirectory(at: staging, withIntermediateDirectories: false,
+                                    attributes: [.posixPermissions: 0o700])
+        do {
+            defer { try? manager.removeItem(at: staging) }
+            try autoreleasepool {
+                try prepare(legacy, in: staging, destination: url, existing: existing)
+            }
+        }
+        // The staging hard link must be gone before SQLite opens the published file.
+        return try container(at: url)
+    }
+
+    private static func prepare(_ legacy: Legacy, in staging: URL, destination url: URL, existing: Bool) throws {
+        let manager = FileManager.default
+        let directory = url.deletingLastPathComponent()
+        let working = staging.appending(path: "working.sqlite")
+        if let old = legacy.database { try snapshot(old, to: working) }
+        if existing {
+            let backup = directory.appending(path: "CatDatabase-v1.backup")
+            if try !exists(backup) {
+                let copy = staging.appending(path: "original.backup")
+                try manager.copyItem(at: working, to: copy)
+                try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path)
+                try manager.linkItem(at: copy, to: backup)
+            }
+        }
+        let prepared = try container(at: working)
+        // Release SQLite sidecars through SwiftData before removing the scratch
+        // directory, including when decoding throws midway through the import.
+        defer { try? prepared.erase() }
+        let context = ModelContext(prepared)
+        try SharedDataManager.initializeDefaultData(context: context, isExistingStore: legacy.database != nil)
+        let templates = directory.appending(path: "Templates", directoryHint: .isDirectory)
+        for file in try context.fetch(FetchDescriptor<NewFileTypeEntity>()) {
+            guard let path = file.templatePath, path.hasPrefix("/") else { continue }
+            let relocated = LegacySandboxMigration.relocatedTemplate(path, templates: templates)
+            let stored = TemplatePath.stored(URL(fileURLWithPath: relocated), under: templates)
+            if stored != path { file.templatePath = stored }
+        }
+        if existing {
+            try migratePreferences(in: context)
+        } else {
+            let keys = Set(SettingsManagementService.preferenceKeys + ["launchAtLogin"])
+            var app = legacy.app.filter { keys.contains($0.key) }
+            if let input = app.removeValue(forKey: InputMethodService.storageKey) {
+                try importInputMethod(input, in: context)
+            }
+            try PreferenceScope.app.replace(app, in: context)
+            try PreferenceScope.monitor.replace(legacy.monitor, in: context)
+        }
+        let key = marker
+        if let record = try context.fetch(FetchDescriptor<DataVersion>(predicate: #Predicate { $0.key == key })).first {
+            record.version = version
+            record.updatedAt = Date()
+        } else {
+            context.insert(DataVersion(key: key, version: version))
+        }
+        try context.save()
+
+        // The backup API commits to an existing destination in a single SQLite
+        // transaction, including when the original has outstanding WAL pages.
+        if existing {
+            try snapshot(working, to: url)
+        } else {
             let ready = staging.appending(path: filename)
             try snapshot(working, to: ready)
             try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: ready.path)
             do { try manager.linkItem(at: ready, to: url) }
             catch CocoaError.fileWriteFileExists { /* Another host finished first. */ }
         }
-        return try container(at: url)
+    }
+
+    private static func importInputMethod(_ value: Any, in context: ModelContext) throws {
+        guard let data = value as? Data else { throw CocoaError(.fileReadCorruptFile) }
+        let input = try JSONDecoder().decode(InputMethodConfiguration.self, from: data)
+        try InputMethodStore.replace(input, in: context)
+    }
+
+    private static func migratePreferences(in context: ModelContext) throws {
+        for row in try context.fetch(FetchDescriptor<PreferenceEntity>()) where row.type == "legacy" {
+            let object = try row.stored.decoded()
+            if row.scope == "app", row.key == InputMethodService.storageKey {
+                try importInputMethod(object, in: context)
+                context.delete(row)
+            } else if row.scope == "monitor", RuntimeState.contains(row.key) {
+                try RuntimeState.set(object, key: row.key, in: context)
+                context.delete(row)
+            } else {
+                let path = row.scope == "app" ? PreferencePath.app(row.key) : .monitor(row.key)
+                row.scope = path.scope
+                row.key = path.key
+                row.stored = try StoredValue(object)
+            }
+        }
     }
 
     private static func container(at url: URL) throws -> ModelContainer {
@@ -109,7 +192,6 @@ enum UnifiedStoreMigration {
     }
 
     /// Copy a consistent SQLite snapshot, including committed pages in -wal.
-    /// Never upgrade the original database in place.
     private static func snapshot(_ source: URL, to destination: URL) throws {
         var input: OpaquePointer?
         var output: OpaquePointer?

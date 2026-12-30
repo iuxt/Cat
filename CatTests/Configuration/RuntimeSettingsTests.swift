@@ -34,7 +34,7 @@ struct RuntimeSettingsTests {
         #expect(resets == 1)
 
         // Make a spurious reload observable even though the invalid backup cannot be applied.
-        defaults.set(nil, forKey: InputMethodService.storageKey)
+        try defaults.saveInputMethod(nil)
         defaults.set(nil, forKey: ResourceMonitorKind.gpu.preferenceKey)
         let unsupported = SettingsBackup(version: 2, configuration: Data())
         try PropertyListEncoder().encode(unsupported).write(to: backup)

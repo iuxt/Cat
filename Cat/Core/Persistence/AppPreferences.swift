@@ -7,12 +7,30 @@ import OSLog
 final class AppPreferences: ObservableObject {
     static var shared: AppPreferences { SharedDataManager.preferences }
     private let container: ModelContainer
+    private(set) var inputMethod: InputMethodConfiguration?
     @Published private var values: [String: Any]
     @Published private(set) var saveError: String?
 
     init(container: ModelContainer) throws {
         self.container = container
-        values = try PreferenceScope.app.values(in: ModelContext(container))
+        let context = ModelContext(container)
+        values = try PreferenceScope.app.values(in: context)
+        inputMethod = try InputMethodStore.load(in: context)
+    }
+
+    func saveInputMethod(_ config: InputMethodConfiguration?) throws {
+        let context = ModelContext(container)
+        try InputMethodStore.replace(config, in: context)
+        if context.hasChanges { try context.save() }
+        inputMethod = config
+    }
+
+    func rememberSource(_ source: String, for bundleID: String) throws {
+        let context = ModelContext(container)
+        try InputMethodStore.remember(source, for: bundleID, in: context)
+        if context.hasChanges { try context.save() }
+        if inputMethod == nil { inputMethod = InputMethodConfiguration() }
+        inputMethod?.rememberedSources[bundleID] = source
     }
 
     func object(forKey key: String) -> Any? { values[key] }
@@ -29,12 +47,14 @@ final class AppPreferences: ObservableObject {
     }
 
     /// Restore and reset publish only after the menu and preferences commit together.
-    func replace(_ values: [String: Any], snapshot: AppConfigData, config: ConfigService) throws {
+    func replace(_ values: [String: Any], inputMethod: InputMethodConfiguration?, snapshot: AppConfigData, config: ConfigService) throws {
         let known = Set(SettingsManagementService.preferenceKeys)
         let updated = self.values.filter { !known.contains($0.key) }.merging(values) { _, new in new }
         try config.save(snapshot) { context in
             try PreferenceScope.app.replace(updated, in: context)
+            try InputMethodStore.replace(inputMethod, in: context)
         }
+        self.inputMethod = inputMethod
         self.values = updated
         saveError = nil
     }

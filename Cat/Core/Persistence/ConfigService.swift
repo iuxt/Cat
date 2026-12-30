@@ -90,7 +90,7 @@ final class ConfigService {
         for action in migrated.values { modelContext.insert(ActionEntity(from: action)) }
 
         try enableNewlyBundledFileTypes(savedFiles)
-        data.newFiles = savedFiles.map { entity in
+        data.newFiles = try savedFiles.map { entity in
             var file = NewFile(
                 ext: entity.fileExtension,
                 name: entity.name,
@@ -99,7 +99,7 @@ final class ConfigService {
                 icon: entity.icon,
                 id: entity.id
             )
-            file.template = entity.templatePath.map { URL(fileURLWithPath: $0) }
+            file.template = try entity.templatePath.map { try TemplatePath.resolve($0, under: templateDirectory) }
             file.openApp = entity.openAppPath.map { URL(fileURLWithPath: $0) }
             return file
         }
@@ -153,7 +153,9 @@ final class ConfigService {
         if modelContext.hasChanges { lastSaved = nil }
         var oldTemplates = Set<String>()
         func rememberTemplate(_ entity: NewFileTypeEntity) {
-            if let path = entity.templatePath { oldTemplates.insert(path) }
+            if let path = entity.templatePath, let url = try? TemplatePath.resolve(path, under: templateDirectory) {
+                oldTemplates.insert(url.path)
+            }
         }
         do {
             try modelContext.transaction {
@@ -190,16 +192,17 @@ final class ConfigService {
                     if changed { entity.updatedAt = Date() }
                 }
                 try reconcile(data.newFiles, previous: lastSaved?.newFiles, id: \.id, entityID: \NewFileTypeEntity.id,
-                              same: Self.sameFile, create: { file, _ in NewFileTypeEntity(from: file) },
+                              same: Self.sameFile, create: { file, _ in NewFileTypeEntity(from: file, templateDirectory: self.templateDirectory) },
                               onDelete: rememberTemplate) { entity, file, _ in
-                    if entity.templatePath != file.template?.path { rememberTemplate(entity) }
+                    let path = file.template.map { TemplatePath.stored($0, under: self.templateDirectory) }
+                    if entity.templatePath != path { rememberTemplate(entity) }
                     var changed = false
                     self.assign(entity, \.fileExtension, file.ext, changed: &changed)
                     self.assign(entity, \.name, file.name, changed: &changed)
                     self.assign(entity, \.icon, file.icon, changed: &changed)
                     self.assign(entity, \.isEnabled, file.enabled, changed: &changed)
                     self.assign(entity, \.sortOrder, file.idx, changed: &changed)
-                    self.assign(entity, \.templatePath, file.template?.path, changed: &changed)
+                    self.assign(entity, \.templatePath, path, changed: &changed)
                     self.assign(entity, \.openAppPath, file.openApp?.path, changed: &changed)
                     if changed { entity.updatedAt = Date() }
                 }

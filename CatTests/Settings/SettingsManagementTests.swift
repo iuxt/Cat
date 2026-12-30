@@ -11,6 +11,7 @@ struct SettingsManagementTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let configuration = ModelConfiguration(url: root.appendingPathComponent("store.sqlite"), cloudKitDatabase: .none)
         let container = try SharedDataManager.makeContainer(configuration: configuration)
+        defer { try? container.erase() }
         let config = ConfigService(modelContext: ModelContext(container), templateDirectory: root.appendingPathComponent("templates"))
         let defaults = try AppPreferences(container: container)
         let service = SettingsManagementService(config: config, defaults: defaults)
@@ -203,7 +204,7 @@ struct SettingsManagementTests {
             var input = InputMethodConfiguration()
             input.enabled = true
             input.rules = [InputMethodRule(bundleID: "editor", name: "Editor", sourceID: "test-source")]
-            defaults.set(try JSONEncoder().encode(input), forKey: InputMethodService.storageKey)
+            try defaults.saveInputMethod(input)
             defaults.set("keep me", forKey: "unrelated-cache")
             let backup = root.appendingPathComponent("backup.plist")
             try await service.export(snapshot, to: backup)
@@ -231,7 +232,7 @@ struct SettingsManagementTests {
             #expect(defaults.object(forKey: "archiveExcludeFiles") == nil)
             #expect(defaults.string(forKey: PGPOutputFormat.preferenceKey) == PGPOutputFormat.asc.rawValue)
             #expect(!defaults.bool(forKey: PGPOutputFormat.separateFilesKey))
-            #expect(try JSONDecoder().decode(InputMethodConfiguration.self, from: #require(defaults.data(forKey: InputMethodService.storageKey))) == input)
+            #expect(defaults.inputMethod == input)
             #expect(defaults.string(forKey: "unrelated-cache") == "keep me")
 
             let sibling = restoredPackage.deletingLastPathComponent().appendingPathComponent("unrelated")
