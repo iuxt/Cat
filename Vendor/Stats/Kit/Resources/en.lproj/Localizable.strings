@@ -58,7 +58,6 @@
 "Center alignment" = "Center";
 "Right alignment" = "Right";
 "Dashboard" = "Dashboard";
-"Disabled" = "Disabled";
 "Silent" = "Silent";
 "Units" = "Units";
 "Fans" = "Fans";
@@ -269,8 +268,6 @@
 "No options to configure for the popup in this module" = "No options to configure for the popup in this module";
 "Process" = "Process";
 "Kill process" = "Kill process";
-"Keyboard shortcut" = "Keyboard shortcut";
-"Listening..." = "Listening...";
 "Open in browser" = "Open in browser";
 "Open module" = "Open module";
 
@@ -606,7 +603,6 @@
 "Show speed" = "Show speed";
 "Value alignment" = "Value alignment";
 "Show units" = "Show units";
-"Open popup" = "Open popup";
 "Chart history settings" = "History chart";
 "Colors" = "Colors";
 "Core colors" = "Core colors";

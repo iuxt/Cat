@@ -58,7 +58,6 @@
 "Center alignment" = "Centré";
 "Right alignment" = "Droite";
 "Dashboard" = "Tableau de bord";
-"Disabled" = "Désactivé";
 "Silent" = "Silencieux";
 "Units" = "Unités";
 "Fans" = "Ventilateurs";
@@ -269,8 +268,6 @@
 "No options to configure for the popup in this module" = "Aucune option à configurer pour la fenêtre contextuelle dans ce module";
 "Process" = "Processus";
 "Kill process" = "Interrompre le processus";
-"Keyboard shortcut" = "Raccourci clavier"; // translategemma:4b
-"Listening..." = "En écoute..."; // translategemma:4b
 "Open in browser" = "Ouvrir dans le navigateur"; // qwen3.8:27b
 "Open module" = "Ouvrir le module"; // qwen3.8:27b
 
@@ -606,7 +603,6 @@
 "Show speed" = "Afficher le débit";
 "Value alignment" = "Alignement de la valeur";
 "Show units" = "Afficher les unités";
-"Open popup" = "Ouvrir la fenêtre";
 "Chart history settings" = "Graphique de l’historique";
 "Colors" = "Couleurs";
 "Core colors" = "Couleurs des cœurs";

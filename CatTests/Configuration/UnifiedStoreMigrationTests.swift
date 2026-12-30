@@ -76,7 +76,7 @@ struct UnifiedStoreMigrationTests {
         let store = try UnifiedStoreMigration.open(at: destination) {
             .init(database: url, app: [key: false, PreferenceKeys.archiveCompressionThreads: 0,
                                         InputMethodService.storageKey: rules, "unrelated": "ignore"],
-                  monitor: [key: true, "shortcuts": [59, 55], "Network_usageTotals": Data([123])])
+                  monitor: [key: true, "sampleArray": [10, 20], "Network_usageTotals": Data([123])])
         }
         let config = try ConfigService(modelContext: ModelContext(store)).load()
         #expect(config.apps.map(\.id) == ["custom"])
@@ -95,7 +95,7 @@ struct UnifiedStoreMigrationTests {
         let monitor = Kit.Store()
         try SharedDataManager.attachMonitorStore(monitor, to: store)
         #expect(monitor.bool(key: key, defaultValue: false))
-        #expect(monitor.array(key: "shortcuts", defaultValue: []) as? [UInt16] == [59, 55])
+        #expect(try PreferenceScope.monitor.values(in: ModelContext(store))["sampleArray"] as? [Int] == [10, 20])
         monitor.set(key: "limit", value: 7)
         preferences.set(true, forKey: key)
 

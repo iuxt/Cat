@@ -38,7 +38,6 @@ open class Module {
     public private(set) var enabled = false
     public let menuBar: MenuBar
     public private(set) var window: Window?
-    public var popupKeyboardShortcut: [UInt16] { self.preview.keyboardShortcut }
 
     private let settingsView: Settings_v
     private let popupView: PopupWrapper
@@ -59,14 +58,13 @@ open class Module {
     }
 
     deinit {
-        if self.enabled { PopupHotKeys.shared.remove(self) }
         NotificationCenter.default.removeObserver(self)
     }
 
     public func ensureSettingsWindow() -> Window? {
         guard self.available else { return nil }
         if let window = self.window { return window }
-        let window = Window(menuBar: self.menuBar, moduleSettings: self.settingsView, popupSettings: self.preview)
+        let window = Window(menuBar: self.menuBar, moduleSettings: self.settingsView)
         self.window = window
         return window
     }
@@ -90,7 +88,6 @@ open class Module {
         guard self.available, !self.enabled else { return }
         self.enabled = true
         self.menuBar.enable()
-        PopupHotKeys.shared.add(self)
         for reader in self.readers {
             reader.initStoreValues(title: self.name)
             if !reader.popup { reader.start() }
@@ -100,7 +97,6 @@ open class Module {
     public func disable() {
         guard self.enabled else { return }
         self.enabled = false
-        PopupHotKeys.shared.remove(self)
         self.popup?.setIsVisible(false)
         self.popupVisible = false
         self.preview.setVisible(false)

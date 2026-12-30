@@ -127,7 +127,6 @@ open class PreviewWrapper: ObservableObject {
     public let module: ModuleType
     public let minutes = PreviewMinutes()
     public private(set) var contentLoaded = false
-    public private(set) var keyboardShortcut: [UInt16]
     public let objectWillChange = ObservableObjectPublisher()
     private var preferences: AnyCancellable?
     private var previewProcesses: ProcessRows?
@@ -135,16 +134,9 @@ open class PreviewWrapper: ObservableObject {
 
     public init(_ module: ModuleType) {
         self.module = module
-        keyboardShortcut = Store.shared.array(key: "\(module.stringValue)_popup_keyboardShortcut", defaultValue: []) as? [UInt16] ?? []
         preferences = NotificationCenter.default.publisher(for: .popupPreferencesChanged)
             .filter { ($0.object as? String) == module.stringValue }
             .sink { [weak self] _ in self?.readingsChanged() }
-    }
-
-    public func setKeyboardShortcut(_ binding: [UInt16]) {
-        keyboardShortcut = binding
-        Store.shared.set(key: "\(module.stringValue)_popup_keyboardShortcut", value: binding)
-        PopupHotKeys.shared.refresh()
     }
 
     func setVisible(_ visible: Bool) {

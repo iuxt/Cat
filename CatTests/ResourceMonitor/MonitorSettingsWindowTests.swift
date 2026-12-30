@@ -37,7 +37,7 @@ struct MonitorSettingsWindowTests {
     @Test func settingsLoadOnlyTheRequestedPane() throws {
         let menu = MenuBar(config: module_c(module: .sensors, bundle: Bundle(for: Sensors.self)))
         let module = ModuleControls()
-        let window = Kit.Window(menuBar: menu, moduleSettings: module, popupSettings: PreviewWrapper(.sensors))
+        let window = Kit.Window(menuBar: menu, moduleSettings: module)
 
         #expect(window.content(for: -1) == nil)
         #expect(window.content(for: 3) == nil)
@@ -52,12 +52,12 @@ struct MonitorSettingsWindowTests {
         #expect(module.popupLoads == 0)
     }
 
-    @Test func popupShowsTheShortcutEvenWithoutOtherOptions() throws {
+    @Test func popupPaneIsAbsentWithoutModuleOptions() {
         let menu = MenuBar(config: module_c(module: .CPU, bundle: Bundle(for: Kit.Module.self)))
         let module = ModuleControls()
-        let window = Kit.Window(menuBar: menu, moduleSettings: module, popupSettings: PreviewWrapper(.CPU))
+        let window = Kit.Window(menuBar: menu, moduleSettings: module)
 
-        #expect(try measure(window.content(for: 2)).height > 0)
+        #expect(window.content(for: 2) == nil)
         #expect(module.popupLoads == 1)
         #expect(module.loads.isEmpty && module.widgetLoads.isEmpty)
     }

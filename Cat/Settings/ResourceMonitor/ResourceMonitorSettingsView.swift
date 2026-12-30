@@ -17,12 +17,16 @@ extension ResourceMonitorKind {
         "CPU": .cpu, "GPU": .gpu, "RAM": .memory, "SSD": .disk, "NET": .network
     ]
 
+    var settingsPanes: [MonitorSettingsPane] {
+        self == .gpu ? [.module, .widgets] : MonitorSettingsPane.allCases
+    }
+
     // Index the labels once without constructing modules or starting their readers.
     // Match menu and pane titles before individual controls, in display order.
     @MainActor private static let searchLabels: [Self: [(pane: MonitorSettingsPane, text: String)]] =
         Dictionary(uniqueKeysWithValues: allCases.map { kind in
             func labels(_ key: String) -> String { key + "\n" + AppLocalization.localized(key) }
-            let panes = MonitorSettingsPane.allCases
+            let panes = kind.settingsPanes
             var entries: [(MonitorSettingsPane, String)] = [(.module, "Stats\n" + labels(kind.menuBarTitle))]
             entries += panes.map { ($0, labels($0.titleKey)) }
             entries += panes.map { pane in
@@ -96,11 +100,11 @@ extension ResourceMonitorKind {
             }
             return keys
         case .popup:
-            var keys = ["Open popup", "Keyboard shortcut", "Chart history settings", "Chart history", "Colors"]
+            var keys = ["Chart history settings", "Chart history", "Colors"]
             if self != .disk { keys += ["Main chart scaling", "Scale value"] }
             switch self {
-            case .gpu: return ["Open popup", "Keyboard shortcut"]
-            case .sensors: return ["Open popup", "Keyboard shortcut", "Fan value"]
+            case .gpu: return []
+            case .sensors: return ["Fan value"]
             case .cpu:
                 keys += ["Chart color", "System color", "User color", "Idle color", "Core colors",
                          "Efficiency cores color", "Performance cores color", "Super cores color"]
@@ -139,7 +143,7 @@ struct ResourceMonitorSettingsView: View {
     }
 
     var body: some View {
-        // Hidden pages must detach shortcut recorders and stop updating thumbnails.
+        // Hidden pages must stop updating thumbnails.
         if isActive {
             let module = monitors.module(for: kind)
             SettingsSection(footer: isEnabled.wrappedValue
@@ -219,7 +223,7 @@ struct ResourceMonitorSettingsView: View {
 
     private var panePicker: some View {
         Picker(AppLocalization.localized("Monitor settings"), selection: $pane) {
-            ForEach(MonitorSettingsPane.allCases, id: \.self) { item in
+            ForEach(kind.settingsPanes, id: \.self) { item in
                 Text(appLocalized: item.titleKey).tag(item)
             }
         }

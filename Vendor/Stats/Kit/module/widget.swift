@@ -233,7 +233,7 @@ public final class SWidget {
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
-    @objc func togglePopup() {
+    @objc private func togglePopup() {
         if let item = self.menuBarItem, let window = item.button?.window {
             NotificationCenter.default.post(name: .togglePopup, object: nil, userInfo: [
                 "module": self.module,

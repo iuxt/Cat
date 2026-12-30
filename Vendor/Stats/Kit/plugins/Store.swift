@@ -86,10 +86,6 @@ public class Store {
         return self.getValue(for: key, type: Int.self) ?? value
     }
 
-    public func array(key: String, defaultValue value: [Any]) -> [Any] {
-        return self.getValue(for: key, type: [Any].self) ?? value
-    }
-
     public func data(key: String) -> Data? {
         return self.getValue(for: key, type: Data.self)
     }
@@ -107,10 +103,6 @@ public class Store {
     }
 
     public func set(key: String, value: Data) {
-        self.setValue(value, for: key)
-    }
-
-    public func set(key: String, value: [Any]) {
         self.setValue(value, for: key)
     }
 

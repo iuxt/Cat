@@ -24,31 +24,17 @@ public extension Settings_v {
 public final class Window {
     private let menuBar: MenuBar
     private let moduleSettings: Settings_v
-    private let popupSettings: PreviewWrapper
 
-    init(menuBar: MenuBar, moduleSettings: Settings_v, popupSettings: PreviewWrapper) {
+    init(menuBar: MenuBar, moduleSettings: Settings_v) {
         self.menuBar = menuBar
         self.moduleSettings = moduleSettings
-        self.popupSettings = popupSettings
     }
 
     @MainActor public func content(for index: Int) -> AnyView? {
         switch index {
         case 0: return moduleSettings.moduleSettings(for: menuBar.selected.type)
         case 1: return AnyView(WidgetSettingsPage(menuBar: menuBar, moduleSettings: moduleSettings))
-        case 2:
-            let controls = moduleSettings.popupSettings()
-            let shortcut = popupSettings.keyboardShortcut
-            return AnyView(VStack(spacing: 21) {
-                MonitorSection("Open popup") {
-                    MonitorRow("Keyboard shortcut") {
-                        PopupShortcutRecorder(value: shortcut) { [weak popupSettings] in
-                            popupSettings?.setKeyboardShortcut($0)
-                        }
-                    }
-                }
-                controls
-            })
+        case 2: return moduleSettings.popupSettings()
         default: return nil
         }
     }

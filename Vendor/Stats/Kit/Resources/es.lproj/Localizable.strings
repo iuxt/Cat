@@ -58,7 +58,6 @@
 "Center alignment" = "Centro";
 "Right alignment" = "Derecha";
 "Dashboard" = "Panel";
-"Disabled" = "Desactivado";
 "Silent" = "Silencioso";
 "Units" = "Unidades";
 "Fans" = "Ventiladores";
@@ -269,8 +268,6 @@
 "No options to configure for the popup in this module" = "No hay opciones que configurar para la ventana emergente de este módulo";
 "Process" = "Proceso";
 "Kill process" = "Cierra el proceso";
-"Keyboard shortcut" = "Atajo de teclado"; // translategemma:4b
-"Listening..." = "Escuchando..."; // translategemma:4b
 "Open in browser" = "Abrir en el navegador"; // qwen3.8:27b
 "Open module" = "Abrir módulo"; // qwen3.8:27b
 
@@ -606,7 +603,6 @@
 "Show speed" = "Mostrar velocidad";
 "Value alignment" = "Alineación del valor";
 "Show units" = "Mostrar unidades";
-"Open popup" = "Abrir ventana emergente";
 "Chart history settings" = "Gráfico del historial";
 "Colors" = "Colores";
 "Core colors" = "Colores de los núcleos";

@@ -127,44 +127,6 @@ struct MonitorProbe {
         service.requestedSettings = nil
     }
 
-    static func checkPopupShortcut(_ module: Kit.Module) {
-        let page = NSHostingView(rootView: ScrollView { module.settingsView(for: 2)!.padding(16) })
-        let host = settingsWindow(page)
-        defer { host.close() }
-        func tap() {
-            let buttons = page.descendants.compactMap { $0 as? NSButton }.filter {
-                $0.isEnabled && $0.window === host && !$0.isHiddenOrHasHiddenAncestor
-            }
-            let recorder = buttons.max { $0.convert($0.bounds, to: nil).midY < $1.convert($1.bounds, to: nil).midY }!
-            precondition(host.frame.height - recorder.convert(recorder.bounds, to: nil).midY < 130)
-            recorder.performClick(nil)
-            wait(0.08)
-        }
-        func typeKey(_ flags: NSEvent.ModifierFlags) {
-            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
-                                        timestamp: 0, windowNumber: host.windowNumber, context: nil,
-                                        characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6)!
-            precondition(event.window === host)
-            NSApp.sendEvent(event)
-        }
-
-        tap()
-        typeKey([])
-        tap()
-        precondition(module.popupKeyboardShortcut.isEmpty)
-        tap()
-        typeKey([.control, .shift, .command, .option])
-        tap()
-        let matches = ResourceMonitorKind.allCases.map { "\($0.rawValue)_popup_keyboardShortcut" }.filter {
-            Kit.Store.shared.array(key: $0, defaultValue: []) as? [UInt16] == [59, 60, 55, 58, 6]
-        }
-        precondition(matches == ["\(module.name)_popup_keyboardShortcut"], "Only the selected module should save the shortcut: \(module.name) \(module.popupKeyboardShortcut) \(matches)")
-        tap()
-        tap()
-        precondition(module.popupKeyboardShortcut.isEmpty)
-        precondition(Kit.Store.shared.array(key: matches[0], defaultValue: []).isEmpty)
-    }
-
     static func pageSize(_ module: any ResourceMonitorModule, index: Int) -> CGSize {
         let controls = module.settingsView(for: index)!
         let host = NSHostingView(rootView: controls.frame(width: 620))
@@ -359,7 +321,8 @@ struct MonitorProbe {
                 precondition(enabled ? navigation.size.height == expanded : navigation.size.height < expanded)
             }
         }
-        for pane in [MonitorSettingsPane.module, .widgets, .popup, .module] {
+        precondition((module.settingsView(for: MonitorSettingsPane.popup.rawValue) != nil) == kind.settingsPanes.contains(.popup))
+        for pane in kind.settingsPanes + [.module] {
             navigation.pane = pane
             wait(0.15)
             host.layoutIfNeeded()
@@ -398,7 +361,6 @@ struct MonitorProbe {
         wait()
         service.requestedSettings = nil
         precondition(!module.preview.contentLoaded)
-        checkPopupShortcut(module)
     }
 
     static func populatedCPURow(_ panel: PopupWindow) -> (ProcessView, NSButton)? {

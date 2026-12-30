@@ -31,7 +31,7 @@
 | `pgp` | `outputFormat` | string | asc |
 | `inputMethod` | `defaultSourceID` | string | com.apple.keylayout.ABC |
 | `monitor.cpu` | `enabled` | bool | true |
-| `monitor.cpu` | `CPU_popup_keyboardShortcut` | json | [59,55] |
+| `monitor.cpu` | `CPU_widget` | string | line_chart |
 
 监控模块保留原有细项键名，按模块分组。无法从前缀归类的键放到 `monitor`。模块启用开关由主程序管理，监控模块独立管理细项。
 

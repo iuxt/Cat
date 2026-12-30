@@ -96,7 +96,7 @@ struct StorageUpgradeTests {
         }
         for (key, value) in [
             "Network_usageTotals": Data([3, 4]), "Network_usageReset_next": 12345,
-            "CPU_widget": "bar", "CPU_popup_keyboardShortcut": [59, 55], "Disk_diskUUID": "",
+            "CPU_widget": "bar", "CPU_sampleArray": [10, 20], "Disk_diskUUID": "",
             "sampleData": Data([0, 1, 2]),
         ] as [String: Any] {
             context.insert(try V1.PreferenceEntity("monitor", key, value))
@@ -122,7 +122,7 @@ struct StorageUpgradeTests {
         #expect(rows.contains { $0.scope == "archive" && $0.key == "compressionThreads" && $0.type == "int" && $0.value == "1" })
         #expect(rows.contains { $0.scope == "general" && $0.type == "bool" && $0.value == "false" && $0.data == nil })
         #expect(rows.contains { $0.scope == "monitor.cpu" && $0.key == "enabled" && $0.value == "false" })
-        #expect(rows.contains { $0.scope == "monitor.cpu" && $0.type == "json" && $0.value == "[59,55]" })
+        #expect(rows.contains { $0.scope == "monitor.cpu" && $0.type == "json" && $0.value == "[10,20]" })
         #expect(rows.contains { $0.scope == "pgp" && $0.key == "outputFormat" && $0.value == "asc" })
         #expect(rows.contains { $0.scope == "monitor.disk" && $0.value == "" })
         #expect(rows.contains { $0.key == "sampleData" && $0.type == "data" && $0.data == Data([0, 1, 2]) })
@@ -141,7 +141,7 @@ struct StorageUpgradeTests {
         #expect(preferences.inputMethod?.target(for: "chat") == "chinese")
         let monitor = Kit.Store()
         try SharedDataManager.attachMonitorStore(monitor, to: container)
-        #expect(monitor.array(key: "CPU_popup_keyboardShortcut", defaultValue: []) as? [UInt16] == [59, 55])
+        #expect(try PreferenceScope.monitor.values(in: context)["CPU_sampleArray"] as? [Int] == [10, 20])
         #expect(monitor.int(key: "Network_usageReset_next", defaultValue: 0) == 12345)
         monitor.resetPreferences()
         #expect(!monitor.exist(key: "CPU_widget"))

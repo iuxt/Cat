@@ -86,7 +86,9 @@ struct SettingsNavigationTests {
         }
         #expect(monitors.allSatisfy { $0.matches("Stats") && $0.matches(AppLocalization.localized("Resource Monitor")) })
         for kind in ResourceMonitorKind.allCases {
-            #expect(kind.settingsPane(matching: Kit.localizedString("Keyboard shortcut")) == .popup)
+            #expect(kind.settingsPane(matching: "Keyboard shortcut") == nil)
+            #expect(kind.settingsPane(matching: "Open popup") == nil)
+            #expect(kind.settingsPane(matching: AppLocalization.localized("Popup")) == (kind == .gpu ? nil : .popup))
             #expect(kind.settingsPane(matching: AppLocalization.localized("Widgets")) == .widgets)
         }
         #expect(ResourceMonitorKind.gpu.settingsPane(matching: Kit.localizedString("GPU to show")) == .module)

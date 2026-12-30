@@ -58,7 +58,6 @@
 "Center alignment" = "中央揃え";
 "Right alignment" = "右揃え";
 "Dashboard" = "ダッシュボード";
-"Disabled" = "無効";
 "Silent" = "サイレント";
 "Units" = "単位";
 "Fans" = "ファン";
@@ -269,8 +268,6 @@
 "No options to configure for the popup in this module" = "このモジュールにはポップアップ用に設定するオプションはありません";
 "Process" = "プロセス";
 "Kill process" = "プロセスを終了する";
-"Keyboard shortcut" = "キーボードショートカット"; // translategemma:4b
-"Listening..." = "入力待ち...";
 "Open in browser" = "ブラウザで開く"; // qwen3.8:27b
 "Open module" = "モジュールを開く"; // qwen3.8:27b
 
@@ -606,7 +603,6 @@
 "Show speed" = "速度を表示";
 "Value alignment" = "数値の配置";
 "Show units" = "単位を表示";
-"Open popup" = "ポップアップを開く";
 "Chart history settings" = "履歴グラフ";
 "Colors" = "色";
 "Core colors" = "コアの色";
