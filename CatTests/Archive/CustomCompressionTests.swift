@@ -104,10 +104,15 @@ struct CustomCompressionTests {
         let source = root.appendingPathComponent("contents.txt")
         try Data("Disk image contents".utf8).write(to: source)
         let password = encrypted ? "测试 password" : nil
+        // A stale ZIP store level must not override the selected image format.
         let archive = try await ArchiveService.perform(.init(operation: encrypted ? .encryptedDmg : .dmg, urls: [source],
-                                                             verifyAfterCompression: true, diskImageFormat: format,
+                                                             compressionLevel: .store, verifyAfterCompression: true, diskImageFormat: format,
                                                              volumeName: "Custom Volume"), password: password)
         #expect(archive.pathExtension == "dmg")
+        if !encrypted {
+            let info = try output(URL(fileURLWithPath: "/usr/bin/hdiutil"), ["imageinfo", "-plist", archive.path])
+            #expect(info.contains("<string>\(format.rawValue)</string>"))
+        }
         let mount = root.appendingPathComponent("mounted")
         try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: false)
         defer { _ = try? output(URL(fileURLWithPath: "/usr/bin/hdiutil"), ["detach", "-force", mount.path]) }

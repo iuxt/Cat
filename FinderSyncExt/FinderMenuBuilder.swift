@@ -5,9 +5,20 @@ import OSLog
 /// The extension remains the Objective-C target after this builder is released.
 struct FinderMenuBuilder {
     let target: FinderSyncExt
+    let menuKind: FIMenuKind
+
+    private var trigger: MenuTrigger {
+        switch menuKind {
+        case .toolbarItemMenu: .toolbar
+        case .contextualMenuForContainer: .contextualContainer
+        case .contextualMenuForSidebar: .contextualSidebar
+        default: .contextualItems
+        }
+    }
+
     private var isHostAppRunning: Bool { target.connection.isHostAppRunning }
 
-    func buildMenu(for menuKind: FIMenuKind) -> NSMenu {
+    func buildMenu() -> NSMenu {
 
         let menuKindLabel: String = {
             switch menuKind {
@@ -42,7 +53,6 @@ struct FinderMenuBuilder {
             return menu
         }
 
-        let trigger = target.getTriggerForMenuKind()
         let selected = FIFinderSyncController.default().selectedItemURLs() ?? []
         let visible = config.actions.filter { FinderActionTargets.visible($0.id, trigger: trigger, selected: selected) }
         let archiveActions = visible.filter { RCAction.archiveIDs.contains($0.id) }
@@ -87,7 +97,7 @@ struct FinderMenuBuilder {
         }
 
         // Apply the same per-app visibility to default and custom layouts.
-        let visibleApps = config.apps.filter { $0.isVisible(for: target.getTriggerForMenuKind()) }
+        let visibleApps = config.apps.filter { $0.isVisible(for: trigger) }
         if !visibleApps.isEmpty {
             if config.appsCollapsed {
                 // 折叠：使用子菜单
@@ -191,7 +201,6 @@ struct FinderMenuBuilder {
     private func makeActionItem(_ action: ActionMenuItem) -> NSMenuItem {
         let item = NSMenuItem(title: action.name, action: #selector(FinderSyncExt.handleActionClick(_:)), keyEquivalent: "")
         item.target = target
-        let trigger = target.getTriggerForMenuKind()
         item.tag = target.connection.actionTag(action.id, trigger: trigger)
         // Replace the built-in copy icon for existing configurations too.
         let symbolName = action.id == RCAction.copyPathID && action.icon == "doc.on.doc"
@@ -228,7 +237,7 @@ struct FinderMenuBuilder {
 
     private func makeAppItem(_ app: AppMenuItem) -> NSMenuItem {
         let item = NSMenuItem(title: app.name, action: #selector(FinderSyncExt.handleAppClick(_:)), keyEquivalent: "")
-        item.tag = target.hashForApp(app)
+        item.tag = target.connection.actionTag(app.id, trigger: trigger, type: .app)
         item.target = target
         item.image = target.icons.cachedAppIcon(app: app, iconStyle: target.connection.cachedMenuConfig?.iconStyle)
         // 沙盒限制：扩展内 NSWorkspace.open 传递文件 URL 必触发 TCC 弹窗，
@@ -241,7 +250,7 @@ struct FinderMenuBuilder {
 
     private func makeNewFileItem(_ newFile: NewFileMenuItem) -> NSMenuItem {
         let item = NSMenuItem(title: newFile.name, action: #selector(FinderSyncExt.handleNewFileClick(_:)), keyEquivalent: "")
-        item.tag = target.hashForNewFile(newFile)
+        item.tag = target.connection.actionTag(newFile.id, trigger: trigger, type: .newFile)
         item.target = target
         if let appURL = newFile.appURL {
             item.image = target.icons.cachedOriginalAppIcon(app: AppMenuItem(id: newFile.id, name: newFile.name,
@@ -259,7 +268,7 @@ struct FinderMenuBuilder {
 
     private func makeCommonDirItem(_ commonDir: CommonDirMenuItem) -> NSMenuItem {
         let item = NSMenuItem(title: commonDir.name, action: #selector(FinderSyncExt.handleCommonDirectorySelection(_:)), keyEquivalent: "")
-        item.tag = target.hashForCommonDir(commonDir)
+        item.tag = target.connection.actionTag(commonDir.id, trigger: trigger, type: .commonDir)
         item.target = target
         item.image = target.icons.loadIcon(named: commonDir.icon)
         // 打开目录需要主程序执行，离线置灰

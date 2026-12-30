@@ -108,6 +108,21 @@ nonisolated enum ArchiveReader {
         } onCancel: { progress.cancel() }
     }
 
+    /// Check the tool's actual result without building a full listing of large archives.
+    static func hasEntries(_ url: URL, password: String?) throws -> Bool {
+        guard usesSevenZipForEntries(url) else { return try SystemArchiveReader.hasEntries(url) }
+        do {
+            let data = try SevenZip.capture(url: url, arguments: ["l", "-slt", "-ba", "-sccUTF-8", "-bd", "--", url.path],
+                                            password: password, progress: ArchiveProgress(), limit: 4096)
+            // Only presence matters. Avoid parsing dates or other user-supplied fields.
+            return String(decoding: data, as: UTF8.self).split(separator: "\n").contains { $0.hasPrefix("Path = ") }
+        } catch ArchiveReadError.listingTooLarge {
+            // A bare entry listing with no entries cannot overflow this buffer.
+            try Task.checkCancellation()
+            return true
+        }
+    }
+
     static func parseSevenZipListing(_ listing: String) throws -> [ArchiveEntry] {
         var entries: [ArchiveEntry] = []
         var fields: [String: String] = [:]
@@ -179,7 +194,7 @@ nonisolated enum ArchiveReader {
         try Task.checkCancellation()
         guard url.isFileURL, ArchiveFormat.suffix(for: url) != nil,
               try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw ArchiveError.notArchive }
-        if let password, password.isEmpty || password.utf8.count > 1_024 || password.contains(where: { $0 == "\0" || $0 == "\n" || $0 == "\r" }) {
+        if let password, !ArchiveService.isValidPassword(password) {
             throw ArchiveError.invalidPassword
         }
     }

@@ -80,12 +80,15 @@ struct ArchiveOutlineInteractionTests {
         window.sendEvent(find)
         try await waitUntil(host) { window.firstResponder is NSTextView }
         let editor = try #require(window.firstResponder as? NSTextView)
+        #expect(editor.delegate is NSSearchField)
+        #expect(!editor.isAutomaticTextReplacementEnabled)
         editor.insertText("config", replacementRange: editor.selectedRange())
         try await waitUntil(host) { model.search == "config" }
         try await waitUntil(host) { model.outline.roots.map(\.name) == ["config.json"] }
         #expect(model.previewText == contents)
 
         window.makeFirstResponder(outline)
+        #expect(window.firstResponder === outline)
         let info = try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,

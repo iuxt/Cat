@@ -7,6 +7,7 @@ struct FinderMenuSession {
         let id: String
         let trigger: MenuTrigger
         let destinationID: String?
+        var type: MenuItemType = .action
     }
 
     private var nextTag = 1

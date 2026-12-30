@@ -60,7 +60,7 @@ nonisolated enum FileActionWorker {
     static func importTemplate(from source: URL, into root: URL, existing: URL? = nil) async throws -> URL {
         try Task.checkCancellation()
         if source.standardizedFileURL == existing?.standardizedFileURL { return source }
-        let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = root.appendingPathComponent("template-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var completed = false
         defer { if !completed { try? FileManager.default.removeItem(at: directory) } }

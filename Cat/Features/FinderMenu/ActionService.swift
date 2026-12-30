@@ -178,7 +178,7 @@ final class ActionService {
             if !(await authorize(target.directory, decisions: &decisions)) { denied.insert(target.directory) }
         }
         let accessError = AppLocalization.localized("File access was not granted.")
-        let requests: [ArchiveRequest]
+        var requests: [ArchiveRequest]
         if operation.isExtraction || separately {
             requests = targets.map { target in
                 ArchiveRequest(operation: operation, urls: [target.url],
@@ -192,6 +192,13 @@ final class ActionService {
                                        deletesSourcesAfterSuccess: deletesSourcesAfterSuccess)]
         }
         if operation == .extractAndDelete || deletesSourcesAfterSuccess {
+            for index in requests.indices where requests[index].error == nil {
+                do {
+                    let request = requests[index]
+                    try await request.deletionPlan.prepare(request.urls, extracting: operation.isExtraction)
+                } catch is CancellationError { return }
+                catch { requests[index].error = error.localizedDescription }
+            }
             let candidates = requests.filter { $0.error == nil }.flatMap(\.urls)
             if !candidates.isEmpty {
                 guard confirmation.confirmArchiveDeletion(urls: candidates, extracting: operation.isExtraction) else { return }

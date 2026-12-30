@@ -42,17 +42,19 @@ nonisolated extension ArchiveService {
                 try copier.copyItem(at: source, to: payload.appendingPathComponent(source.lastPathComponent))
             }
         }
+        guard try !fm.contentsOfDirectory(atPath: payload.path).isEmpty else { throw ArchiveError.allExcluded }
         let result = staging.appendingPathComponent("archive.dmg")
         let name = request.urls.count == 1 ? first.lastPathComponent : AppLocalization.localized("Archive")
         let defaultName = String(name.prefix(60))
         let volumeName = request.volumeName.isEmpty
             ? (isValidVolumeName(defaultName) ? defaultName : AppLocalization.localized("Archive"))
             : request.volumeName
-        let format = request.compressionLevel == .store ? ArchiveDiskImageFormat.readOnly : request.diskImageFormat
+        let format = request.diskImageFormat
         var arguments = ["create", "-srcfolder", payload.path, "-volname", volumeName,
                          "-fs", "HFS+", "-format", format.rawValue, "-puppetstrings"]
         if format == .zlib {
-            arguments += ["-imagekey", "zlib-level=\(request.compressionLevel?.rawValue ?? 5)"]
+            let level = request.compressionLevel == .store ? .normal : request.compressionLevel ?? .normal
+            arguments += ["-imagekey", "zlib-level=\(level.rawValue)"]
         }
         if password != nil { arguments += ["-encryption", "AES-256", "-stdinpass"] }
         arguments.append(result.path)

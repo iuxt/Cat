@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "All selected items were excluded. No archive was saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "All selected items were excluded. No archive was saved."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "所选项目均被排除，未保存压缩包。"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "選択した項目はすべて除外されました。アーカイブは保存されませんでした。"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Se excluyeron todos los elementos seleccionados. No se guardó ningún archivo comprimido."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Tous les éléments sélectionnés ont été exclus. Aucune archive n’a été enregistrée."}}
+      }
+    },
     "Resource Monitor": {
       "extractionState": "manual",
       "localizations": {

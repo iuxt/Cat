@@ -9,6 +9,54 @@ struct ArchiveDeletionSafetyTests {
         return url
     }
 
+    @Test(.serialized, arguments: [false, true])
+    func passwordRetryKeepsReplacementArchiveAndAllParts(split: Bool) async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("source.bin")
+        try Data(repeating: 42, count: 4096).write(to: source)
+        let archive = try await ArchiveService.perform(.init(operation: split ? .encryptedSevenZip : .encryptedZip,
+                                                             urls: [source], compressionLevel: .store,
+                                                             volumeSize: split ? 1024 : nil), password: "demo")
+        let volumes = try await ArchiveReader.sourceVolumes(archive, password: "demo")
+        if split { try #require(volumes.count > 1) }
+        let job = ArchiveRequest(operation: .extractAndDelete, urls: [archive])
+        await #expect(throws: ArchiveError.passwordRequired) { try await ArchiveService.perform(job) }
+        let replaced = try #require(volumes.last)
+        // Even a byte-identical replacement has not been confirmed for deletion.
+        let data = try Data(contentsOf: replaced)
+        try data.write(to: replaced, options: .atomic)
+        await #expect(throws: ArchiveSourceSnapshot.Failure.changed) { try await ArchiveService.perform(job, password: "demo") }
+        #expect(volumes.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        #expect(try Data(contentsOf: replaced) == data)
+    }
+
+    @Test(.serialized, arguments: [ArchiveOperation.zip, .sevenZip, .tarGzip, .dmg, .encryptedSevenZip], [false, true])
+    func fullyExcludedSelectionDoesNotPublishAnEmptyArchive(operation: ArchiveOperation, verify: Bool) async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("notes.tmp")
+        try Data("original".utf8).write(to: source)
+        let request = ArchiveRequest(operation: operation, urls: [source], verifyAfterCompression: verify)
+        await #expect(throws: ArchiveError.allExcluded) {
+            try await ArchiveService.perform(request, password: operation.isEncryptedCompression ? "demo" : nil,
+                                             settings: .init(excludeFiles: true, exclusionList: "*.tmp"))
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["notes.tmp"])
+    }
+
+    @Test func filteredLargeListingStillPublishesNonemptyArchive() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appendingPathComponent("data")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        for index in 0..<80 { try Data().write(to: folder.appendingPathComponent("\(index).txt")) }
+        let archive = try await ArchiveService.perform(.init(operation: .encryptedSevenZip, urls: [folder]),
+                                                        password: "demo", settings: .init(excludeFiles: true, exclusionList: "*.tmp"))
+        let entries = try await ArchiveReader.list(archive, password: "demo")
+        #expect(entries.filter { !$0.isDirectory }.count == 80)
+    }
+
     @Test func extractionKeepsTheOriginalWhenArchiveEntriesCollide() async throws {
         let fm = FileManager.default
         let root = try temporaryDirectory()

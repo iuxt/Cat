@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 nonisolated struct SettingsBackup: Codable, Sendable {
@@ -15,6 +16,7 @@ nonisolated struct SettingsBackup: Codable, Sendable {
         let files: [String: Data]
         // Older version 1 backups contain only the file contents.
         var permissions: [String: Int]?
+        var resourceForks: [String: Data]?
     }
 }
 
@@ -60,6 +62,7 @@ nonisolated enum SettingsBackupIO {
             guard values.isSymbolicLink != true else { throw SettingsBackupError.invalidBackup }
             var files: [String: Data] = [:]
             var permissions: [String: Int] = [:]
+            var resourceForks: [String: Data] = [:]
             var directories: [String] = []
             func readFile(_ file: URL, path: String) throws {
                 let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
@@ -70,6 +73,16 @@ nonisolated enum SettingsBackupIO {
                 try usage.add(bytes: data.count)
                 files[path] = data
                 permissions[path] = mode & 0o777
+                let length = getxattr(file.path, "com.apple.ResourceFork", nil, 0, 0, XATTR_NOFOLLOW)
+                if length == 0 || (length < 0 && (errno == ENOATTR || errno == ENOTSUP)) { return }
+                guard length > 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                try usage.add(bytes: length, entries: 0)
+                var fork = Data(count: length)
+                let count = fork.withUnsafeMutableBytes {
+                    getxattr(file.path, "com.apple.ResourceFork", $0.baseAddress, length, 0, XATTR_NOFOLLOW)
+                }
+                guard count == length else { throw CocoaError(.fileReadUnknown) }
+                resourceForks[path] = fork
             }
             if values.isDirectory == true {
                 let canonicalSource = source.resolvingSymlinksInPath()
@@ -96,7 +109,8 @@ nonisolated enum SettingsBackupIO {
                 if let enumerationError { throw enumerationError }
             } else { try readFile(source, path: "") }
             backup.templates[id] = SettingsBackup.Template(isDirectory: values.isDirectory == true, directories: directories,
-                                                          files: files, permissions: permissions)
+                                                          files: files, permissions: permissions,
+                                                          resourceForks: resourceForks.isEmpty ? nil : resourceForks)
         }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -116,6 +130,12 @@ nonisolated enum SettingsBackupIO {
         for template in backup.templates.values {
             try usage.add(bytes: template.files.values.reduce(0) { $0 + $1.count },
                           entries: template.files.count + template.directories.count)
+            if let forks = template.resourceForks {
+                for (path, fork) in forks {
+                    guard template.files[path] != nil, !fork.isEmpty else { throw SettingsBackupError.invalidBackup }
+                    try usage.add(bytes: fork.count, entries: 0)
+                }
+            }
             if let permissions = template.permissions {
                 guard permissions.allSatisfy({ template.files[$0.key] != nil && (0...0o777).contains($0.value) }) else {
                     throw SettingsBackupError.invalidBackup
@@ -144,6 +164,12 @@ nonisolated enum SettingsBackupIO {
             let destination = root.appendingPathComponent(UUID().uuidString)
             func write(_ data: Data, path: String, to file: URL) throws {
                 try data.write(to: file, options: .withoutOverwriting)
+                if let fork = template.resourceForks?[path] {
+                    let result = fork.withUnsafeBytes {
+                        setxattr(file.path, "com.apple.ResourceFork", $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW)
+                    }
+                    guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                }
                 if let mode = template.permissions?[path] {
                     try FileManager.default.setAttributes([.posixPermissions: mode & 0o777], ofItemAtPath: file.path)
                 }

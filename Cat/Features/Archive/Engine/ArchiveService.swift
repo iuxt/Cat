@@ -47,15 +47,17 @@ nonisolated enum ArchiveService {
             let sourceSnapshot: ArchiveSourceSnapshot?
             if request.operation == .extractAndDelete {
                 do {
+                    let pinned = try request.deletionPlan.checkedSnapshot(request.urls, extracting: true)
                     let sources = try await ArchiveReader.sourceVolumes(first, password: password)
-                    sourceSnapshot = try ArchiveSourceSnapshot(sources)
+                    try pinned.requireVolumes(sources)
+                    sourceSnapshot = pinned
                 } catch ArchiveSourceSnapshot.Failure.ambiguousVolumes {
                     // Still extract and publish the output, but keep the entire set.
                     sourceSnapshot = nil
                     deletionError = ArchiveSourceSnapshot.Failure.ambiguousVolumes
                 }
             } else if request.deletesSourcesAfterSuccess {
-                sourceSnapshot = try ArchiveSourceSnapshot(request.urls)
+                sourceSnapshot = try request.deletionPlan.checkedSnapshot(request.urls, extracting: false)
             } else {
                 sourceSnapshot = nil
             }
@@ -79,6 +81,10 @@ nonisolated enum ArchiveService {
             let (result, name, ext) = try execute(request, first: first, parent: parent, staging: staging,
                                                   settings: settings, password: password, progress: progress)
             try Task.checkCancellation()
+            if !request.operation.isExtraction && sourceSnapshot == nil && !settings.exclusionPatterns.isEmpty {
+                let archive = request.volumeSize == nil ? result : result.appendingPathExtension("001")
+                guard try ArchiveReader.hasEntries(archive, password: password) else { throw ArchiveError.allExcluded }
+            }
             if !request.operation.isExtraction && (request.verifyAfterCompression || request.deletesSourcesAfterSuccess) {
                 let archive = request.volumeSize == nil ? result : result.appendingPathExtension("001")
                 try verifyArchive(at: archive, operation: request.operation, password: password, progress: progress)

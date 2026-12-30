@@ -11,8 +11,13 @@ final class AppPreferences: ObservableObject {
     @Published private var values: [String: Any]
     @Published private(set) var saveError: String?
 
-    init(container: ModelContainer) throws {
+    private let writePreference: (Any?, String, ModelContainer) throws -> Void
+
+    init(container: ModelContainer, writePreference: @escaping (Any?, String, ModelContainer) throws -> Void = {
+        try PreferenceScope.app.write($0, forKey: $1, in: $2)
+    }) throws {
         self.container = container
+        self.writePreference = writePreference
         let context = ModelContext(container)
         values = try PreferenceScope.app.values(in: context)
         inputMethod = try InputMethodStore.load(in: context)
@@ -36,13 +41,19 @@ final class AppPreferences: ObservableObject {
     func object(forKey key: String) -> Any? { values[key] }
 
     func set(_ value: Any?, forKey key: String) {
+        _ = savePreference(value, forKey: key)
+    }
+
+    func savePreference(_ value: Any?, forKey key: String) -> Bool {
         do {
-            try PreferenceScope.app.write(value, forKey: key, in: container)
+            try writePreference(value, key, container)
             values[key] = value
             if saveError != nil { saveError = nil }
+            return true
         } catch {
             saveError = error.localizedDescription
             Logger().error("Could not save preference: \(error.localizedDescription)")
+            return false
         }
     }
 

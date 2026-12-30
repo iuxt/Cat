@@ -101,6 +101,28 @@ struct MenuSynchronizationTests {
         #expect(session.action(for: 0) == nil)
     }
 
+    @Test func interleavedMenusKeepTheOriginalItemTypeAndTarget() throws {
+        var session = FinderMenuSession()
+        let selected = [URL(fileURLWithPath: "/tmp/selection")]
+        let folder = URL(fileURLWithPath: "/tmp/sidebar")
+        let types: [MenuItemType] = [.app, .newFile, .commonDir]
+        let sidebar = types.map { session.tag(for: .init(id: "shared", trigger: .contextualSidebar, destinationID: nil, type: $0)) }
+        let items = types.map { session.tag(for: .init(id: "shared", trigger: .contextualItems, destinationID: nil, type: $0)) }
+        #expect(Set(sidebar + items).count == 6)
+        for (tags, expected) in [(sidebar, folder.path), (items, selected[0].path)] {
+            for (tag, type) in zip(tags, types) {
+                let action = try #require(session.action(for: tag))
+                #expect(action.type == type)
+                let paths = type == .app
+                    ? FinderActionTargets.openApp(trigger: action.trigger, selected: selected, container: folder)
+                    : FinderActionTargets.newFile(trigger: action.trigger, selected: selected, container: folder)
+                #expect(paths == [expected])
+            }
+        }
+        _ = session.receive(MenuConfigPayload(version: 2))
+        #expect((sidebar + items).allSatisfy { session.action(for: $0) == nil })
+    }
+
     @Test func transferTagsDistinguishDestinationsAndExpireWithTheMenu() {
         var session = FinderMenuSession()
         let move = RCAction.moveTo.toActionMenuItem()

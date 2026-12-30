@@ -9,6 +9,10 @@ import SwiftUI
 typealias AppPreferences = UserDefaults
 extension UserDefaults {
     static var shared: UserDefaults { .standard }
+    func savePreference(_ value: Any?, forKey key: String) -> Bool {
+        set(value, forKey: key)
+        return true
+    }
 }
 
 extension Notification.Name {

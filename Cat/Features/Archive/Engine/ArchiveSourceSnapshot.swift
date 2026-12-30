@@ -1,9 +1,10 @@
 import Darwin
 import Foundation
+import Synchronization
 
 /// Destructive archive actions must account for every source, including entries
 /// omitted by exclusion rules. Never recursively remove a live source directory.
-nonisolated struct ArchiveSourceSnapshot {
+nonisolated struct ArchiveSourceSnapshot: Sendable {
     enum Failure: LocalizedError {
         case changed, notArchived, incompleteExtraction, ambiguousVolumes
 
@@ -29,6 +30,14 @@ nonisolated struct ArchiveSourceSnapshot {
         guard snapshot.nodes.values.allSatisfy({ $0.isDirectory || $0.isLink || $0.isRegularFile }) else {
             throw Failure.notArchived
         }
+    }
+
+    func matches(_ other: Self) -> Bool {
+        snapshot.sources == other.snapshot.sources && snapshot.nodes == other.snapshot.nodes
+    }
+
+    func requireVolumes(_ verified: [URL]) throws {
+        guard snapshot.sources == verified else { throw Failure.ambiguousVolumes }
     }
 
     func requireCoverage(in entries: [ArchiveEntry], relativeTo parent: URL) throws {
@@ -89,6 +98,48 @@ nonisolated struct ArchiveSourceSnapshot {
             throw Failure.changed
         } catch FileDeletionSnapshot.Failure.protectedDirectory(let path) {
             throw ArchiveError.protectedDirectory(path)
+        }
+    }
+}
+
+/// Copies of a request share the original selection across queueing and password retries.
+nonisolated final class ArchiveDeletionPlan: Sendable {
+    private let baseline = Mutex<ArchiveSourceSnapshot?>(nil)
+
+    @concurrent
+    func prepare(_ urls: [URL], extracting: Bool) async throws {
+        _ = try checkedSnapshot(urls, extracting: extracting)
+    }
+
+    func checkedSnapshot(_ urls: [URL], extracting: Bool) throws -> ArchiveSourceSnapshot {
+        guard let first = urls.first, urls.allSatisfy({ $0.isFileURL && $0.standardizedFileURL.path != "/" }) else {
+            throw ArchiveError.invalidSelection
+        }
+        if extracting {
+            guard urls.count == 1, ArchiveFormat.suffix(for: first) != nil,
+                  try FileDeletionSnapshot.Fingerprint(first).isRegularFile else { throw ArchiveError.notArchive }
+        }
+        var candidates = urls
+        // Encrypted headers may require a password before membership can be verified.
+        // Pin consecutive parts now, but never delete on the strength of their names.
+        if extracting, ["zip.001", "7z.001"].contains(ArchiveFormat.suffix(for: first) ?? "") {
+            let base = first.deletingPathExtension()
+            for index in 2...100_000 {
+                try Task.checkCancellation()
+                let part = base.appendingPathExtension(String(format: "%03d", index))
+                var info = stat()
+                guard lstat(part.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { break }
+                candidates.append(part)
+            }
+        }
+        let current = try ArchiveSourceSnapshot(candidates)
+        return try baseline.withLock { original in
+            if let original {
+                guard original.matches(current) else { throw ArchiveSourceSnapshot.Failure.changed }
+                return original
+            }
+            original = current
+            return current
         }
     }
 }

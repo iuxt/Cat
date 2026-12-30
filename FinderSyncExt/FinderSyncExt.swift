@@ -27,9 +27,6 @@ final class FinderSyncExt: FIFinderSync, @unchecked Sendable {
     let connection = FinderConnection(messager: .shared)
     let icons = FinderMenuIcons()
 
-    /// 当前菜单触发类型（工具栏 or 右键）
-    private(set) var currentMenuKind: FIMenuKind = .contextualMenuForItems
-
     // MARK: - Initialization
 
     override init() {
@@ -109,8 +106,7 @@ final class FinderSyncExt: FIFinderSync, @unchecked Sendable {
     /// 构建并返回 Finder 上下文菜单
     override func menu(for menuKind: FIMenuKind) -> NSMenu {
         let start = DispatchTime.now()
-        currentMenuKind = menuKind
-        let menu = FinderMenuBuilder(target: self).buildMenu(for: menuKind)
+        let menu = FinderMenuBuilder(target: self, menuKind: menuKind).buildMenu()
         let ms = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
         finderLogger.info("菜单构建耗时: \(ms, format: .fixed(precision: 1), privacy: .public)ms")
         return menu

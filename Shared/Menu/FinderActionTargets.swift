@@ -43,6 +43,11 @@ nonisolated enum FinderActionTargets {
         trigger == .contextualItems || trigger == .contextualContainer
     }
 
+    static func newFile(trigger: MenuTrigger, selected: [URL], container: URL?) -> [String] {
+        let paths = resolve(trigger: trigger, selected: selected, container: container)
+        return paths.isEmpty ? container.map { [$0.path] } ?? [] : paths
+    }
+
     static func openApp(trigger: MenuTrigger, selected: [URL], container: URL?) -> [String] {
         let paths = resolve(trigger: trigger, selected: selected, container: container)
         if paths.isEmpty && trigger == .toolbar { return container.map { [$0.path] } ?? [] }

@@ -231,7 +231,7 @@ final class ConfigService {
         }
     }
 
-    /// Only retire paths previously committed by backup restore. Never sweep the
+    /// Only retire previously committed managed copies. Never sweep the
     /// template root, which also holds user-selected files and in-flight imports.
     private func removeUnusedImports(_ oldPaths: Set<String>, keeping templates: [URL]) {
         let fm = FileManager.default
@@ -255,11 +255,17 @@ final class ConfigService {
             let batch = item.deletingLastPathComponent()
             let name = batch.lastPathComponent
             guard batch.deletingLastPathComponent().path == root.path,
-                  name.hasPrefix("import-"), UUID(uuidString: String(name.dropFirst("import-".count))) != nil,
-                  UUID(uuidString: item.lastPathComponent) != nil,
                   type(of: batch) == .typeDirectory,
                   let kind = type(of: item), kind == .typeDirectory || kind == .typeRegular,
                   !retained.contains(item.resolvingSymlinksInPath().path.lowercased()) else { continue }
+            func hasBatchPrefix(_ prefix: String) -> Bool {
+                name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
+            }
+            let restored = hasBatchPrefix("import-") && UUID(uuidString: item.lastPathComponent) != nil
+            // Manual imports preserve the original filename. Older versions used a bare UUID.
+            let manual = hasBatchPrefix("template-")
+            let legacy = UUID(uuidString: name) != nil && (try? fm.contentsOfDirectory(atPath: batch.path)) == [item.lastPathComponent]
+            guard restored || manual || legacy else { continue }
             do {
                 try fm.removeItem(at: item)
                 // rmdir only succeeds after the last sibling has gone.

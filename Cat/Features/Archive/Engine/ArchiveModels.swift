@@ -158,11 +158,13 @@ nonisolated struct ArchiveRequest: Sendable {
     var windowsSelfExtracting = false
     var diskImageFormat = ArchiveDiskImageFormat.lzfse
     var volumeName = ""
+    var deletionPlan = ArchiveDeletionPlan()
 }
 
 nonisolated enum ArchiveError: LocalizedError, Equatable {
     case sourceDeletionFailed(output: URL, detail: String)
     case verificationFailed(String)
+    case allExcluded
     case protectedDirectory(String)
     case invalidSelection, notArchive, configurationRequired, passwordRequired, incorrectPassword, invalidPassword, invalidZIPPassword, encryptionNotSupported, invalidVolumeSize, splittingNotSupported, solidNotSupported, toolUnavailable, failed(String)
 
@@ -174,6 +176,8 @@ nonisolated enum ArchiveError: LocalizedError, Equatable {
             AppLocalization.localized("Archive verification failed. No archive was saved.") + "\n" + detail
         case .sourceDeletionFailed(_, let detail):
             AppLocalization.localized("The output was created, but the source files could not be deleted.") + "\n" + detail
+        case .allExcluded:
+            AppLocalization.localized("All selected items were excluded. No archive was saved.")
         case .configurationRequired:
             AppLocalization.localized("Choose compression options before creating the archive.")
         case .invalidSelection:

@@ -18,8 +18,7 @@ nonisolated extension ArchiveService {
             throw ArchiveError.solidNotSupported
         }
         if let password {
-            guard !password.isEmpty, password.utf8.count <= 1_024,
-                  !password.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\0" }) else {
+            guard isValidPassword(password) else {
                 throw ArchiveError.invalidPassword
             }
             if request.operation == .encryptedZip && !isValidZIPPassword(password) { throw ArchiveError.invalidZIPPassword }
@@ -46,6 +45,10 @@ nonisolated extension ArchiveService {
             }
         }
         return (first, parent)
+    }
+
+    static func isValidPassword(_ password: String) -> Bool {
+        !password.isEmpty && password.utf8.count <= 1_024 && !password.utf8.contains { $0 == 0 || $0 == 10 || $0 == 13 }
     }
 
     static func isValidZIPPassword(_ password: String) -> Bool {

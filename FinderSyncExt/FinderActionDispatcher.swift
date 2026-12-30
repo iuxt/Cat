@@ -25,25 +25,11 @@ extension FinderSyncExt {
         }
     }
 
-    // MARK: - Menu Item Hash Functions
-
-    func hashForApp(_ app: AppMenuItem) -> Int {
-        return "app_\(app.id)".hash
-    }
-
-    func hashForNewFile(_ newFile: NewFileMenuItem) -> Int {
-        return "newfile_\(newFile.id)".hash
-    }
-
-    func hashForCommonDir(_ commonDir: CommonDirMenuItem) -> Int {
-        return "commondir_\(commonDir.id)".hash
-    }
-
     // MARK: - Menu Action Handlers
 
     @objc func handleActionClick(_ sender: NSMenuItem) {
         let optionPressed = NSEvent.modifierFlags.contains(.option)
-        guard let action = connection.action(for: sender.tag) else {
+        guard let action = connection.action(for: sender.tag), action.type == .action else {
             finderLogger.warning("Action not found for tag: \(sender.tag)")
             return
         }
@@ -92,8 +78,9 @@ extension FinderSyncExt {
     @objc func handleAppClick(_ sender: NSMenuItem) {
         finderLogger.debug("handleAppClick called with sender: \(sender.title), tag: \(sender.tag)")
 
-        guard let config = connection.cachedMenuConfig,
-              let app = config.apps.first(where: { hashForApp($0) == sender.tag }) else {
+        guard let item = connection.action(for: sender.tag), item.type == .app,
+              let config = connection.cachedMenuConfig,
+              let app = config.apps.first(where: { $0.id == item.id }) else {
             finderLogger.warning("App not found for tag: \(sender.tag)")
             return
         }
@@ -102,7 +89,7 @@ extension FinderSyncExt {
 
         let selectedItems = FIFinderSyncController.default().selectedItemURLs() ?? []
         let itemPaths = FinderActionTargets.openApp(
-            trigger: getTriggerForMenuKind(), selected: selectedItems,
+            trigger: item.trigger, selected: selectedItems,
             container: FIFinderSyncController.default().targetedURL()
         )
         finderLogger.info("[App] selectedItemURLs 返回 \(selectedItems.count) 个文件: \(itemPaths)")
@@ -111,14 +98,15 @@ extension FinderSyncExt {
             itemId: app.id,
             itemType: .app,
             target: itemPaths,
-            trigger: getTriggerForMenuKind()
+            trigger: item.trigger
         )
         connection.sendClickEvent(event)
     }
 
     @objc func handleNewFileClick(_ sender: NSMenuItem) {
-        guard let config = connection.cachedMenuConfig,
-              let newFile = config.newFiles.first(where: { hashForNewFile($0) == sender.tag }) else {
+        guard let item = connection.action(for: sender.tag), item.type == .newFile,
+              let config = connection.cachedMenuConfig,
+              let newFile = config.newFiles.first(where: { $0.id == item.id }) else {
             finderLogger.warning("NewFile not found for tag: \(sender.tag)")
             return
         }
@@ -128,15 +116,18 @@ extension FinderSyncExt {
         let event = ClickEventPayload(
             itemId: itemId,
             itemType: .newFile,
-            target: newFileTargetPaths(),
-            trigger: getTriggerForMenuKind()
+            target: FinderActionTargets.newFile(trigger: item.trigger,
+                                                selected: FIFinderSyncController.default().selectedItemURLs() ?? [],
+                                                container: FIFinderSyncController.default().targetedURL()),
+            trigger: item.trigger
         )
         connection.sendClickEvent(event)
     }
 
     @objc func handleCommonDirectorySelection(_ sender: NSMenuItem) {
-        guard let config = connection.cachedMenuConfig,
-              let commonDir = config.commonDirs.first(where: { hashForCommonDir($0) == sender.tag }) else {
+        guard let item = connection.action(for: sender.tag), item.type == .commonDir,
+              let config = connection.cachedMenuConfig,
+              let commonDir = config.commonDirs.first(where: { $0.id == item.id }) else {
             finderLogger.warning("CommonDir not found for tag: \(sender.tag)")
             return
         }
@@ -147,43 +138,8 @@ extension FinderSyncExt {
             itemId: commonDir.id,
             itemType: .commonDir,
             target: commonDir.url.map { [$0] } ?? [],
-            trigger: getTriggerForMenuKind()
+            trigger: item.trigger
         )
         connection.sendClickEvent(event)
-    }
-
-    // MARK: - Helper Methods
-
-    /// 获取触发来源
-    func getTriggerForMenuKind() -> MenuTrigger {
-        switch currentMenuKind {
-        case .toolbarItemMenu:
-            return .toolbar
-        case .contextualMenuForItems:
-            return .contextualItems
-        case .contextualMenuForContainer:
-            return .contextualContainer
-        case .contextualMenuForSidebar:
-            return .contextualSidebar
-        default:
-            return .contextualItems
-        }
-    }
-
-    private func newFileTargetPaths() -> [String] {
-        if currentMenuKind == .contextualMenuForContainer || currentMenuKind == .contextualMenuForSidebar {
-            return FIFinderSyncController.default().targetedURL().map { [$0.path] } ?? []
-        }
-
-        let selectedItems = FIFinderSyncController.default().selectedItemURLs() ?? []
-        if !selectedItems.isEmpty {
-            return selectedItems.map { $0.path }
-        }
-
-        if let targetURL = FIFinderSyncController.default().targetedURL() {
-            return [targetURL.path]
-        }
-
-        return []
     }
 }

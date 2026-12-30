@@ -110,8 +110,12 @@ final class ResourceMonitorService: ObservableObject {
     func isEnabled(_ kind: ResourceMonitorKind) -> Bool { enabledKinds.contains(kind) }
 
     func setEnabled(_ enabled: Bool, for kind: ResourceMonitorKind) {
+        guard enabled != isEnabled(kind), defaults.savePreference(enabled, forKey: kind.preferenceKey) else { return }
+        applyEnabled(enabled, for: kind)
+    }
+
+    private func applyEnabled(_ enabled: Bool, for kind: ResourceMonitorKind) {
         guard enabled != isEnabled(kind) else { return }
-        defaults.set(enabled, forKey: kind.preferenceKey)
         if enabled {
             enabledKinds.insert(kind)
             if settingsRequests != nil { enable(kind) }
@@ -152,7 +156,7 @@ final class ResourceMonitorService: ObservableObject {
 
     func reloadConfiguration() {
         for kind in ResourceMonitorKind.allCases.reversed() {
-            setEnabled(kind.isEnabled(in: defaults), for: kind)
+            applyEnabled(kind.isEnabled(in: defaults), for: kind)
         }
     }
 

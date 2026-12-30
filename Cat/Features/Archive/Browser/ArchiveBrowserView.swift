@@ -24,6 +24,7 @@ struct ArchiveBrowserView: View {
             .toolbar { archiveToolbar }
             .searchable(text: $model.search, placement: .toolbar, prompt: Text(appLocalized: "Search Archive"))
             .searchFocused($searchFocused)
+            .background(ArchiveSearchEditor(focused: searchFocused))
             .onKeyPress(keys: ["f"], phases: .down) { event in
                 guard event.modifiers == .command else { return .ignored }
                 searchFocused = true
@@ -472,6 +473,20 @@ struct ArchiveBrowserView: View {
         let value = password
         password = ""
         model.load(password: value)
+    }
+}
+
+/// Search terms are literal filenames. AppKit otherwise runs pending text
+/// substitutions synchronously when focus returns to the outline.
+private struct ArchiveSearchEditor: NSViewRepresentable {
+    let focused: Bool
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard focused, let editor = view.window?.firstResponder as? NSTextView,
+              editor.delegate is NSSearchField else { return }
+        editor.isAutomaticTextReplacementEnabled = false
     }
 }
 

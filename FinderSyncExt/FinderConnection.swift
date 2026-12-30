@@ -15,8 +15,8 @@ final class FinderConnection: Sendable {
         self.messager = messager
     }
 
-    func actionTag(_ id: String, trigger: MenuTrigger, destinationID: String? = nil) -> Int {
-        session.withLock { $0.tag(for: .init(id: id, trigger: trigger, destinationID: destinationID)) }
+    func actionTag(_ id: String, trigger: MenuTrigger, destinationID: String? = nil, type: MenuItemType = .action) -> Int {
+        session.withLock { $0.tag(for: .init(id: id, trigger: trigger, destinationID: destinationID, type: type)) }
     }
 
     func action(for tag: Int) -> FinderMenuSession.Action? {

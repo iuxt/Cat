@@ -24,6 +24,64 @@ struct ArchiveViewModelTests {
         #expect(form.canCompress && !form.encrypted)
     }
 
+    @Test func passwordValidationUsesTheBytesSentToTheArchiveTool() throws {
+        var form = ArchiveFormState()
+        form.format = .sevenZip
+        form.password = "café"
+        form.confirmation = "cafe\u{301}"
+        #expect(!form.canCompress && !form.canSubmitPassword(for: .encryptedSevenZip))
+        #expect(form.passwordError != nil)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).7z")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let request = ArchiveRequest(operation: .encryptedSevenZip, urls: [file])
+        for password in ["a\r\nb", "a\rb", "a\nb", "a\0b", String(repeating: "é", count: 513)] {
+            form.password = password
+            form.confirmation = password
+            #expect(!form.canCompress && !form.canSubmitPassword(for: .extract))
+            #expect(throws: ArchiveError.invalidPassword) { try ArchiveService.validate(request, password: password) }
+            #expect(throws: ArchiveError.invalidPassword) { try ArchiveReader.validate(file, password: password) }
+        }
+    }
+
+    @Test func diskImageAndArchiveLevelsRemainIndependent() {
+        var form = ArchiveFormState()
+        form.format = .zip
+        form.level = .store
+        form.format = .dmg
+        #expect(form.diskImageFormat == .lzfse && form.level == .normal)
+        form.diskImageFormat = .zlib
+        form.level = .maximum
+        form.diskImageFormat = .readOnly
+        #expect(form.level == .store)
+        form.format = .zip
+        #expect(form.level == .store)
+        form.level = .fast
+        form.format = .dmg
+        form.diskImageFormat = .zlib
+        #expect(form.level == .maximum)
+        form.diskImageFormat = .readOnly
+        form.format = .zip
+        #expect(form.level == .fast)
+    }
+
+    @Test func configuredBatchPinsEverySourceBeforeTheConfirmation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = ["one", "two"].map { root.appendingPathComponent($0) }
+        for file in files { try Data("first".utf8).write(to: file) }
+        let model = ArchiveViewModel(requests: [.init(operation: .compress, urls: files)])
+        let prepared = await model.prepareDeletion(for: 0, separately: true)
+        try #require(prepared)
+        try Data("other".utf8).write(to: files[1], options: .atomic)
+        model.submitCompression(for: 0, format: .zip, level: .normal, password: nil, deletesSourcesAfterSuccess: true, separately: true)
+        try await waitUntilIdle(model)
+        #expect(model.rows[0].output != nil)
+        #expect(model.rows[1].error == ArchiveSourceSnapshot.Failure.changed.localizedDescription)
+        #expect(try String(contentsOf: files[1], encoding: .utf8) == "other")
+    }
+
     @Test func storeOnlyIsCustomCompressionLevel() throws {
         #expect(ArchiveCompressionLevel.allCases.first == .store)
         #expect(!ArchiveCompressionLevel.defaultCases.contains(.store))

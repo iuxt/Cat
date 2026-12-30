@@ -7,6 +7,7 @@ struct ArchiveView: View {
     var minimumContentWidth: CGFloat = 500
     @State var form = ArchiveFormState()
     @State private var deletionConfirmation: CatDialog?
+    @State private var preparation: Task<Void, Never>?
     @State private var rowsHeight: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
 
@@ -17,7 +18,7 @@ struct ArchiveView: View {
     }
 
     private var canSubmit: Bool {
-        guard !model.isRunning, let row = pendingRow else { return false }
+        guard !model.isRunning, !model.preparingDeletion, let row = pendingRow else { return false }
         return row.needsConfiguration ? form.canCompress : form.canSubmitPassword(for: row.request.operation)
     }
 
@@ -92,11 +93,13 @@ struct ArchiveView: View {
             if pendingRow?.needsConfiguration == true && !model.isRunning {
                 ToolbarItem(placement: .primaryAction) {
                     ArchiveFormatPicker(format: $form.format)
+                        .disabled(model.preparingDeletion)
                         .accessibilityIdentifier("archive-format")
                 }
             }
         }
         .onAppear { model.start() }
+        .onDisappear { preparation?.cancel() }
         .onChange(of: pendingRow?.id) {
             deletionConfirmation = nil
             form.clearPassword()
@@ -150,7 +153,7 @@ struct ArchiveView: View {
                     }
                     .padding(.vertical, row.needsConfiguration ? 4 : 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .disabled(model.isRunning)
+                    .disabled(model.isRunning || model.preparingDeletion)
                 } else if !row.isRunning && row.error == nil {
                     Text(appLocalized: "Waiting…").foregroundStyle(.secondary)
                 }
@@ -162,7 +165,10 @@ struct ArchiveView: View {
         guard canSubmit, let row = pendingRow else { return }
         if row.needsConfiguration && form.deletesSourcesAfterSuccess {
             guard !row.request.urls.isEmpty else { return }
-            deletionConfirmation = AlertDeleteConfirmation.archiveDialog(urls: row.request.urls, extracting: false)
+            preparation = Task {
+                guard await model.prepareDeletion(for: row.id, separately: form.separately) else { return }
+                deletionConfirmation = AlertDeleteConfirmation.archiveDialog(urls: row.request.urls, extracting: false)
+            }
             return
         }
         commit(row)
@@ -199,7 +205,9 @@ private struct ArchiveFormatPicker: View {
             }
         }
         .pickerStyle(.menu)
+        .menuIndicator(.hidden)
         .labelsHidden()
+        .help(AppLocalization.localized("Archive Format"))
     }
 }
 
@@ -260,7 +268,9 @@ private struct ArchiveActivityView: View {
 private struct ArchiveCompressionForm: View {
     @Binding var form: ArchiveFormState
     @State private var showsPassword = false
-    private let levels = ArchiveCompressionLevel.allCases
+    private var levels: [ArchiveCompressionLevel] {
+        form.format == .dmg && form.diskImageFormat == .zlib ? ArchiveCompressionLevel.defaultCases : ArchiveCompressionLevel.allCases
+    }
 
     private var levelIndex: Binding<Double> {
         Binding {
@@ -416,10 +426,6 @@ private struct ArchiveCompressionForm: View {
             .padding(.horizontal, 2)
         }
         .toggleStyle(.checkbox)
-        .onChange(of: form.diskImageFormat) {
-            if form.diskImageFormat == .readOnly { form.level = .store }
-            else if form.level == .store { form.level = .normal }
-        }
         .onChange(of: form.windowsSelfExtracting) {
             if form.windowsSelfExtracting {
                 form.volumeSizeText = ""
@@ -482,10 +488,13 @@ private struct ArchivePasswordForm: View {
             }
             SecureField(AppLocalization.localized("Password"), text: $form.password)
                 .onSubmit(submit)
+            if !form.password.isEmpty && !ArchiveService.isValidPassword(form.password) {
+                Text(ArchiveError.invalidPassword.localizedDescription).font(.caption).foregroundStyle(.red)
+            }
             if operation.isEncryptedCompression {
                 SecureField(AppLocalization.localized("Confirm Password"), text: $form.confirmation)
                     .onSubmit(submit)
-                if !form.confirmation.isEmpty && form.confirmation != form.password {
+                if !form.confirmation.isEmpty && !form.passwordsMatch {
                     Text(appLocalized: "Passwords do not match.").font(.caption).foregroundStyle(.red)
                 }
                 if operation == .encryptedZip && !form.password.isEmpty && !ArchiveService.isValidZIPPassword(form.password) {

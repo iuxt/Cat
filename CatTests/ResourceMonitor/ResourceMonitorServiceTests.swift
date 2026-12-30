@@ -41,6 +41,28 @@ struct ResourceMonitorServiceTests {
         try work(service, center, defaults, modules)
     }
 
+    @Test func failedMonitorWritesKeepRunningModulesAndSelectionUnchanged() throws {
+        var attempts = 0
+        let defaults = try AppPreferences(container: SharedDataManager.makeInMemoryContainer()) { _, _, _ in
+            attempts += 1
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        let spies = Dictionary(uniqueKeysWithValues: ResourceMonitorKind.allCases.map { ($0, MonitorSpy()) })
+        let service = ResourceMonitorService(defaults: defaults, center: NotificationCenter()) { spies[$0]! }
+        service.start()
+        defer { service.stop() }
+        service.requestSettings(for: .network)
+        service.setEnabled(false, for: .network)
+        service.setEnabled(true, for: .gpu)
+        #expect(defaults.saveError != nil)
+        #expect(service.isEnabled(.network) && !service.isEnabled(.gpu))
+        #expect(service.requestedSettings == .network)
+        #expect(spies[.network]?.events == ["enable"])
+        #expect(spies[.gpu]?.events == [])
+        service.reloadConfiguration()
+        #expect(attempts == 2)
+    }
+
     @Test func monitorLifecycleIsIndependentOfTheFileToolsMenu() throws {
         try withService { service, _, defaults, modules in
             #expect(modules.values.allSatisfy { $0.events.isEmpty })

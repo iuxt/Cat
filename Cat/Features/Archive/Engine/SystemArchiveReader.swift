@@ -146,6 +146,16 @@ nonisolated enum SystemArchiveReader {
         return false
     }
 
+    static func hasEntries(_ url: URL) throws -> Bool {
+        try withReader(url: url, encoding: .automatic) { api, reader in
+            var entry: OpaquePointer?
+            let status = api.next(reader, &entry)
+            if status == 1 { return false }
+            guard status == 0 else { throw failure(api, reader) }
+            return true
+        }
+    }
+
     static func list(_ url: URL, encoding: ArchiveNameEncoding = .automatic) throws -> [ArchiveEntry] {
         try withReader(url: url, encoding: encoding) { api, reader in
             var entries: [ArchiveEntry] = []

@@ -277,6 +277,56 @@ struct SettingsManagementTests {
         }
     }
 
+    @Test func resourceForksSurviveBackupForFilesAndPackages() async throws {
+        try await withFixture { root, _, _, _ in
+            let package = root.appendingPathComponent("Template.pages")
+            try FileManager.default.createDirectory(at: package, withIntermediateDirectories: false)
+            let file = package.appendingPathComponent("contents")
+            let bytes = Data("resource only".utf8)
+            func fork(_ url: URL) -> URL { url.appendingPathComponent("..namedfork/rsrc") }
+            try Data().write(to: file)
+            try bytes.write(to: fork(file))
+            let url = root.appendingPathComponent("backup.plist")
+            try await SettingsBackupIO.write(.init(configuration: Data()), templates: [("single", file), ("package", package)], to: url)
+            var backup = try await SettingsBackupIO.read(url)
+            let restored = try await SettingsBackupIO.restoreTemplates(backup.templates, in: root.appendingPathComponent("out"))
+            let single = try #require(restored["single"])
+            let nested = try #require(restored["package"]).appendingPathComponent("contents")
+            for copy in [single, nested] {
+                #expect(try Data(contentsOf: copy).isEmpty)
+                #expect(try Data(contentsOf: fork(copy)) == bytes)
+            }
+            backup.templates["single"]?.resourceForks = ["other": bytes]
+            try PropertyListEncoder().encode(backup).write(to: url)
+            await #expect(throws: SettingsBackupError.self) { try await SettingsBackupIO.read(url) }
+        }
+    }
+
+    @Test func manualTemplateCopiesAreRetiredOnlyAfterTheirFinalReference() async throws {
+        try await withFixture { root, config, _, service in
+            let fm = FileManager.default
+            let source = root.appendingPathComponent("example.pages")
+            try fm.createDirectory(at: source, withIntermediateDirectories: false)
+            try Data("data".utf8).write(to: source.appendingPathComponent("contents"))
+            let copy = try await FileActionWorker.importTemplate(from: source, into: config.templateDirectory)
+            let old = config.templateDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("old.txt")
+            try fm.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: false)
+            try Data().write(to: old)
+            var a = NewFile.txt, b = NewFile.md
+            a.template = copy
+            b.template = copy
+            try config.save(AppConfigData(newFiles: [a, b]))
+            a.template = old
+            try config.save(AppConfigData(newFiles: [a, b]))
+            #expect(fm.fileExists(atPath: copy.path))
+            try config.save(AppConfigData(newFiles: [a]))
+            #expect(!fm.fileExists(atPath: copy.deletingLastPathComponent().path))
+            _ = try service.reset()
+            #expect(!fm.fileExists(atPath: old.deletingLastPathComponent().path))
+            #expect(fm.fileExists(atPath: source.appendingPathComponent("contents").path))
+        }
+    }
+
     @Test func legacyTemplatePermissionsAreOptionalAndSpecialModesAreRejected() async throws {
         try await withFixture { root, _, _, _ in
             let file = root.appendingPathComponent("legacy.plist")

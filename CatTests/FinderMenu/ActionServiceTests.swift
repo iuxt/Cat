@@ -253,7 +253,16 @@ final class ActionServiceTests {
         #expect(await service.targetDirectoryForNewFile([literal.path]) == root.path)
     }
 
-    @Test func destructiveShortcutsRequireConsentEvenWithOptionPressed() async {
+    private func temporarySelection(_ names: [String], in root: URL) throws -> [String] {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        return try names.map {
+            let file = root.appendingPathComponent($0)
+            try Data().write(to: file)
+            return file.path
+        }
+    }
+
+    @Test func destructiveShortcutsRequireConsentEvenWithOptionPressed() async throws {
         let permission = MockPermission()
         permission.hasAccessResult = true
         let state = MockState()
@@ -261,7 +270,9 @@ final class ActionServiceTests {
         confirmation.result = false
         let archives = MockArchives()
         let service = ActionService(state: state, permission: permission, confirmation: confirmation, archives: archives)
-        let targets = ["/tmp/one.zip", "/tmp/two.zip"]
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let targets = try temporarySelection(["one.zip", "two.zip"], in: root)
         for action in RCAction.all where RCAction.destructiveArchiveIDs.contains(action.id) {
             #expect(!action.enabled)
             state.actions = [action]
@@ -399,6 +410,24 @@ final class ActionServiceTests {
         #expect(archives.requests[2].error == nil)
     }
 
+    @Test func replacingASourceInsideTheConfirmationDialogPreventsDeletion() async throws {
+        let permission = MockPermission()
+        permission.hasAccessResult = true
+        let confirmation = MockConfirmation()
+        let archives = MockArchives()
+        let service = ActionService(state: MockState(), permission: permission, confirmation: confirmation, archives: archives)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("original.txt")
+        try Data("one".utf8).write(to: file)
+        confirmation.duringConfirmation = { try Data("two".utf8).write(to: file, options: .atomic) }
+        await service.showArchives([file.path], operation: .zip, deletesSourcesAfterSuccess: true)
+        let request = try #require(archives.requests.first)
+        await #expect(throws: ArchiveSourceSnapshot.Failure.changed) { try await ArchiveService.perform(request) }
+        #expect(try String(contentsOf: file, encoding: .utf8) == "two")
+    }
+
     @Test func fastZipCompatibleCompressionShortcutsDispatchFormatSeparationAndDeletion() async throws {
         let permission = MockPermission()
         permission.hasAccessResult = true
@@ -412,7 +441,9 @@ final class ActionServiceTests {
         for index in state.actions.indices { state.actions[index].enabled = true }
         let service = ActionService(state: state, permission: permission,
                                     confirmation: MockConfirmation(), archives: archives)
-        let targets = ["/tmp/first.txt", "/tmp/second.txt"]
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let targets = try temporarySelection(["first.txt", "second.txt"], in: root)
 
         await service.actionHandler(rid: "compress-7z", target: targets, trigger: .contextualItems)
         #expect(archives.requests.count == 1)
@@ -434,7 +465,7 @@ final class ActionServiceTests {
             await service.actionHandler(rid: id, target: targets, trigger: .contextualItems)
             #expect(archives.requests.count == (separately ? 2 : 1))
             #expect(archives.requests.allSatisfy {
-                $0.operation == operation && $0.deletesSourcesAfterSuccess
+                $0.error == nil && $0.operation == operation && $0.deletesSourcesAfterSuccess
                     && $0.urls.count == (separately ? 1 : 2)
             })
         }
@@ -478,7 +509,7 @@ final class ActionServiceTests {
     }
 
     @Test(arguments: [ArchiveOperation.extract, .extractAndDelete, .autoExtract])
-    func extractionDispatchesEachArchiveOnlyFromSelectionMenus(operation: ArchiveOperation) async {
+    func extractionDispatchesEachArchiveOnlyFromSelectionMenus(operation: ArchiveOperation) async throws {
         let permission = MockPermission()
         permission.hasAccessResult = true
         let archives = MockArchives()
@@ -486,7 +517,9 @@ final class ActionServiceTests {
         state.actions = RCAction.all.filter { $0.id == operation.rawValue }
         state.actions[0].enabled = true
         let service = ActionService(state: state, permission: permission, confirmation: MockConfirmation(), archives: archives)
-        let target = ["/tmp/literal%20.zip", "/tmp/other.7z"]
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = try temporarySelection(["literal%20.zip", "other.7z"], in: root)
         for trigger in [MenuTrigger.contextualContainer, .toolbar, .contextualSidebar] {
             await service.actionHandler(rid: operation.rawValue, target: target, trigger: trigger)
             #expect(archives.requests.isEmpty)

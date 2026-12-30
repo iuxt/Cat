@@ -147,6 +147,24 @@ struct NetworkBandwidthSample {
     }
 }
 
+/// A read can span a reset. Discard that sample instead of installing a stale baseline.
+struct NetworkCounterBaseline {
+    private(set) var generation: UInt64 = 0
+    private var previous: NetworkBandwidthSample?
+
+    mutating func reset() {
+        generation &+= 1
+        previous = nil
+    }
+
+    mutating func changes(_ sample: NetworkBandwidthSample?, startedAt generation: UInt64,
+                          sourceChanged: Bool, interval: TimeInterval, adjustForVPN: Bool) -> (bytes: Bandwidth, rate: Bandwidth)? {
+        guard generation == self.generation else { return nil }
+        defer { previous = sample }
+        return sample?.changes(since: sourceChanged ? nil : previous, interval: interval, adjustForVPN: adjustForVPN)
+    }
+}
+
 enum NetworkUsageReset {
     case preserve, schedule, reset
 
@@ -218,7 +236,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate {
     private let readLock = NSLock()
     private var lastInterfaceID: String = ""
     private var lastReader: String?
-    private var previousCounters: NetworkBandwidthSample?
+    private var counters = NetworkCounterBaseline()
     private var traffic: ProcessTraffic?
 
     public override func resetSamples() { traffic = nil }
@@ -318,7 +336,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate {
     public override func start() {
         guard !self.active else { return }
         self.variablesQueue.sync {
-            self.previousCounters = nil
+            self.counters.reset()
             self._usage.bandwidth = Bandwidth()
         }
         super.start()
@@ -329,7 +347,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate {
                 if reachable {
                     self.requestDetails(self.lastInterfaceID, force: true)
                 } else {
-                    self.previousCounters = nil
+                    self.counters.reset()
                     self._usage.reset()
                     self.callback(self._usage)
                 }
@@ -367,16 +385,16 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate {
 
         let interfaceID = self.interfaceID
         let reader = self.reader
-        let interfaceChanged = self.variablesQueue.sync {
+        let (interfaceChanged, generation) = self.variablesQueue.sync {
             self.requestDetails(interfaceID, force: self.lastInterfaceID != interfaceID)
-            guard self.lastInterfaceID != interfaceID else { return false }
+            guard self.lastInterfaceID != interfaceID else { return (false, self.counters.generation) }
             self.lastInterfaceID = interfaceID
             self._usage.interface = nil
             self._usage.connectionType = nil
             self._usage.laddr = Network_addr()
             self._usage.dns = []
             self._usage.wifiDetails.reset()
-            return true
+            return (true, self.counters.generation)
         }
         let sourceChanged = interfaceChanged || reader != self.lastReader
         self.lastReader = reader
@@ -399,9 +417,8 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate {
             self._usage.laddr = snapshot.addresses
             self._usage.interface?.status = snapshot.isUp
             self._usage.interface?.transmitRate = snapshot.transmitRate
-            let changes = sample?.changes(since: sourceChanged ? nil : self.previousCounters,
-                                          interval: interval, adjustForVPN: adjustForVPN)
-            self.previousCounters = sample
+            let changes = self.counters.changes(sample, startedAt: generation, sourceChanged: sourceChanged,
+                                                interval: interval, adjustForVPN: adjustForVPN)
             self._usage.total.upload += changes?.bytes.upload ?? 0
             self._usage.total.download += changes?.bytes.download ?? 0
             self._usage.bandwidth = changes?.rate ?? Bandwidth()
@@ -627,6 +644,7 @@ internal class UsageReader: Reader<Network_Usage>, CWEventDelegate {
     @objc func resetTotalNetworkUsage() {
         let date = Date()
         self.variablesQueue.sync {
+            self.counters.reset()
             self._usage.total = Bandwidth()
             self._usage.lastReset = date
             self.saveTotals()

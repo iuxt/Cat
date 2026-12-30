@@ -5,7 +5,22 @@ struct ArchiveFormState {
     static let volumeSizePresets = ["5 MB", "100 MB", "700 MiB", "4.7 GB", "4095 MiB"]
 
     var format = ArchiveCompressionFormat(rawValue: AppPreferences.shared.string(forKey: PreferenceKeys.archiveCompressionFormat) ?? "") ?? .zip
-    var level = ArchiveCompressionLevel.loadDefault(from: AppPreferences.shared)
+    private var archiveLevel = ArchiveCompressionLevel.loadDefault(from: AppPreferences.shared)
+    private var zlibLevel = ArchiveCompressionLevel.normal
+    var level: ArchiveCompressionLevel {
+        get {
+            guard format == .dmg else { return archiveLevel }
+            switch diskImageFormat {
+            case .readOnly: return .store
+            case .zlib: return zlibLevel
+            default: return .normal
+            }
+        }
+        set {
+            if format != .dmg { archiveLevel = newValue }
+            else if diskImageFormat == .zlib && newValue != .store { zlibLevel = newValue }
+        }
+    }
     var encrypted: Bool { !password.isEmpty || !confirmation.isEmpty }
     var password = ""
     var confirmation = ""
@@ -51,16 +66,18 @@ struct ArchiveFormState {
         return bytes
     }
 
+    var passwordsMatch: Bool { password.utf8.elementsEqual(confirmation.utf8) }
+
     var passwordError: String? {
         guard encrypted else { return nil }
         if password.isEmpty { return AppLocalization.localized("Enter the password first.") }
-        if password.utf8.count > 1_024 || password.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\0" }) {
+        if !ArchiveService.isValidPassword(password) {
             return ArchiveError.invalidPassword.localizedDescription
         }
         if format == .zip && !ArchiveService.isValidZIPPassword(password) {
             return ArchiveError.invalidZIPPassword.localizedDescription
         }
-        if !confirmation.isEmpty && password != confirmation {
+        if !confirmation.isEmpty && !passwordsMatch {
             return AppLocalization.localized("Passwords do not match.")
         }
         return nil
@@ -68,11 +85,11 @@ struct ArchiveFormState {
 
     var canCompress: Bool {
         volumeSizeError == nil && (format != .dmg || ArchiveService.isValidVolumeName(volumeName))
-            && (!encrypted || (!password.isEmpty && password == confirmation && passwordError == nil && format.supportsPassword))
+            && (!encrypted || (!password.isEmpty && passwordsMatch && passwordError == nil && format.supportsPassword))
     }
 
     func canSubmitPassword(for operation: ArchiveOperation) -> Bool {
-        !password.isEmpty && (!operation.isEncryptedCompression || password == confirmation)
+        ArchiveService.isValidPassword(password) && (!operation.isEncryptedCompression || passwordsMatch)
             && (operation != .encryptedZip || ArchiveService.isValidZIPPassword(password))
     }
 

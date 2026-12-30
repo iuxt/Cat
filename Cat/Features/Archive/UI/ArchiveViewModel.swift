@@ -100,6 +100,31 @@ final class ArchiveViewModel: ObservableObject {
         run(indices: rows.indices.filter { !rows[$0].needsPassword && !rows[$0].needsConfiguration && rows[$0].error == nil })
     }
 
+    @Published private(set) var preparingDeletion = false
+    private var deletionPlans: [ArchiveDeletionPlan]?
+
+    func prepareDeletion(for index: Int, separately: Bool) async -> Bool {
+        guard !preparingDeletion, !isRunning, pendingRow?.id == index, rows[index].needsConfiguration else { return false }
+        preparingDeletion = true
+        defer { preparingDeletion = false }
+        deletionPlans = nil
+        let urls = rows[index].request.urls
+        do {
+            var plans: [ArchiveDeletionPlan] = []
+            for group in separately ? urls.map({ [$0] }) : [urls] {
+                let plan = ArchiveDeletionPlan()
+                try await plan.prepare(group, extracting: false)
+                plans.append(plan)
+            }
+            guard pendingRow?.id == index, !Task.isCancelled else { return false }
+            deletionPlans = plans
+            return true
+        } catch {
+            rows[index].error = error.localizedDescription
+            return false
+        }
+    }
+
     func submitCompression(for index: Int, format: ArchiveCompressionFormat,
                            level: ArchiveCompressionLevel, password: String?,
                            volumeSize: UInt64? = nil, solid: Bool? = nil, verifyAfterCompression: Bool = false,
@@ -131,7 +156,13 @@ final class ArchiveViewModel: ObservableObject {
         }
         let original = rows[index].request
         let groups = separately ? original.urls.map { [$0] } : [original.urls]
-        let requests = groups.map { urls in
+        let plans = deletesSourcesAfterSuccess ? deletionPlans : nil
+        deletionPlans = nil
+        if let plans, plans.count != groups.count {
+            rows[index].error = ArchiveSourceSnapshot.Failure.changed.localizedDescription
+            return
+        }
+        let requests = groups.enumerated().map { offset, urls in
             ArchiveRequest(operation: format.operation(encrypted: password != nil), urls: urls,
                            compressionLevel: level, volumeSize: volumeSize, solid: solid,
                            verifyAfterCompression: verifyAfterCompression,
@@ -139,7 +170,8 @@ final class ArchiveViewModel: ObservableObject {
                            excludeMacResourceFiles: format == .dmg ? nil : excludeMacResourceFiles,
                            zipUsesAES256: zipUsesAES256, encryptFileNames: encryptFileNames,
                            windowsSelfExtracting: windowsSelfExtracting, diskImageFormat: diskImageFormat,
-                           volumeName: volumeName)
+                           volumeName: volumeName,
+                           deletionPlan: plans?[offset] ?? (separately ? ArchiveDeletionPlan() : original.deletionPlan))
         }
         guard let request = requests.first else { return }
         let newIndices = Array(rows.count..<(rows.count + requests.count - 1))

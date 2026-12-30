@@ -25,6 +25,24 @@ struct MonitorNetworkRegressionTests {
         }
     }
 
+    @Test func resetsDiscardEarlierTrafficAndInFlightCounters() {
+        var baseline = NetworkCounterBaseline()
+        func record(_ count: Int64, _ generation: UInt64) -> Int64? {
+            let sample = NetworkBandwidthSample(counters: .interface(Bandwidth(upload: count, download: count)), uptime: Double(count))
+            return baseline.changes(sample, startedAt: generation, sourceChanged: false, interval: 1, adjustForVPN: false)?.bytes.download
+        }
+        let old = baseline.generation
+        #expect(record(100, old) == 0)
+        #expect(record(200, old) == 100)
+        baseline.reset()
+        let new = baseline.generation
+        #expect(record(500, old) == nil)
+        #expect(record(600, new) == 0)
+        #expect(record(615, new) == 15)
+        baseline.reset()
+        #expect(record(800, baseline.generation) == 0)
+    }
+
     @Test func changingResetPolicyPreservesTotalsUntilStartup() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let past = now.addingTimeInterval(-60)
