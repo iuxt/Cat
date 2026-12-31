@@ -26,7 +26,7 @@ struct InputMethodSettingsView: View {
             HStack {
                 Button(AppLocalization.localized("Refresh Input Methods")) { service.refresh() }
                 Spacer()
-                Link("LockIME · GPL-3.0", destination: URL(string: "https://github.com/oomol-lab/LockIME")!)
+                Link("LockIME", destination: URL(string: "https://github.com/oomol-lab/LockIME")!)
                     .font(.caption)
             }
         }

@@ -1,6 +1,6 @@
 # Stats modules in Cat
 
-The sources in this directory are adapted from [Stats 3.1.6](https://github.com/exelban/stats/tree/15584a028df8278ac7941f8afa215fb946d40d9a), revision `15584a028df8278ac7941f8afa215fb946d40d9a`. See the [MIT license](LICENSE). The same notice is included in `Kit.framework/Resources/LICENSE`.
+The sources in this directory are adapted from [Stats 3.1.6](https://github.com/exelban/stats/tree/15584a028df8278ac7941f8afa215fb946d40d9a), revision `15584a028df8278ac7941f8afa215fb946d40d9a`. See the [license](LICENSE). The same notice is included in `Kit.framework/Resources/LICENSE`.
 
 Cat targets macOS 27 and builds Kit (including read-only SMC), CPU, GPU, RAM, Disk, Net and Sensors as separate Swift 5 frameworks to keep each module's types and configuration resources together. Only the main application embeds them. Building Cat requires no sibling Stats checkout, separately installed Stats app or helper service.
 

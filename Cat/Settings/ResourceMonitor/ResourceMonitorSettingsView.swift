@@ -197,7 +197,7 @@ struct ResourceMonitorSettingsView: View {
             }
             HStack {
                 Spacer()
-                Link("Stats · MIT", destination: URL(string: "https://github.com/exelban/stats")!)
+                Link("Stats", destination: URL(string: "https://github.com/exelban/stats")!)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

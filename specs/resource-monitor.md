@@ -59,7 +59,7 @@ CPU 柱状图默认每个核心一柱，可选择总使用率或按系统与用�
 | 部分 | 实现 |
 | --- | --- |
 | 主应用 | [RCRuntime](../Cat/App/RCRuntime.swift) 持有 [ResourceMonitorService](../Cat/Features/ResourceMonitor/ResourceMonitorService.swift)。[CatApp](../Cat/App/CatApp.swift) 在正常启动时创建状态项，退出时停掉读取并移除状态项。`CAT_TESTING` 启动不采样。 |
-| 构建和签名 | 固定引入 Stats 3.1.6 的 Kit、CPU、GPU、RAM、Disk、Net 和 Sensors 源码和资源。七个 Swift 5 框架仅嵌入 Cat 主应用。[签名脚本](../scripts/sign-app.sh) 先签框架再签应用。Kit 附带 [MIT 许可](../Vendor/Stats/LICENSE) 和五种语言的文案。 |
+| 构建和签名 | 固定引入 Stats 3.1.6 的 Kit、CPU、GPU、RAM、Disk、Net 和 Sensors 源码和资源。七个 Swift 5 框架仅嵌入 Cat 主应用。[签名脚本](../scripts/sign-app.sh) 先签框架再签应用。Kit 附带 [许可](../Vendor/Stats/LICENSE) 和五种语言的文案。 |
 | 弹窗和配置 | [分类设置页](../Cat/Settings/ResourceMonitor/ResourceMonitorSettingsView.swift) 嵌入每个模块的完整预览和三个原生设置页。默认的[简略预览](../Cat/Settings/ResourceMonitor/ResourceMonitorPreview.swift) 复用现有采样，仅在弹窗或详细信息可见时读取进程等数据。 |
 | 数据 | 图表历史留在内存。预览支持实时及 1、6、12、24 小时的分钟均值，重启后重新积累。各模块的详细配置与累计流量保存在 Cat 独立的偏好域。Cat 的设置备份包含六项开关。详细配置留在本机。重置设置会保留累计流量，可在网络弹窗单独清零。 |
 | 采样 | CPU、内存、磁盘活动、磁盘容量及流量默认每秒更新，SMART 默认每 30 秒更新。CPU 频率预采样一次，随后与进程、CPU 温度、平均负载一起在弹窗或详细信息可见时按需读取。关闭模块后停止该模块的采样。SMC 和 SMART 仅读取。 |
